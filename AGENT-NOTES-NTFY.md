@@ -86,7 +86,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 - Heartbeat: `heartbeat topics=<n> lastEventAge=<seconds> queue=<n>`, every `logging.heartbeatMinutes` (integer 1 to 1440, default 5). The first line appears one interval after start; `lastEventAge=-1` before the first event; a relay waiting for its token writes none.
 - Status order: `config <path> ok`; `lock <path> pid=<n> alive|dead phase=<phase>`; `state targets=<n> pending=<n> topics=<n>`; `log <last non-empty line>`; then `podman-binary`, `podman-machine`, `container-present`, `container-health`, `tailscale-serve`, `loopback-portproxy`, `relay-root-clean`, `https-health`, `elevated`, `acl`.
 - Stop: `ntfy-admin stop`, internal wait 15 seconds, exit 0 stopped, 1 still running or failed, 2 usage, 3 no running relay. Exit 4 belongs to the mode path.
-- Marker: `<root>\ntfy-relay-managed.json`, version 1, mode `managed`, by `bridge`.
+- Marker: `<root>\ntfy-relay-managed.json`, version 1, mode `managed`, by `bridge`; read by `ensure`, not by the bridge.
 - Endpoint: `<root>\ntfy-relay-endpoint.json`, `pid`, `port`, `token`, bound at `127.0.0.1:0`; one request per connection, 8 KiB head, 16 KiB body.
 - Config: `<root>\ntfy-relay.json`; `stateFile`, `logging.heartbeatMinutes`, and `ntfy.tokenFile` are relevant to observe. The token path is opaque to the bridge.
 
@@ -105,7 +105,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 - Readiness split: ownership and `phase=ready` for dependents; heartbeat age for health; restart budget after a health loss.
 - Stop: `ntfy-admin stop`, 20 second grace, group termination, forced stops recorded.
 - No adoption; a foreign relay is reported and left alone.
-- Observe-only; no endpoint, no token, no lease.
+- Observe-only; no endpoint, no token, no lease, and no marker read; the marker stays relay-local, read by `ensure`.
 - One owner per signal; the bridge polls each service once. Status runs off the supervisor loop.
 - Container lifecycle: the bridge in bridged mode, the relay project standalone. The bridge starts and stops it; the relay reports only its own state.
 
@@ -125,7 +125,8 @@ Implemented 2026-11-28: items 1 to 6 landed; item 7 holds. `v0.6.14` was cut at 
 
 ## Open items
 
-- Relay bridge registration: resolved 2026-11-28 with the bridge project. `foton-bridge definitions add <path>` takes one directory argument, and `foton-bridge definitions list` takes none. Adding a registered directory is a no-op, a duplicate id is refused, the config is written atomically, a running bridge reloads without restarting services and prints the loaded ids, and a failed reload removes the path again and reports the error. The command is not implemented yet; the current CLI has `run`, `status`, `start`, `run-once` and `stop`. The bridge has no config or definition loader yet, so the installed files stay unread until that command and the loader ship.
+- Relay bridge registration: resolved 2026-11-28 with the bridge project. `foton-bridge definitions add <path>` takes one directory argument, and `foton-bridge definitions list` takes none. Adding a registered directory is a no-op, a duplicate id is refused, the config is written atomically, a running bridge reloads without restarting services and prints the loaded ids, and a failed reload removes the path again and reports the error. The command is not implemented yet; the current CLI has `run`, `status`, `start`, `run-once` and `stop`. The bridge has no config or definition loader yet, so the installed files stay unread and a hand-edited `definitions` array has no effect until both ship.
+- Bridge docs aligned 2026-11-28: every `ntfy-deploy install` writes both definition files, not only `--no-autostart`; `run` exit 4 and the lock are the same foreign-relay signal; `ntfy-deploy status` exit 0 requires `"healthy":true`; exit 3 waits the grace, terminates the owned group and records forced; and the marker shape plus the bridge-stopped install rule match. The live `relay.json` and `ntfy-container.json` match the contract blocks field for field, including both ids, paths, timeouts and policy values. The marker is not an observe source in the contract or the definition.
 - Relay status format: the relay `status` is plain text with no version; the deploy `status` has exit 0, 3 and 4 and a final `status: ok` or `status: unhealthy` line. A versioned JSON status for the relay is not required by the accepted bridge contract; if that changes, it is a new relay change.
 - Marker and bridge record mismatch: the bridge record wins, but the relay's autostart may still exist. Report the mismatch and run the install with the matching mode before starting. Both documents must say the same.
 - Sleeper: defined and owned by the bridge project. The relay assumes only that it never starts the relay.
