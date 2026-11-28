@@ -5,7 +5,7 @@
 //! run is exit 4.
 
 use crate::config::DeployConfig;
-use crate::deploy::{parse_inspect, DeployError, HealthProbe, Plan, PlanSummary};
+use crate::deploy::{parse_inspect, DeployError, HealthProbe, HealthReply, Plan, PlanSummary};
 use crate::platform::{netsh_show, parse_portproxy_show, Platform, PortproxyEntry};
 use crate::runner::CommandRunner;
 
@@ -66,7 +66,9 @@ pub fn gather(
         Some(info) => ContainerState::Stopped(info.image.clone()),
         None => ContainerState::Absent,
     };
-    let health = probe.get(config.port).ok();
+    let health_reply = probe.get(config.port).ok();
+    let health = health_reply.as_ref().map(|reply| reply.code);
+    let health_ok = health_reply.as_ref().is_some_and(HealthReply::is_healthy);
 
     let mut listeners = Vec::new();
     let mut active_portproxy = Vec::new();
@@ -112,7 +114,7 @@ pub fn gather(
         }
     }
 
-    let ok = container.is_running() && health == Some(200) && rules_ok;
+    let ok = container.is_running() && health_ok && rules_ok;
     Ok(StatusReport {
         summary: plan.summary(),
         container,
@@ -188,6 +190,36 @@ Address         Port        Address         Port
         assert_eq!(report.container.label(), "running");
         assert_eq!(report.health, Some(200));
         assert_eq!(report.listeners.len(), 1);
+    }
+
+    #[test]
+    fn a_200_with_healthy_false_is_unhealthy() {
+        let runner = FakeRunner::with_inspect(&inspect(true));
+        runner.set_show(SHOW_LOOPBACK);
+        let report = gather(
+            &runner,
+            &FakeProbe::always_body(200, "{\"healthy\":false,\"role\":\"active\"}"),
+            Platform::Windows,
+            &config("proxy", "https://ntfy.example.ts.net"),
+        )
+        .unwrap();
+        assert_eq!(report.health, Some(200));
+        assert!(report.container.is_running());
+        assert!(!report.ok, "a 200 with healthy:false is not a healthy gate");
+    }
+
+    #[test]
+    fn a_200_without_a_healthy_true_body_is_unhealthy() {
+        let runner = FakeRunner::with_inspect(&inspect(true));
+        runner.set_show(SHOW_LOOPBACK);
+        let report = gather(
+            &runner,
+            &FakeProbe::always_body(200, "ok"),
+            Platform::Windows,
+            &config("proxy", "https://ntfy.example.ts.net"),
+        )
+        .unwrap();
+        assert!(!report.ok);
     }
 
     #[test]

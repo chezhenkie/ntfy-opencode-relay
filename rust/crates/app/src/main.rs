@@ -3,6 +3,8 @@
 //! One binary for the daemon, the stdio MCP server, and the one-shot checks,
 //! so the tool contract and the outbound policy are the same build, as
 //! `docs/specsheet/06-rust-crate-split.md` requires.
+//!
+//! Exit codes: 0 ok, 1 error, 2 usage, 4 another relay holds the lock.
 
 // A windowless release build on Windows, so a scheduled start shows no console
 // window and no hidden-start wrapper is needed. Stdio for `mcp` comes from the
@@ -58,19 +60,25 @@ async fn main() {
         eprintln!("{USAGE}");
         std::process::exit(2);
     };
-    let result = match command {
-        Command::Run => runner::run(runner::config_path()).await,
-        Command::Mcp => mcp::run(runner::config_path()).await,
-        Command::Ensure => ensure::ensure(&runner::config_path()),
-        Command::Status => status::print(&runner::config_path()).await,
+    let code = match command {
+        Command::Run => runner::run(runner::config_path())
+            .await
+            .map(|exit| exit.code()),
+        Command::Mcp => mcp::run(runner::config_path()).await.map(|_| 0),
+        Command::Ensure => ensure::ensure(&runner::config_path()).map(|_| 0),
+        Command::Status => status::print(&runner::config_path()).await.map(|_| 0),
         Command::Help => {
             println!("{USAGE}");
-            Ok(())
+            Ok(0)
         }
     };
-    if let Err(error) = result {
-        eprintln!("FAIL {error}");
-        std::process::exit(1);
+    match code {
+        Ok(0) => {}
+        Ok(code) => std::process::exit(code),
+        Err(error) => {
+            eprintln!("FAIL {error}");
+            std::process::exit(1);
+        }
     }
 }
 

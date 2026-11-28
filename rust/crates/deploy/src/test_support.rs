@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use crate::deploy::{DeployError, HealthProbe};
+use crate::deploy::{DeployError, HealthProbe, HealthReply};
 use crate::runner::{CommandOutput, CommandRunner};
 
 #[derive(Default)]
@@ -208,9 +208,11 @@ impl CommandRunner for FakeRunner {
     }
 }
 
+const HEALTHY_BODY: &str = "{\"healthy\":true,\"role\":\"active\"}";
+
 struct ProbeState {
-    replies: VecDeque<Result<u16, String>>,
-    last: Option<Result<u16, String>>,
+    replies: VecDeque<Result<HealthReply, String>>,
+    last: Option<Result<HealthReply, String>>,
 }
 
 pub struct FakeProbe {
@@ -219,12 +221,29 @@ pub struct FakeProbe {
 
 impl FakeProbe {
     pub fn always(status: u16) -> Self {
-        Self::sequence(vec![Ok(status)])
+        Self::always_body(status, HEALTHY_BODY)
+    }
+
+    pub fn always_body(status: u16, body: &str) -> Self {
+        Self::sequence_with_body(vec![Ok(status)], body)
     }
 
     pub fn sequence(replies: Vec<Result<u16, String>>) -> Self {
+        Self::sequence_with_body(replies, HEALTHY_BODY)
+    }
+
+    fn sequence_with_body(replies: Vec<Result<u16, String>>, body: &str) -> Self {
+        let replies = replies
+            .into_iter()
+            .map(|reply| {
+                reply.map(|code| HealthReply {
+                    code,
+                    body: body.to_string(),
+                })
+            })
+            .collect();
         let state = ProbeState {
-            replies: replies.into(),
+            replies,
             last: None,
         };
         Self {
@@ -234,13 +253,16 @@ impl FakeProbe {
 }
 
 impl HealthProbe for FakeProbe {
-    fn get(&self, _port: u16) -> Result<u16, String> {
+    fn get(&self, _port: u16) -> Result<HealthReply, String> {
         let mut state = self.state.lock().unwrap();
         let reply = state
             .replies
             .pop_front()
             .or_else(|| state.last.clone())
-            .unwrap_or(Ok(500));
+            .unwrap_or(Ok(HealthReply {
+                code: 500,
+                body: String::new(),
+            }));
         state.last = Some(reply.clone());
         reply
     }

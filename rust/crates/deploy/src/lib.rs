@@ -17,7 +17,7 @@ pub mod status;
 pub(crate) mod test_support;
 
 pub use config::{BaseUrl, ConfigError, DeployConfig, Mode};
-pub use deploy::{DeployError, Deployer, HealthProbe, HealthRetry, Report, TcpHealth};
+pub use deploy::{DeployError, Deployer, HealthProbe, HealthReply, HealthRetry, Report, TcpHealth};
 pub use install::{install, remove, InstallPaths, InstallReport};
 pub use mode::{Choice, TailscaleStatus};
 pub use platform::Platform;

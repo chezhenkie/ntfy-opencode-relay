@@ -10,7 +10,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::config::ConfigError;
+use crate::config::{ConfigError, DeployConfig};
 use crate::deploy::DeployError;
 use crate::platform::Platform;
 use crate::runner::CommandRunner;
@@ -22,6 +22,11 @@ pub const ENV_NAME: &str = "NTFY_RELAY_HOME";
 pub const SHORTCUT_NAME: &str = "ntfy startup check.lnk";
 pub const RELAY_CONFIG: &str = "ntfy-relay.json";
 pub const AUTH_CONFIG: &str = "ntfy-auth.json";
+pub const MANAGED_MARKER: &str = "ntfy-relay-managed.json";
+pub const DEPLOY_CONFIG: &str = "ntfy-deploy.json";
+pub const BRIDGE_DIR: &str = "bridge";
+pub const BRIDGE_RELAY_DEFINITION: &str = "relay.json";
+pub const BRIDGE_CONTAINER_DEFINITION: &str = "ntfy-container.json";
 
 /// The four executables, without the platform suffix.
 pub const BINARIES: [&str; 4] = ["ntfy-relay", "ntfy-deploy", "ntfy-auth", "ntfy-admin"];
@@ -32,6 +37,16 @@ const MAX_PREVIOUS: u32 = 9;
 
 const RELAY_CONFIG_TEXT: &str = "{\n  \"ntfy\": {\n    \"server\": \"http://127.0.0.1:8810\"\n  },\n  \"projectRoots\": [],\n  \"outbound\": {\n    \"enabled\": true\n  }\n}\n";
 const AUTH_CONFIG_TEXT: &str = "{\n  \"version\": 1,\n  \"container\": \"ntfy\",\n  \"user\": \"phone\",\n  \"topic\": \"*\",\n  \"permission\": \"rw\",\n  \"tokenLabel\": \"owner\",\n  \"tokenFile\": \"ntfy-token.txt\"\n}\n";
+const MANAGED_MARKER_TEXT: &str = "{\"version\":1,\"mode\":\"managed\",\"by\":\"bridge\"}\n";
+
+/// The two deployment shapes of one install root. Standalone keeps the relay
+/// autostart; managed removes it and leaves start and stop to the bridge, with
+/// the marker recording the choice for `ensure`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InstallShape {
+    Standalone,
+    Managed,
+}
 
 /// Directories the installer needs besides the root and its own image.
 #[derive(Debug, Clone)]
@@ -148,10 +163,34 @@ fn is_under(platform: Platform, root: &Path, base: &Path) -> bool {
     root.len() >= base.len() && root[..base.len()] == base[..]
 }
 
+/// Standalone install: place the images and missing configs, clear the managed
+/// marker, register the relay autostart, then restart the relay.
 pub fn install(
     runner: &dyn CommandRunner,
     platform: Platform,
     paths: &InstallPaths,
+    dry_run: bool,
+) -> Result<InstallReport, DeployError> {
+    install_shape(runner, platform, paths, InstallShape::Standalone, dry_run)
+}
+
+/// Managed install (`--no-autostart`): place the images and missing configs,
+/// remove the relay autostart, write the marker, stop a live relay and leave
+/// the start to the bridge.
+pub fn install_managed(
+    runner: &dyn CommandRunner,
+    platform: Platform,
+    paths: &InstallPaths,
+    dry_run: bool,
+) -> Result<InstallReport, DeployError> {
+    install_shape(runner, platform, paths, InstallShape::Managed, dry_run)
+}
+
+fn install_shape(
+    runner: &dyn CommandRunner,
+    platform: Platform,
+    paths: &InstallPaths,
+    shape: InstallShape,
     dry_run: bool,
 ) -> Result<InstallReport, DeployError> {
     let mut report = InstallReport { lines: Vec::new() };
@@ -213,24 +252,64 @@ pub fn install(
         report.push(format!("config: written {name}"));
     }
 
-    let autostart = if platform == Platform::Windows {
-        install_windows(runner, paths, dry_run, &mut report)?;
-        true
-    } else {
-        install_linux(runner, paths, dry_run, &mut report)?
+    write_bridge_definitions(paths, platform, dry_run, &mut report)?;
+
+    let autostart = match shape {
+        InstallShape::Standalone => {
+            // The marker goes before the entries return, so a crash cannot
+            // leave a managed root with a live watchdog.
+            remove_marker(&paths.root, dry_run, &mut report)?;
+            if platform == Platform::Windows {
+                install_windows(runner, paths, dry_run, &mut report)?;
+                true
+            } else {
+                install_linux(runner, paths, dry_run, &mut report)?
+            }
+        }
+        InstallShape::Managed => {
+            if platform == Platform::Windows {
+                remove_windows_autostart(runner, paths, dry_run, &mut report)?;
+            } else {
+                remove_linux(runner, paths, dry_run, &mut report)?;
+            }
+            write_marker(&paths.root, dry_run, &mut report)?;
+            report.push(
+                if dry_run {
+                    "autostart: would remove"
+                } else {
+                    "autostart: removed"
+                }
+                .to_string(),
+            );
+            false
+        }
     };
 
     if dry_run {
-        report.push("relay: would restart".to_string());
+        report.push(
+            match shape {
+                InstallShape::Standalone => "relay: would restart",
+                InstallShape::Managed => "relay: would stop, not start",
+            }
+            .to_string(),
+        );
     } else {
         stop_relay(runner, platform, &paths.root, &mut report)?;
-        start_relay(runner, platform, &paths.root, &mut report)?;
+        if shape == InstallShape::Managed {
+            report.push("relay: not started, managed".to_string());
+        } else {
+            start_relay(runner, platform, &paths.root, &mut report)?;
+        }
     }
-    report.push(match (dry_run, autostart) {
-        (true, _) => "result: planned".to_string(),
-        (false, true) => "result: installed".to_string(),
-        (false, false) => "result: installed, without autostart".to_string(),
-    });
+    report.push(
+        match (dry_run, shape, autostart) {
+            (true, _, _) => "result: planned",
+            (false, InstallShape::Managed, _) => "result: installed, managed",
+            (false, InstallShape::Standalone, true) => "result: installed",
+            (false, InstallShape::Standalone, false) => "result: installed, without autostart",
+        }
+        .to_string(),
+    );
     Ok(report)
 }
 
@@ -604,6 +683,204 @@ fn remove_windows(
     remove_env(runner, dry_run, report)?;
     remove_scripts(&paths.root, "relay-windows-scripts", dry_run, report)?;
     Ok(())
+}
+
+/// Managed install on Windows: take both tasks and the startup script away and
+/// keep the environment and the file layout the bridge starts from.
+fn remove_windows_autostart(
+    runner: &dyn CommandRunner,
+    paths: &InstallPaths,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    for name in [WATCHDOG_TASK, STARTUP_TASK] {
+        delete_task(runner, name, dry_run, report)?;
+    }
+    remove_startup_script(&paths.root, dry_run, report)?;
+    set_env(runner, &paths.root, dry_run, report)?;
+    remove_shortcut(paths, dry_run, report)?;
+    remove_scripts(&paths.root, "relay-windows-scripts", dry_run, report)?;
+    Ok(())
+}
+
+/// `<root>/ntfy-relay-managed.json`: the relay's local autostart state. The
+/// bridge owns start and stop in this shape; `ensure` reads the marker and
+/// starts nothing.
+fn write_marker(root: &Path, dry_run: bool, report: &mut InstallReport) -> Result<(), DeployError> {
+    let path = root.join(MANAGED_MARKER);
+    if dry_run {
+        report.push(format!("marker: would write {MANAGED_MARKER}"));
+        return Ok(());
+    }
+    fs::write(&path, MANAGED_MARKER_TEXT).map_err(|error| DeployError::Io {
+        detail: format!("marker: cannot write {}: {error}", path.display()),
+    })?;
+    report.push(format!("marker: written {MANAGED_MARKER}"));
+    Ok(())
+}
+
+fn remove_marker(
+    root: &Path,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    let path = root.join(MANAGED_MARKER);
+    if !path.exists() {
+        report.push(format!("marker: absent {MANAGED_MARKER}"));
+        return Ok(());
+    }
+    if dry_run {
+        report.push(format!("marker: would delete {MANAGED_MARKER}"));
+        return Ok(());
+    }
+    fs::remove_file(&path).map_err(|error| DeployError::Io {
+        detail: format!("marker: cannot delete {}: {error}", path.display()),
+    })?;
+    report.push(format!("marker: deleted {MANAGED_MARKER}"));
+    Ok(())
+}
+
+/// `<root>/bridge/<id>.json`, the definitions the bridge loads from this root.
+/// They are written on every install in both shapes and carry no secret; the
+/// relay config token path stays opaque to the bridge.
+fn write_bridge_definitions(
+    paths: &InstallPaths,
+    platform: Platform,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    let dir = paths.root.join(BRIDGE_DIR);
+    let container = bridge_container_name(&paths.root, report);
+    let relay = bridge_relay_definition(platform, &paths.root);
+    let ntfy = bridge_container_definition(platform, &paths.root, &container);
+    if dry_run {
+        for name in [BRIDGE_RELAY_DEFINITION, BRIDGE_CONTAINER_DEFINITION] {
+            report.push(format!("bridge: would write {name}"));
+        }
+        report.push(format!("bridge: {}", dir.display()));
+        return Ok(());
+    }
+    fs::create_dir_all(&dir).map_err(|error| DeployError::Io {
+        detail: format!("bridge: cannot create {}: {error}", dir.display()),
+    })?;
+    for (name, value) in [
+        (BRIDGE_RELAY_DEFINITION, relay),
+        (BRIDGE_CONTAINER_DEFINITION, ntfy),
+    ] {
+        let text = serde_json::to_string_pretty(&value).map_err(|error| {
+            DeployError::Config(ConfigError::new(format!(
+                "bridge: cannot serialize {name}: {error}"
+            )))
+        })?;
+        let path = dir.join(name);
+        fs::write(&path, format!("{text}\n")).map_err(|error| DeployError::Io {
+            detail: format!("bridge: cannot write {}: {error}", path.display()),
+        })?;
+        report.push(format!("bridge: written {name}"));
+    }
+    report.push(format!("bridge: {}", dir.display()));
+    Ok(())
+}
+
+/// The podman name the container definition stops. A missing deploy config
+/// takes the default; an unreadable one is reported and also takes it.
+fn bridge_container_name(root: &Path, report: &mut InstallReport) -> String {
+    let path = root.join(DEPLOY_CONFIG);
+    if !path.exists() {
+        return "ntfy".to_string();
+    }
+    match DeployConfig::load(&path) {
+        Ok(config) => config.container.name,
+        Err(error) => {
+            report.push(format!("warning: bridge stop uses container ntfy; {error}"));
+            "ntfy".to_string()
+        }
+    }
+}
+
+fn definition_path(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+pub fn bridge_relay_definition(platform: Platform, root: &Path) -> serde_json::Value {
+    let relay = definition_path(&root.join(binary_name(platform, "ntfy-relay")));
+    let admin = definition_path(&root.join(binary_name(platform, "ntfy-admin")));
+    let state = root.join("ntfy-relay-state.json");
+    let lock = root.join("ntfy-relay-state.lock");
+    let log = root.join("ntfy-relay.log");
+    let config = root.join(RELAY_CONFIG);
+    serde_json::json!({
+        "v": 1,
+        "id": "relay",
+        "kind": "managed",
+        "launch": { "program": relay, "args": ["run"] },
+        "observe": {
+            "status": { "program": relay, "args": ["status"], "timeoutMs": 30000 },
+            "lock": definition_path(&lock),
+            "state": definition_path(&state),
+            "log": definition_path(&log),
+            "config": definition_path(&config),
+            "ready": { "lockPhase": "ready" },
+            "heartbeatMs": 300000,
+            "staleAfterMs": 660000
+        },
+        "commands": {
+            "stop": { "program": admin, "args": ["stop"], "timeoutMs": 20000 }
+        },
+        "dependencies": ["ntfy-container"],
+        "policy": {
+            "readyTimeoutMs": 10000,
+            "stopGraceMs": 20000,
+            "restartLimit": 2,
+            "backoffMs": 1000,
+            "backoffCapMs": 4000,
+            "maxLifetimeMs": null,
+            "idleAfterMs": null
+        }
+    })
+}
+
+pub fn bridge_container_definition(
+    platform: Platform,
+    root: &Path,
+    container: &str,
+) -> serde_json::Value {
+    let deploy = definition_path(&root.join(binary_name(platform, "ntfy-deploy")));
+    let config = definition_path(&root.join(DEPLOY_CONFIG));
+    serde_json::json!({
+        "v": 1,
+        "id": "ntfy-container",
+        "kind": "delegated",
+        "commands": {
+            "start": {
+                "program": deploy,
+                "args": ["apply", "--config", config],
+                "timeoutMs": 120000
+            },
+            "stop": {
+                "program": "podman",
+                "args": ["stop", container],
+                "timeoutMs": 30000
+            }
+        },
+        "probe": {
+            "program": deploy,
+            "args": ["status", "--config", config],
+            "timeoutMs": 10000,
+            "expectExit": 0,
+            "expectOutput": "status: ok"
+        },
+        "dependencies": [],
+        "policy": {
+            "readyTimeoutMs": 120000,
+            "stopGraceMs": 30000,
+            "restartLimit": 1,
+            "backoffMs": 1000,
+            "backoffCapMs": 4000,
+            "maxLifetimeMs": null,
+            "idleAfterMs": null
+        }
+    })
 }
 
 fn install_linux(
@@ -1283,6 +1560,11 @@ mod tests {
         runner
     }
 
+    fn bridge_definition(root: &Path, name: &str) -> serde_json::Value {
+        let text = fs::read_to_string(root.join(BRIDGE_DIR).join(name)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
     #[test]
     fn binary_names_follow_the_platform() {
         assert_eq!(
@@ -1941,6 +2223,313 @@ mod tests {
         assert!(report
             .lines
             .contains(&format!("script: written {STARTUP_SCRIPT}")));
+    }
+
+    #[test]
+    fn a_managed_install_removes_the_tasks_writes_the_marker_and_skips_the_start() {
+        let scratch = Scratch::new("managed-windows");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(STARTUP_SCRIPT), b"stale").unwrap();
+        let runner = windows_runner();
+        let report = install_managed(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        let marker: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(MANAGED_MARKER)).unwrap()).unwrap();
+        assert_eq!(marker["version"], 1);
+        assert_eq!(marker["mode"], "managed");
+        assert_eq!(marker["by"], "bridge");
+        assert!(!root.join(STARTUP_SCRIPT).exists());
+        let calls = runner.calls();
+        let deletes = calls
+            .iter()
+            .filter(|(program, args)| program == "schtasks" && args[0] == "/Delete")
+            .count();
+        assert_eq!(deletes, 2);
+        assert!(calls
+            .iter()
+            .any(|(program, args)| program.ends_with("ntfy-admin.exe") && args[0] == "stop"));
+        assert!(
+            !calls
+                .iter()
+                .any(|(program, args)| program.ends_with("ntfy-relay.exe") && args[0] == "ensure"),
+            "the bridge starts the relay; install must not"
+        );
+        assert!(report.lines.contains(&"autostart: removed".to_string()));
+        assert!(report
+            .lines
+            .contains(&"relay: not started, managed".to_string()));
+        assert!(report
+            .lines
+            .contains(&"result: installed, managed".to_string()));
+    }
+
+    #[test]
+    fn a_managed_linux_install_removes_the_units_and_skips_the_start() {
+        let scratch = Scratch::new("managed-linux");
+        let source = scratch.path().join("release");
+        let root = scratch.path().join("root");
+        let unit_dir = scratch.path().join("units");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&unit_dir).unwrap();
+        for stem in BINARIES {
+            fs::write(source.join(stem), b"one").unwrap();
+        }
+        for name in [
+            "ntfy-relay-watchdog.service",
+            "ntfy-relay-watchdog.timer",
+            "ntfy-relay-startup.service",
+        ] {
+            fs::write(unit_dir.join(name), b"unit").unwrap();
+        }
+        let runner = FakeRunner::new();
+        let paths = InstallPaths {
+            root: root.clone(),
+            source,
+            app_data: None,
+            unit_dir: Some(unit_dir.clone()),
+            user_base: None,
+        };
+        let report = install_managed(&runner, Platform::Linux, &paths, false).unwrap();
+        for name in [
+            "ntfy-relay-watchdog.service",
+            "ntfy-relay-watchdog.timer",
+            "ntfy-relay-startup.service",
+        ] {
+            assert!(!unit_dir.join(name).exists(), "{name}");
+        }
+        assert!(root.join(MANAGED_MARKER).exists());
+        let calls = runner.calls();
+        assert!(calls.iter().any(|(program, args)| {
+            program == "systemctl" && args.contains(&"disable".to_string())
+        }));
+        assert!(!calls
+            .iter()
+            .any(|(program, args)| program.ends_with("ntfy-relay") && args[0] == "ensure"));
+        assert!(report.lines.contains(&"autostart: removed".to_string()));
+        assert!(report
+            .lines
+            .contains(&"relay: not started, managed".to_string()));
+        assert!(report
+            .lines
+            .contains(&"result: installed, managed".to_string()));
+    }
+
+    #[test]
+    fn a_plain_install_deletes_the_marker_and_restores_the_tasks() {
+        let scratch = Scratch::new("restore-shape");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(MANAGED_MARKER), MANAGED_MARKER_TEXT).unwrap();
+        let runner = windows_runner();
+        let report = install(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        assert!(!root.join(MANAGED_MARKER).exists());
+        let calls = runner.calls();
+        let creates = calls
+            .iter()
+            .filter(|(program, args)| program == "schtasks" && args[0] == "/Create")
+            .count();
+        assert_eq!(creates, 2);
+        assert!(calls
+            .iter()
+            .any(|(program, args)| program.ends_with("ntfy-relay.exe") && args[0] == "ensure"));
+        assert!(report
+            .lines
+            .contains(&format!("marker: deleted {MANAGED_MARKER}")));
+        assert!(report.lines.contains(&"result: installed".to_string()));
+    }
+
+    #[test]
+    fn a_managed_dry_run_plans_the_removal_and_writes_nothing() {
+        let scratch = Scratch::new("managed-dry");
+        let (source, root) = release(&scratch, b"one");
+        let runner = windows_runner();
+        let report = install_managed(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            true,
+        )
+        .unwrap();
+        assert!(!root.exists());
+        assert!(report
+            .lines
+            .contains(&format!("marker: would write {MANAGED_MARKER}")));
+        assert!(report
+            .lines
+            .contains(&"autostart: would remove".to_string()));
+        assert!(report
+            .lines
+            .contains(&"relay: would stop, not start".to_string()));
+        assert!(report.lines.contains(&"result: planned".to_string()));
+        assert!(runner
+            .calls()
+            .iter()
+            .all(|(program, args)| !(program == "schtasks" && args[0] == "/Delete")));
+        assert!(runner
+            .calls()
+            .iter()
+            .all(|(program, _)| program != "taskkill"));
+        assert!(report
+            .lines
+            .contains(&format!("bridge: would write {BRIDGE_RELAY_DEFINITION}")));
+        assert!(!root.join(BRIDGE_DIR).exists());
+    }
+
+    #[test]
+    fn an_install_writes_both_bridge_definitions_with_absolute_paths() {
+        let scratch = Scratch::new("bridge-definitions");
+        let (source, root) = release(&scratch, b"one");
+        let runner = windows_runner();
+        let report = install(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        let relay = bridge_definition(&root, BRIDGE_RELAY_DEFINITION);
+        assert_eq!(relay["v"], 1);
+        assert_eq!(relay["id"], "relay");
+        assert_eq!(relay["kind"], "managed");
+        assert_eq!(
+            relay["launch"]["program"],
+            root.join("ntfy-relay.exe").display().to_string()
+        );
+        assert_eq!(relay["launch"]["args"], serde_json::json!(["run"]));
+        assert_eq!(relay["observe"]["status"]["timeoutMs"], 30000);
+        assert_eq!(
+            relay["observe"]["status"]["args"],
+            serde_json::json!(["status"])
+        );
+        assert_eq!(
+            relay["observe"]["lock"],
+            root.join("ntfy-relay-state.lock").display().to_string()
+        );
+        assert_eq!(
+            relay["observe"]["state"],
+            root.join("ntfy-relay-state.json").display().to_string()
+        );
+        assert_eq!(
+            relay["observe"]["config"],
+            root.join("ntfy-relay.json").display().to_string()
+        );
+        assert_eq!(relay["observe"]["ready"]["lockPhase"], "ready");
+        assert_eq!(relay["observe"]["heartbeatMs"], 300000);
+        assert_eq!(relay["observe"]["staleAfterMs"], 660000);
+        assert_eq!(
+            relay["commands"]["stop"]["program"],
+            root.join("ntfy-admin.exe").display().to_string()
+        );
+        assert_eq!(relay["commands"]["stop"]["timeoutMs"], 20000);
+        assert_eq!(relay["dependencies"], serde_json::json!(["ntfy-container"]));
+
+        let ntfy = bridge_definition(&root, BRIDGE_CONTAINER_DEFINITION);
+        assert_eq!(ntfy["v"], 1);
+        assert_eq!(ntfy["id"], "ntfy-container");
+        assert_eq!(ntfy["kind"], "delegated");
+        assert_eq!(
+            ntfy["commands"]["start"]["program"],
+            root.join("ntfy-deploy.exe").display().to_string()
+        );
+        assert_eq!(
+            ntfy["commands"]["start"]["args"],
+            serde_json::json!([
+                "apply",
+                "--config",
+                root.join(DEPLOY_CONFIG).display().to_string()
+            ])
+        );
+        assert_eq!(ntfy["commands"]["start"]["timeoutMs"], 120000);
+        assert_eq!(ntfy["commands"]["stop"]["program"], "podman");
+        assert_eq!(
+            ntfy["commands"]["stop"]["args"],
+            serde_json::json!(["stop", "ntfy"])
+        );
+        assert_eq!(ntfy["probe"]["timeoutMs"], 10000);
+        assert_eq!(ntfy["probe"]["expectExit"], 0);
+        assert_eq!(ntfy["probe"]["expectOutput"], "status: ok");
+        assert!(report
+            .lines
+            .contains(&format!("bridge: written {BRIDGE_RELAY_DEFINITION}")));
+        assert!(report
+            .lines
+            .contains(&format!("bridge: {}", root.join(BRIDGE_DIR).display())));
+    }
+
+    #[test]
+    fn a_second_install_rewrites_the_definitions_and_uses_the_container_name() {
+        let scratch = Scratch::new("bridge-second");
+        let (source, root) = release(&scratch, b"one");
+        let runner = windows_runner();
+        install(
+            &runner,
+            Platform::Windows,
+            &paths(source.clone(), root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        fs::write(
+            root.join(DEPLOY_CONFIG),
+            "{\"version\":1,\"mode\":\"lan\",\"baseUrl\":\"http://192.168.1.20:8810\",\"behindProxy\":false,\"port\":8810,\"container\":{\"name\":\"ntfy-alt\",\"image\":\"localhost/ntfy:server\",\"cacheVolume\":\"ntfy-cache\"}}",
+        )
+        .unwrap();
+        let runner = windows_runner();
+        let report = install(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        let ntfy = bridge_definition(&root, BRIDGE_CONTAINER_DEFINITION);
+        assert_eq!(
+            ntfy["commands"]["stop"]["args"],
+            serde_json::json!(["stop", "ntfy-alt"])
+        );
+        assert!(report
+            .lines
+            .contains(&format!("bridge: written {BRIDGE_CONTAINER_DEFINITION}")));
+    }
+
+    #[test]
+    fn an_unreadable_deploy_config_falls_back_to_the_default_container_name() {
+        let scratch = Scratch::new("bridge-bad-config");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(DEPLOY_CONFIG), "not json").unwrap();
+        let runner = windows_runner();
+        let report = install(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        let ntfy = bridge_definition(&root, BRIDGE_CONTAINER_DEFINITION);
+        assert_eq!(
+            ntfy["commands"]["stop"]["args"],
+            serde_json::json!(["stop", "ntfy"])
+        );
+        assert!(
+            report
+                .lines
+                .iter()
+                .any(|line| line.starts_with("warning: bridge stop uses container ntfy;")),
+            "{:#?}",
+            report.lines
+        );
     }
 
     #[test]

@@ -83,8 +83,27 @@ impl Default for HealthRetry {
     }
 }
 
+/// The health answer: status code and response body. ntfy counts a 200 with
+/// `"healthy":false` as unhealthy, so a health gate reads both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HealthReply {
+    pub code: u16,
+    pub body: String,
+}
+
+impl HealthReply {
+    /// True only for 200 with `"healthy":true` in the JSON body.
+    pub fn is_healthy(&self) -> bool {
+        self.code == 200
+            && serde_json::from_str::<Value>(&self.body)
+                .ok()
+                .and_then(|value| value.get("healthy").and_then(Value::as_bool))
+                == Some(true)
+    }
+}
+
 pub trait HealthProbe {
-    fn get(&self, port: u16) -> Result<u16, String>;
+    fn get(&self, port: u16) -> Result<HealthReply, String>;
 }
 
 /// One plain HTTP/1.1 GET to the loopback health endpoint. No TLS and no
@@ -108,7 +127,7 @@ impl Default for TcpHealth {
 }
 
 impl HealthProbe for TcpHealth {
-    fn get(&self, port: u16) -> Result<u16, String> {
+    fn get(&self, port: u16) -> Result<HealthReply, String> {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let mut stream = TcpStream::connect_timeout(&address, self.timeout)
             .map_err(|error| format!("connect: {error}"))?;
@@ -120,13 +139,58 @@ impl HealthProbe for TcpHealth {
         stream
             .write_all(request.as_bytes())
             .map_err(|error| format!("write: {error}"))?;
-        let mut buffer = [0u8; 1024];
-        let read = stream
-            .read(&mut buffer)
-            .map_err(|error| format!("read: {error}"))?;
-        let head = String::from_utf8_lossy(&buffer[..read]);
-        parse_status_line(&head).ok_or_else(|| "no HTTP status line".to_string())
+        let mut data = Vec::with_capacity(512);
+        let mut chunk = [0u8; 512];
+        loop {
+            let read = stream
+                .read(&mut chunk)
+                .map_err(|error| format!("read: {error}"))?;
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&chunk[..read]);
+            if reply_complete(&data) || data.len() >= REPLY_LIMIT {
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&data);
+        parse_reply(&text).ok_or_else(|| "no HTTP status line".to_string())
     }
+}
+
+/// Beyond this a health answer is not a health answer.
+const REPLY_LIMIT: usize = 8192;
+
+fn reply_complete(data: &[u8]) -> bool {
+    let Some(head_end) = data.windows(4).position(|window| window == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&data[..head_end]);
+    match content_length(&head) {
+        Some(length) => data.len() >= head_end + 4 + length,
+        None => true,
+    }
+}
+
+fn content_length(head: &str) -> Option<usize> {
+    for line in head.lines() {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if name.trim().eq_ignore_ascii_case("content-length") {
+            return value.trim().parse().ok();
+        }
+    }
+    None
+}
+
+fn parse_reply(text: &str) -> Option<HealthReply> {
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text, ""));
+    let code = parse_status_line(head)?;
+    Some(HealthReply {
+        code,
+        body: body.to_string(),
+    })
 }
 
 fn parse_status_line(head: &str) -> Option<u16> {
@@ -353,7 +417,11 @@ impl Deployer {
         let reusable = info
             .as_ref()
             .is_some_and(|info| info.matches(&plan, local_image.as_deref()));
-        let healthy = reusable && self.probe.get(config.port).is_ok_and(|code| code == 200);
+        let healthy = reusable
+            && self
+                .probe
+                .get(config.port)
+                .is_ok_and(|reply| reply.code == 200);
         let mut commands = Vec::new();
         let state = if healthy {
             ApplyState::Reused
@@ -459,8 +527,8 @@ impl Deployer {
         let mut detail = String::from("no attempt");
         for attempt in 0..attempts {
             match self.probe.get(port) {
-                Ok(200) => return Ok(200),
-                Ok(code) => detail = format!("HTTP {code}"),
+                Ok(reply) if reply.code == 200 => return Ok(200),
+                Ok(reply) => detail = format!("HTTP {}", reply.code),
                 Err(error) => detail = error,
             }
             if attempt + 1 < attempts && !self.retry.interval.is_zero() {
@@ -714,6 +782,40 @@ Address         Port        Address         Port
 127.0.0.1       8810        ::1             8810
 100.64.0.10   8810        ::1             8810
 ";
+
+    /// A one-shot loopback health server; returns the port.
+    fn serve_health(body: &'static str) -> u16 {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 1024];
+            let _ = stream.read(&mut buffer);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        });
+        port
+    }
+
+    #[test]
+    fn the_probe_reads_the_health_body() {
+        let port = serve_health("{\"healthy\":true,\"role\":\"active\"}");
+        let reply = TcpHealth::new().get(port).unwrap();
+        assert_eq!(reply.code, 200);
+        assert!(reply.is_healthy());
+    }
+
+    #[test]
+    fn a_200_with_healthy_false_is_not_a_healthy_reply() {
+        let port = serve_health("{\"healthy\":false}");
+        let reply = TcpHealth::new().get(port).unwrap();
+        assert_eq!(reply.code, 200);
+        assert!(!reply.is_healthy());
+    }
 
     fn config(mode: &str, base_url: &str) -> DeployConfig {
         let data = format!(

@@ -82,7 +82,25 @@ pub fn config_path() -> PathBuf {
     }
 }
 
-pub async fn run(config_path: PathBuf) -> Result<(), String> {
+/// How a normal `run` end is classified. A held lock means another relay owns
+/// this root, so the process exits 4 and a supervisor can tell it from a clean
+/// stop without parsing the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunExit {
+    Clean,
+    LockHeld,
+}
+
+impl RunExit {
+    pub fn code(self) -> i32 {
+        match self {
+            Self::Clean => 0,
+            Self::LockHeld => 4,
+        }
+    }
+}
+
+pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
     let mut config = load_config(&config_path).map_err(|error| error.to_string())?;
     let logger = Logger::new(
         Some(config.logging.file.clone()),
@@ -113,7 +131,7 @@ pub async fn run(config_path: PathBuf) -> Result<(), String> {
                 Err(error) => logger.warn(&format!("control stop failed: {error}")),
             }
         }
-        return Ok(());
+        return Ok(RunExit::Clean);
     }
 
     if status_checks::is_elevated() {
@@ -145,7 +163,8 @@ pub async fn run(config_path: PathBuf) -> Result<(), String> {
         Ok(Acquired::Yes) => LockGuard::new(&lock_file, std::process::id()),
         Ok(Acquired::Running(pid)) => {
             logger.info(&format!("relay already running with pid {pid}, exiting"));
-            return Ok(());
+            logger.flush();
+            return Ok(RunExit::LockHeld);
         }
         Ok(outcome) => {
             logger.error(&format!(
@@ -180,7 +199,7 @@ pub async fn run(config_path: PathBuf) -> Result<(), String> {
                 None => {
                     logger.info("stopped while waiting for the token");
                     logger.flush();
-                    return Ok(());
+                    return Ok(RunExit::Clean);
                 }
             }
         }
@@ -660,7 +679,7 @@ pub async fn run(config_path: PathBuf) -> Result<(), String> {
     logger.info("relay stopped");
     logger.flush();
     drop(lock);
-    Ok(())
+    Ok(RunExit::Clean)
 }
 
 /// A token shorter than this is treated as absent, the rule the start applied

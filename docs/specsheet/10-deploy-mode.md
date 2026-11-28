@@ -150,7 +150,7 @@ Idempotency: a second apply with the same config produces the same state and doe
 
 `ntfy-deploy install [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy config; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file and answers `running pid=<n>` to the final `ensure`, and `ntfy-auth apply` attaches the token without a restart.
 
-`install --no-autostart` is accepted for the managed shape and not implemented: it removes the relay autostart, writes `ntfy-relay-managed.json`, stops a live relay and skips the start, while plain `install` deletes the marker and restores the tasks and units. Every install also writes `<root>/bridge/relay.json` and `<root>/bridge/ntfy-container.json`; see `00-overview.md` and `AGENT-NOTES-2026-11-28.md`.
+`install --no-autostart` selects the managed shape: it removes the relay autostart, writes `ntfy-relay-managed.json`, stops a live relay and skips the start, while plain `install` deletes the marker and restores the tasks and units. Every install also writes `<root>/bridge/relay.json` and `<root>/bridge/ntfy-container.json`; see `00-overview.md` and `AGENT-NOTES-NTFY.md`.
 
 Root: `NTFY_RELAY_HOME` when set, else `%LOCALAPPDATA%\ntfy-relay` on Windows and `~/.local/share/ntfy-relay` on Linux. Windows sets the user variable to the root with `setx` and skips it when `reg query HKCU\Environment` already holds the value. Linux leaves the variable unset; the relay finds its root beside the binary.
 

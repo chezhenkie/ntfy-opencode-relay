@@ -1,7 +1,8 @@
 //! The `ntfy-relay` CLI contract: usage text and exit codes.
 //!
 //! The daemon itself is covered elsewhere; these tests spawn the binary and
-//! check only what a caller can observe: 0 success, 1 error, 2 usage.
+//! check only what a caller can observe: 0 success, 1 error, 2 usage, 4 held
+//! lock.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -108,5 +109,42 @@ fn status_exits_zero_even_when_rows_fail() {
     assert!(
         text.contains("FAIL ") || text.contains("SKIP "),
         "{output:?}"
+    );
+}
+
+#[test]
+fn run_exits_four_when_another_relay_holds_the_lock() {
+    let root = temp("held-lock");
+    std::fs::write(
+        root.join("ntfy-relay.json"),
+        br#"{"ntfy":{"server":"http://127.0.0.1:8810","tokenFile":"ntfy-token.txt"},"projectRoots":[]}"#,
+    )
+    .unwrap();
+    // The test process stands in for the live relay: the lock names its pid
+    // and its own image, which is what the lock check compares.
+    let pid = std::process::id();
+    let exe = std::env::current_exe().unwrap();
+    std::fs::write(
+        root.join("ntfy-relay-state.lock"),
+        serde_json::json!({
+            "pid": pid,
+            "started": "2026-11-28T00:00:00.000Z",
+            "phase": "ready",
+            "exe": exe.to_string_lossy(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = binary()
+        .args(["run"])
+        .env("NTFY_RELAY_CONFIG", root.join("ntfy-relay.json"))
+        .env("NTFY_RELAY_HOME", &*root)
+        .output()
+        .expect("spawn ntfy-relay");
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let log = std::fs::read_to_string(root.join("ntfy-relay.log")).unwrap_or_default();
+    assert!(
+        log.contains(&format!("relay already running with pid {pid}")),
+        "{log}"
     );
 }

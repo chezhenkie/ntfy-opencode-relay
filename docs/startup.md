@@ -99,7 +99,7 @@ Enable-ScheduledTask -TaskName ntfy-relay-watchdog
 
 ## Managed installs
 
-A managed root is accepted and not implemented. `ntfy-deploy install --no-autostart` removes both tasks and the startup script, writes `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json`, stops a live relay and does not start one; `ntfy-relay ensure` then prints `managed` and starts nothing. The bridge runs `ntfy-relay.exe run` itself and stops it with `ntfy-admin stop` plus a 20-second grace. Plain `install` deletes the marker and restores the tasks, so the commands above stay the current path.
+A managed root is supported. `ntfy-deploy install --no-autostart` removes both tasks and the startup script, writes `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json`, stops a live relay and does not start one; `ntfy-relay ensure` then prints `managed` and starts nothing. The bridge runs `ntfy-relay.exe run` itself and stops it with `ntfy-admin stop` plus a 20-second grace. Plain `install` deletes the marker and restores the tasks, so the commands above stay the current path.
 
 ## Restart
 

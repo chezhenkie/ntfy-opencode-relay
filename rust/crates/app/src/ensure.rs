@@ -1,9 +1,10 @@
 //! `ensure`: the one-shot watchdog step.
 //!
-//! Exits 0 when the relay is already running or is disabled by config. Otherwise
-//! it starts the daemon detached from this process, redirects its output to the
-//! install-root logs, and waits for the lock. The scheduled task names this
-//! subcommand, so the start wrapper is not in its path.
+//! Exits 0 when the relay is already running, is disabled by config, or the
+//! root is managed by the bridge (the marker). Otherwise it starts the daemon
+//! detached from this process, redirects its output to the install-root logs,
+//! and waits for the lock. The scheduled task names this subcommand, so the
+//! start wrapper is not in its path.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -21,19 +22,32 @@ use crate::util::now_ms;
 
 /// A cold start takes well under a second. A minute leaves room for a slow
 /// antivirus scan or a busy config while keeping the watchdog call short.
+/// A managed root carries this marker; the bridge owns start and stop, so
+/// `ensure` reports `managed` and touches nothing. The deploy installer writes
+/// it for `install --no-autostart` and deletes it for a plain install.
+pub const MANAGED_MARKER: &str = "ntfy-relay-managed.json";
+
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(250);
 const LOG_LIMIT: u64 = 1024 * 1024;
 
 pub fn ensure(config_path: &Path) -> Result<(), String> {
+    let root = install_root();
+    ensure_at(config_path, root.as_deref())
+}
+
+fn ensure_at(config_path: &Path, root: Option<&Path>) -> Result<(), String> {
+    if is_managed(root) {
+        println!("managed");
+        return Ok(());
+    }
     let config = load_config(config_path).map_err(|error| error.to_string())?;
     let lock_file = lock_path_for(&config.state_file);
-    let root = install_root();
 
     if !config.enabled {
         let live = live_lock(&lock_file)
             .map_err(|error| format!("lock {}: {error}", lock_file.display()))?;
-        if let (Some(body), Some(root)) = (live, root.as_deref()) {
+        if let (Some(body), Some(root)) = (live, root) {
             if let Err(error) = control_endpoint::request_stop(root) {
                 append_line(
                     &root.join("logs").join("relay-ensure.log"),
@@ -60,7 +74,7 @@ pub fn ensure(config_path: &Path) -> Result<(), String> {
     let ensure_log = logs.join("relay-ensure.log");
     append_line(&ensure_log, "relay down, starting");
 
-    let mut child = spawn(&root, &logs).map_err(|error| {
+    let mut child = spawn(root, &logs).map_err(|error| {
         append_line(&ensure_log, &format!("FAIL relay-start {error}"));
         error
     })?;
@@ -93,6 +107,12 @@ fn live_line(body: &crate::lock::LockBody) -> String {
     } else {
         format!("starting pid={}", body.pid)
     }
+}
+
+/// The marker is install state: its presence means the bridge starts and stops
+/// the relay, so the watchdog does nothing.
+fn is_managed(root: Option<&Path>) -> bool {
+    root.is_some_and(|root| root.join(MANAGED_MARKER).exists())
 }
 
 fn write_line(file: &Path, text: &str) -> io::Result<()> {
@@ -213,6 +233,30 @@ mod tests {
             ..ready
         };
         assert_eq!(live_line(&starting), "starting pid=42");
+    }
+
+    #[test]
+    fn a_managed_root_reports_managed_and_starts_nothing() {
+        let dir = temp_dir("managed");
+        fs::write(
+            dir.join(MANAGED_MARKER),
+            "{\"version\":1,\"mode\":\"managed\",\"by\":\"bridge\"}",
+        )
+        .unwrap();
+        // The marker answers before the config is read, so a managed root with
+        // no config still succeeds and creates no log or child.
+        assert!(ensure_at(&dir.join("ntfy-relay.json"), Some(&dir)).is_ok());
+        assert!(!dir.join("logs").exists());
+        assert!(is_managed(Some(&dir)));
+        assert!(!is_managed(None));
+    }
+
+    #[test]
+    fn without_the_marker_a_missing_config_is_still_an_error() {
+        let dir = temp_dir("unmanaged");
+        let error = ensure_at(&dir.join("missing.json"), Some(&dir)).unwrap_err();
+        assert!(error.contains("cannot read"), "{error}");
+        assert!(!dir.join("logs").exists());
     }
 
     #[test]

@@ -4,7 +4,7 @@
 ntfy-proj\
   README.md                       entry point: parts, quick start, checks
   CHANGELOG.md                    change list, versioned
-  AGENT-NOTES-2026-11-28.md       accepted decision record: standalone and bridge-managed shapes
+  AGENT-NOTES-NTFY.md             accepted decision record: standalone and bridge-managed shapes
   LICENSE                         MIT
   package.json                    type module, Node >= 20, tlds/links/secrets scripts
   rust\                           Rust workspace root
