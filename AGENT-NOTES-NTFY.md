@@ -40,7 +40,7 @@ In bridged mode, the bridge is the lifecycle owner of every host service and con
 
 `ntfy-deploy install --no-autostart` places binaries and missing configs, removes both Windows tasks and the VBS, or the three Linux units, writes the marker, stops a live relay, skips the start, and reports `autostart: removed` and `relay: not started, managed`. Plain `install` deletes the marker, restores autostart, and keeps the current stop and start. `remove` is unchanged.
 
-The marker is `<root>\ntfy-relay-managed.json`, version 1, `{"version":1,"mode":"managed","by":"bridge"}`, with no pid and no token. The bridge reads its own definition and may read the marker only if the definition declares it as an observe source; the marker is the relay's local autostart state, and `ensure` reads it.
+The marker is `<root>\ntfy-relay-managed.json`, version 1, `{"version":1,"mode":"managed","by":"bridge"}`, with no pid and no token. The marker is the relay's local autostart state; `ensure` reads it, and the bridge does not. The bridge reads its own definition and the shared observe surface (status, lock, state, log, config).
 
 ### D6. Ensure on a managed root
 
@@ -121,11 +121,11 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 
 Order: install, definitions, ensure, exit code, status body, docs. One patch; version 0.6.14 if a release is cut. No live change without a planned stop and an install run with the bridge stopped.
 
-Implemented 2026-11-28: items 1 to 6 landed; item 7 holds. `v0.6.14` was cut at `f8db7ad`, and the live root runs the released Windows binaries.
+Implemented 2026-11-28: items 1 to 6 landed; item 7 holds. `v0.6.14` was cut at `f8db7ad`, and the live root holds the released Windows binaries.
 
 ## Open items
 
-- Relay bridge registration: resolved 2026-11-28 with the bridge project. `foton-bridge definitions add <path>` takes one directory argument, and `foton-bridge definitions list` takes none. Adding a registered directory is a no-op, a duplicate id is refused, the config is written atomically, a running bridge reloads without restarting services and prints the loaded ids, and a failed reload removes the path again and reports the error. The command is not implemented yet; the current CLI has `run`, `status`, `start`, `run-once` and `stop`. For the first build `ntfy-deploy install` prints `<root>/bridge/` and the operator edits the `definitions` array by hand.
+- Relay bridge registration: resolved 2026-11-28 with the bridge project. `foton-bridge definitions add <path>` takes one directory argument, and `foton-bridge definitions list` takes none. Adding a registered directory is a no-op, a duplicate id is refused, the config is written atomically, a running bridge reloads without restarting services and prints the loaded ids, and a failed reload removes the path again and reports the error. The command is not implemented yet; the current CLI has `run`, `status`, `start`, `run-once` and `stop`. The bridge has no config or definition loader yet, so the installed files stay unread until that command and the loader ship.
 - Relay status format: the relay `status` is plain text with no version; the deploy `status` has exit 0, 3 and 4 and a final `status: ok` or `status: unhealthy` line. A versioned JSON status for the relay is not required by the accepted bridge contract; if that changes, it is a new relay change.
 - Marker and bridge record mismatch: the bridge record wins, but the relay's autostart may still exist. Report the mismatch and run the install with the matching mode before starting. Both documents must say the same.
 - Sleeper: defined and owned by the bridge project. The relay assumes only that it never starts the relay.

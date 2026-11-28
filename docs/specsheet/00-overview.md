@@ -59,7 +59,7 @@ The relay is one process among several. Two deployment shapes are accepted. Stan
 - `status` prints the config, lock, state and log tail, then ten read-only rows with PASS, FAIL, or SKIP; it starts nothing and exits 0 regardless. Its own start tolerates a missing or stale OpenCode registration: one WARN, a degraded start, and a reload when OpenCode appears.
 - Stop order: relay, then OpenCode, then the container. The bridge runs `ntfy-admin stop` with a 20-second grace and then ends the group; the container is the bridge's to stop in a managed root, with `podman stop` last. Standalone, the relay project owns it through `ntfy-deploy` and the Podman restart policy.
 - Boundary: the bridge owns process lifecycle and cross-environment routing; the relay owns ntfy semantics, meaning the token, the subscription, the control verbs, and the outbound mapping.
-- The division is fixed; the interface may grow. The observe surface is `ntfy-relay status`, the lock file, the state file, the log, and the config; the bridge loads its two definition files from `<root>/bridge/` and may read the marker when a definition lists it. OpenCode's `service.json` is read for the start order and belongs to OpenCode.
+- The division is fixed; the interface may grow. The observe surface is `ntfy-relay status`, the lock file, the state file, the log, and the config; the bridge loads its two definition files from `<root>/bridge/`. OpenCode's `service.json` is read for the start order and belongs to OpenCode.
 
 ## Standalone entity and comms seam
 
