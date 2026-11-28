@@ -1,6 +1,6 @@
 # Relay deployment shapes: standalone and bridge-managed
 
-Status: accepted relay-side decision record, 2026-11-28; implemented and released as 0.6.14 on 2026-11-28. The bridge's normative spec and service control contract, and the web-container decision record, carry the other sides of the agreement; the bridge agent note remains raw input. The five relay changes and the docs landed in one patch, and `v0.6.14` carries three targets and the image. This record stays at the repository root as `AGENT-NOTES-NTFY.md` and is the phase reading entry for agents until it is folded into a specsheet.
+Status: accepted relay-side decision record, 2026-11-28; implemented and released as 0.6.14 on 2026-11-28. The bridge's normative spec and service control contract, and the web-container decision record, carry the other sides of the agreement; the bridge agent note remains raw input. The five relay changes and the docs landed in one patch, and `v0.6.14` carries three targets and the image. This record stays at the repository root as `AGENT-NOTES-NTFY.md` as the shared reference for the bridge, web-container and overall-project agents; no folding is planned.
 
 ## Scope
 
@@ -129,7 +129,7 @@ Implemented 2026-11-28: items 1 to 6 landed; item 7 holds. `v0.6.14` was cut at 
 - Relay status format: the relay `status` is plain text with no version; the deploy `status` has exit 0, 3 and 4 and a final `status: ok` or `status: unhealthy` line. A versioned JSON status for the relay is not required by the accepted bridge contract; if that changes, it is a new relay change.
 - Marker and bridge record mismatch: the bridge record wins, but the relay's autostart may still exist. Report the mismatch and run the install with the matching mode before starting. Both documents must say the same.
 - Sleeper: defined and owned by the bridge project. The relay assumes only that it never starts the relay.
-- Release timing and record handling: decided 2026-11-28 and closed the same day. The five code items and their tests landed, and `v0.6.14` is released. The record stays at the repository root as `AGENT-NOTES-NTFY.md` and is folded into a specsheet later; until then it is the reading entry for agents working this phase.
+- Release timing and record handling: decided 2026-11-28 and closed the same day. The five code items and their tests landed, and `v0.6.14` is released. The record stays at the repository root as `AGENT-NOTES-NTFY.md` as the shared reference for the bridge, web-container and overall-project agents; no folding is planned.
 
 ## Sibling project: web-container
 
