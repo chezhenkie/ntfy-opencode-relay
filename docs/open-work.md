@@ -52,7 +52,9 @@ Status 2026-11-16: done. The Dockerfile has a fetch stage that downloads the pin
 
 ## 10.6 Bridge
 
-Deferred. Process ownership, reconcile, and the reboot start order stay in the bridge project. No release item depends on it. Keep the docs from implying the relay owns them.
+Deferred as code. Process ownership, reconcile, and the reboot start order stay in the bridge project. No release item depends on it. Keep the docs from implying the relay owns them.
+
+Status 2026-11-28: design accepted, not implemented. The relay has two permanent shapes: standalone under the tasks and units, and bridge-managed as a direct child of the bridge. In bridged mode the bridge owns start and stop for the relay and the ntfy container; the relay reports its own state through the status command, lock, state, log and config. The loopback endpoint and the token stay outside that relation. The bridge contract defines `relay` and `ntfy-container`; `ntfy-deploy install` will write both definition files under `<root>/bridge/`. Local work: `install --no-autostart` and `ntfy-relay-managed.json`, `ensure` reporting `managed`, `run` exit 4 on a held lock, `ntfy-deploy status` requiring `"healthy":true`, the docs pass, and the tests. Open: whether the operator or a bridge command adds the printed `bridge/` directory to the bridge config. The full record is `AGENT-NOTES-2026-11-28.md` at the repository root.
 
 ## 10.7 Foton phone topic
 
