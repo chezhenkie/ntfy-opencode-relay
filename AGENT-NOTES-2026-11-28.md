@@ -1,6 +1,6 @@
 # Relay deployment shapes: standalone and bridge-managed
 
-Status: accepted relay-side decision record, 2026-11-28. This text replaces the earlier unprocessed notes. The bridge and web-container projects carry their own accepted records. Nothing here is implemented yet; code lands in one patch when scheduled.
+Status: accepted relay-side decision record, 2026-11-28. This text replaces the earlier unprocessed notes. The bridge's normative spec and service control contract, and the web-container decision record, carry the other sides of the agreement; the bridge agent note remains raw input. Nothing here is implemented yet; code lands in one patch when scheduled.
 
 ## Scope
 
@@ -58,7 +58,7 @@ The handoff is a planned stop, `install --no-autostart`, then the bridge start. 
 
 ### D9. The ntfy container stays outside the relay
 
-The ntfy container has one owner per shape. Standalone, the relay project owns it through `ntfy-deploy` and the Podman restart policy. Bridged, the bridge owns it: it starts the Podman machine, applies the container definition, waits for health, and stops it last on environment shutdown. The relay daemon never starts or stops the container; its status rows are observations, not the ownership signal. The bridge may call the project's deploy commands or podman directly; the mechanism is a bridge contract item. The definition and hardening stay in the relay project. The earlier observed recommendation is superseded by this owner decision.
+The ntfy container has one owner per shape. Standalone, the relay project owns it through `ntfy-deploy` and the Podman restart policy. Bridged, the bridge owns it: it starts the Podman machine, runs `ntfy-deploy apply` to create or reconcile the container, probes `ntfy-deploy status`, and stops it with `podman stop <name>` last on environment shutdown. The relay daemon never starts or stops the container; its status rows are observations, not the ownership signal. The definition and hardening stay in the relay project. The bridge contract records these commands; the earlier observed recommendation is superseded by this owner decision.
 
 ### D10. OpenCode is a soft dependency
 
