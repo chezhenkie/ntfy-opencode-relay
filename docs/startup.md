@@ -8,7 +8,7 @@ The stack is three layers: the host services and route, the ntfy container, and 
 & "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status
 ```
 
-The report is read-only: the config, lock, state, and last log line, then `podman-binary`, `podman-machine`, `container-present`, `container-health`, `tailscale-serve`, `loopback-portproxy`, `relay-root-clean`, and `https-health`, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or `ntfy-deploy install` from a release folder.
+The report is read-only: the config, lock, state, and last log line, then `podman-binary`, `podman-machine`, `container-present`, `container-health`, `tailscale-serve`, `loopback-portproxy`, `relay-root-clean`, `https-health`, `elevated`, and `acl`, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or `ntfy-deploy install` from a release folder.
 
 The server side alone is one command:
 
@@ -96,6 +96,10 @@ Re-enable the watchdog after the next start, or leave it disabled if the stack i
 ```powershell
 Enable-ScheduledTask -TaskName ntfy-relay-watchdog
 ```
+
+## Managed installs
+
+A managed root is accepted and not implemented. `ntfy-deploy install --no-autostart` removes both tasks and the startup script, writes `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json`, stops a live relay and does not start one; `ntfy-relay ensure` then prints `managed` and starts nothing. The bridge runs `ntfy-relay.exe run` itself and stops it with `ntfy-admin stop` plus a 20-second grace. Plain `install` deletes the marker and restores the tasks, so the commands above stay the current path.
 
 ## Restart
 

@@ -66,7 +66,7 @@ The `ntfy-forwarder` plugin and its loopback ingest were removed in 0.7.4. Outbo
 - `inbound` owns the control table, confirm holds, and cooldowns. Modules, not crates.
 - `app` is the composition root only: CLI, lock, supervisor, logging, signals, MCP protocol. No business rules.
 - `control` owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in `app`.
-- `deploy` and `auth` are standalone binaries with no workspace dependency beyond serde. They own their config in the relay root and never read the relay config or an OpenCode file. `deploy` owns the container and network path; `auth` owns the principal, its row, and the token file; `admin` owns the command line over the control endpoint and links `control` only.
+- `deploy` and `auth` are standalone binaries with no workspace dependency beyond serde. They own their config in the relay root and never read the relay config or an OpenCode file. `deploy` creates and reconciles the container and owns the network path; `auth` owns the principal, its row, and the token file; `admin` owns the command line over the control endpoint and links `control` only.
 
 ## The control crate and its CLI
 

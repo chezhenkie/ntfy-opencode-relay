@@ -4,6 +4,7 @@
 ntfy-proj\
   README.md                       entry point: parts, quick start, checks
   CHANGELOG.md                    change list, versioned
+  AGENT-NOTES-2026-11-28.md       accepted decision record: standalone and bridge-managed shapes
   LICENSE                         MIT
   package.json                    type module, Node >= 20, tlds/links/secrets scripts
   rust\                           Rust workspace root
@@ -98,6 +99,7 @@ ntfy-proj\
   docs\
     index.md                manual contents, scope, environment
     index.html              site front page: diagram cards and a document table
+    bridge-relay-relation.md  process split, readiness, stop, deployment shapes
     github-page-html-files\
       the generated pages: one per chapter, specsheet\, and the three flow diagrams
     assets\front-page.png   front page screenshot used by the README

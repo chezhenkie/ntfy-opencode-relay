@@ -325,7 +325,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2><span class="num">1</span>Check everything</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-relay.exe&quot; status</code></pre>
-<p>The report is read-only: the config, lock, state, and last log line, then <code>podman-binary</code>, <code>podman-machine</code>, <code>container-present</code>, <code>container-health</code>, <code>tailscale-serve</code>, <code>loopback-portproxy</code>, <code>relay-root-clean</code>, and <code>https-health</code>, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or <code>ntfy-deploy install</code> from a release folder.</p>
+<p>The report is read-only: the config, lock, state, and last log line, then <code>podman-binary</code>, <code>podman-machine</code>, <code>container-present</code>, <code>container-health</code>, <code>tailscale-serve</code>, <code>loopback-portproxy</code>, <code>relay-root-clean</code>, <code>https-health</code>, <code>elevated</code>, and <code>acl</code>, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or <code>ntfy-deploy install</code> from a release folder.</p>
 <p>The server side alone is one command:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
 <p>Expected output ends with <code>health: 200</code>, the portproxy line, and <code>status: ok</code>. Exit code 3 means the container is not healthy; 4 means a platform command failed.</p>
@@ -377,10 +377,13 @@ podman machine stop</code></pre>
 <p><code>podman stop ntfy</code> stops only the server; the relay keeps running and retries. <code>podman machine stop</code> shuts down WSL2, the container, and <code>wslrelay</code>, so stop the relay first. Stopping the private network client takes the phone route down as well; <code>Stop-Service Tailscale</code> needs an elevated shell.</p>
 <p>Re-enable the watchdog after the next start, or leave it disabled if the stack is meant to stay down:</p>
 <pre><code class="language-powershell">Enable-ScheduledTask -TaskName ntfy-relay-watchdog</code></pre>
-<h2><span class="num">6</span>Restart</h2>
+<h2><span class="num">6</span>Managed installs</h2>
+<div class="rule"></div>
+<p>A managed root is accepted and not implemented. <code>ntfy-deploy install --no-autostart</code> removes both tasks and the startup script, writes <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json</code>, stops a live relay and does not start one; <code>ntfy-relay ensure</code> then prints <code>managed</code> and starts nothing. The bridge runs <code>ntfy-relay.exe run</code> itself and stops it with <code>ntfy-admin stop</code> plus a 20-second grace. Plain <code>install</code> deletes the marker and restores the tasks, so the commands above stay the current path.</p>
+<h2><span class="num">7</span>Restart</h2>
 <div class="rule"></div>
 <p>Restart a hung server with <code>podman restart ntfy</code>; a config or image change needs <code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; apply</code>, which recreates the container. A new relay binary or config needs <code>ntfy-admin stop</code> followed by <code>ntfy-relay.exe ensure</code>, or a re-run of <code>ntfy-deploy install</code> from the release folder. A token rotation restarts the relay through <code>tools\rotate-token.ps1 -RestartRelay</code>. After a reboot the logon task starts the stack; nothing needs to be started by hand.</p>
-<h2><span class="num">7</span>Ubuntu</h2>
+<h2><span class="num">8</span>Ubuntu</h2>
 <div class="rule"></div>
 <p>Native ntfy with systemd:</p>
 <pre><code class="language-bash">systemctl status ntfy --no-pager
@@ -394,7 +397,7 @@ podman stop ntfy
 podman logs --tail 50 ntfy</code></pre>
 <p><code>ntfy-deploy install</code> writes the systemd user units on Linux: it places the four binaries, writes <code>ntfy-relay-watchdog.service</code> and its timer, and <code>ntfy-relay-startup.service</code>, then enables both. The startup unit runs <code>ntfy-relay ensure</code>; the container returns through <code>unless-stopped</code> and <code>podman-restart.service</code>, and <code>apply</code> stays a deploy step. The Windows tasks do not apply. <code>ntfy-deploy status</code> and <code>ntfy-admin status|topics|stop</code> work on both platforms.</p>
 <p>Alpine and any other host without systemd take the same install with the unit step skipped. The report carries <code>unit: skipped, no systemd (systemctl not found)</code> and <code>warning: no autostart and no watchdog, run ntfy-relay ensure after each boot</code>, the relay still starts, and the last line reads <code>result: installed, without autostart</code>. A host whose <code>systemctl</code> answers but whose user manager is not running takes the same path and reports <code>unit: skipped, no systemd user session (systemctl --user show-environment failed)</code>. The relay on such a host does not come back by itself after a reboot. The token comes from the host that runs the container, because <code>ntfy-auth</code> drives <code>podman exec</code> there.</p>
-<h2><span class="num">8</span>Logs</h2>
+<h2><span class="num">9</span>Logs</h2>
 <div class="rule"></div>
 <table><thead><tr><th>file</th><th>holds</th></tr></thead><tbody>
 <tr><td><code>logs\relay-ensure.log</code></td><td>one line per start or failed start through <code>ensure</code></td></tr>

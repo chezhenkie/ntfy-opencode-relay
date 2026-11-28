@@ -1,6 +1,6 @@
 # Relay deployment shapes: standalone and bridge-managed
 
-Status: accepted relay-side decision record, 2026-11-28. This text replaces the earlier unprocessed notes. The bridge's normative spec and service control contract, and the web-container decision record, carry the other sides of the agreement; the bridge agent note remains raw input. Nothing here is implemented yet; code lands in one patch when scheduled.
+Status: accepted relay-side decision record, 2026-11-28. This text replaces the earlier unprocessed notes. The bridge's normative spec and service control contract, and the web-container decision record, carry the other sides of the agreement; the bridge agent note remains raw input. Nothing here is implemented yet; code lands in one patch, and 0.6.14 is cut once that patch and its tests land. This record stays at the repository root and is the phase reading entry for agents until it is folded into a specsheet.
 
 ## Scope
 
@@ -34,11 +34,11 @@ In bridged mode, the bridge is the lifecycle owner of every host service and con
 
 ### D4. Stop goes through the CLI
 
-`ntfy-admin stop` is the declared stop command; the relay binary has no stop subcommand. Admin posts `/v1/stop` and waits 15 seconds for the pid. The bridge uses a 20 second timeout, then terminates its job object or cgroup. Exit 0 is clean; exit 1 means still running after the budget, so the bridge terminates the group and records forced; exit 3 is no running relay (missing or stale endpoint), where the bridge does not kill a pid from the file, waits the grace, terminates the group it owns and records forced. The bridge may read the endpoint file's pid and presence, never its token, to distinguish a missing endpoint from a dead pid or an auth refusal; it never targets a pid from the file unless it is its own child. Admin never reads the ntfy token.
+`ntfy-admin stop` is the declared stop command; the relay binary has no stop subcommand. Admin posts `/v1/stop` and waits 15 seconds for the pid. The bridge uses a 20 second timeout, then terminates its job object or cgroup. Exit 0 is clean; exit 1 means still running after the budget, so the bridge terminates the group and records forced; exit 3 is no running relay (missing or stale endpoint), where the bridge does not kill a pid from the file, waits the grace, terminates the group it owns and records forced. The bridge may read the endpoint file's pid and presence, never its token, to distinguish a missing endpoint from a dead pid or an auth refusal; it never targets a pid from the file unless it is its own child. Admin never reads the ntfy token. A stop may lose the in-flight push or repeat one after restart; the relay does not drain the outbound queue on shutdown, and the lost or doubled push is accepted.
 
 ### D5. Install selects the shape
 
-`ntfy-deploy install --no-autostart` places binaries and missing configs, removes both Windows tasks and the VBS (the three Linux units), writes the marker, stops a live relay, skips the start, and reports `autostart: removed` and `relay: not started, managed`. Plain `install` deletes the marker, restores autostart, and keeps the current stop and start. `remove` is unchanged.
+`ntfy-deploy install --no-autostart` places binaries and missing configs, removes both Windows tasks and the VBS, or the three Linux units, writes the marker, stops a live relay, skips the start, and reports `autostart: removed` and `relay: not started, managed`. Plain `install` deletes the marker, restores autostart, and keeps the current stop and start. `remove` is unchanged.
 
 The marker is `<root>\ntfy-relay-managed.json`, version 1, `{"version":1,"mode":"managed","by":"bridge"}`, with no pid and no token. The bridge reads its own definition and may read the marker only if the definition declares it as an observe source; the marker is the relay's local autostart state, and `ensure` reads it.
 
@@ -96,7 +96,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 - Container health: `ntfy-deploy status` is the gate. Exit 0 when the container runs, `/v1/health` answers 200 with `"healthy":true`, and the rules the mode requires are present; exit 3 when unhealthy; exit 2 when the deploy config is missing or invalid; exit 4 when a platform command fails. The output is plain text ending in `status: ok` or `status: unhealthy`; there is no JSON. The body check is D14; today the command checks only the status code.
 - Container start: `ntfy-deploy apply` is safe on a healthy matching container. It reports `container state: reused` and recreates nothing. A stopped or unhealthy container is stopped, removed and run again, then health is awaited for up to about 90 seconds; a health failure exits 3. The `ntfy-cache` volume persists across the recreate. Apply does not start the Podman machine, so the bridge runs `podman machine start` and waits for `podman info` first. A missing Windows portproxy rule needs elevation; an existing rule does not. The binary is `<root>\ntfy-deploy.exe` on Windows and `<root>/ntfy-deploy` on Linux; pass `--config <root>\ntfy-deploy.json` when the bridge does not set `NTFY_RELAY_HOME`.
 - Contract name: the bridge contract is `docs/service-control-contract.md`, renamed from `docs/proxy-control-contract.md`. The ntfy project has no file references to the old name; relay docs and this record use the new name.
-- Definitions: `ntfy-deploy install` writes `<root>/bridge/relay.json` and `<root>/bridge/ntfy-container.json` with absolute paths and prints the directory. It never edits the bridge config. The bridge config's `definitions` array is updated by the operator or a bridge command; the bridge loads the files by `id`.
+- Definitions: `ntfy-deploy install` writes `<root>/bridge/relay.json` and `<root>/bridge/ntfy-container.json` with absolute paths and prints the directory. It never edits the bridge config. The bridge loads each file by `id`; `foton-bridge definitions add <path>` registers a directory once the command ships, and the operator edits the `definitions` array by hand until then.
 
 ## Bridge responsibilities accepted
 
@@ -123,11 +123,11 @@ Order: install, definitions, ensure, exit code, status body, docs. One patch; ve
 
 ## Open items
 
-- Relay bridge registration: `ntfy-deploy install` writes the two definitions and prints the directory; it never edits the bridge config. The remaining choice is an operator edit of the `definitions` array or a bridge command. The relay prefers a bridge command; an operator edit is acceptable for the first build.
+- Relay bridge registration: resolved 2026-11-28 with the bridge project. `foton-bridge definitions add <path>` takes one directory argument, and `foton-bridge definitions list` takes none. Adding a registered directory is a no-op, a duplicate id is refused, the config is written atomically, a running bridge reloads without restarting services and prints the loaded ids, and a failed reload removes the path again and reports the error. The command is not implemented yet; the current CLI has `run`, `status`, `start`, `run-once` and `stop`. For the first build `ntfy-deploy install` prints `<root>/bridge/` and the operator edits the `definitions` array by hand.
 - Relay status format: the relay `status` is plain text with no version; the deploy `status` has exit 0, 3 and 4 and a final `status: ok` or `status: unhealthy` line. A versioned JSON status for the relay is not required by the accepted bridge contract; if that changes, it is a new relay change.
 - Marker and bridge record mismatch: the bridge record wins, but the relay's autostart may still exist. Report the mismatch and run the install with the matching mode before starting. Both documents must say the same.
 - Sleeper: defined and owned by the bridge project. The relay assumes only that it never starts the relay.
-- Release timing and record handling: deferred until the code and docs are done. This covers the version, the release cut, and whether this record is committed or folded into a specsheet.
+- Release timing and record handling: decided 2026-11-28. 0.6.14 is cut once the five code items and their tests land. The record stays at the repository root as `AGENT-NOTES-2026-11-28.md` and is folded into a specsheet later; until then it is the reading entry for agents working this phase.
 
 ## Sibling project: web-container
 
