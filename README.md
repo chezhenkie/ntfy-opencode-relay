@@ -16,7 +16,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 
 
 
-### *- what it is*
+## *what it is*
 
 #### Always running
 
