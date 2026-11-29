@@ -85,7 +85,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 ## Everyday operations
 
-`ntfy-deploy.exe mode` switches between Tailscale, Nord Meshnet and the LAN; the relay keeps running with the same pid and token. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
+`ntfy-deploy.exe mode` switches the server between a TLS proxy, a VPN address and the local network; the relay keeps running with the same pid and token. One path is configured at a time: the container is not firewalled per path, so in vpn and lan mode the other address can still answer on 8810, but it carries no certificate and no portproxy. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
 The one-page check, start and stop guide for the host route, container and relay is [docs/startup.md](docs/startup.md).
 
@@ -95,13 +95,11 @@ Config, token, state, asks, forms, journal and log live in one relay folder. Onl
 
 The source is a Rust workspace under `rust\`, with 746 tests. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
-Build and test in WSL from `rust\`:
+Build and test from `rust\`:
 
 ```bash
-env PATH=/home/example/.cargo/bin:/usr/local/bin:/usr/bin:/bin \
-  CARGO_TARGET_DIR=/home/example/target/ntfy-proj cargo test --workspace
-env PATH=/home/example/.cargo/bin:/usr/local/bin:/usr/bin:/bin \
-  CARGO_TARGET_DIR=/home/example/target/ntfy-proj cargo build -p ntfy-relay-app -p ntfy-relay-deploy -p ntfy-relay-auth -p ntfy-relay-admin --release --target x86_64-pc-windows-gnu
+cargo test --workspace
+cargo build --release -p ntfy-relay-app -p ntfy-relay-deploy -p ntfy-relay-auth -p ntfy-relay-admin
 ```
 
 The checks:
@@ -124,7 +122,7 @@ Protocols:
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
 | MCP | `ntfy-relay mcp` on stdio, one tool `send_file` | OpenCode calls the relay |
 
-REST plus SSE is the data and control plane; MCP is a single-tool interface over the same publish path. See [specsheet 00](docs/specsheet/00-overview.md), [specsheet 02](docs/specsheet/02-message-routes.md) and [specsheet 08](docs/specsheet/08-comms-and-mcp.md).
+REST plus SSE is the data and control plane; MCP is a single-tool interface over the same publish path. The OpenCode side is that server's own local HTTP API, not the plugin or the TUI: the relay subscribes to `GET /api/event` and posts prompts and permission replies to `/api/session/...`, using the URL and password from the shared registration at `~/.local/state/opencode/service.json`, unless `opencode.baseUrl` overrides it. See [specsheet 00](docs/specsheet/00-overview.md), [specsheet 02](docs/specsheet/02-message-routes.md) and [specsheet 08](docs/specsheet/08-comms-and-mcp.md).
 
 Repository layout:
 
