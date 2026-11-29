@@ -36,9 +36,9 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 
 ## Flow diagrams
 
-- [Inbound and outbound](github-page-html-files/inbound-outbound-message-flow.html)
-- [Commands and tags](github-page-html-files/commands-and-tags-flow.html)
-- [Ask and permission](github-page-html-files/ask-and-permission-flow.html)
+- [Inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html)
+- [Commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html)
+- [Ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html)
 
 ## Environment used by the examples
 

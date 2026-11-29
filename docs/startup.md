@@ -34,7 +34,7 @@ The health check calls `ntfy.server` from the relay config, which is loopback in
 | watchdog | `Get-ScheduledTask -TaskName ntfy-relay-watchdog` | `Ready`, or `Running` during its tick |
 | logon start | `Get-ScheduledTask -TaskName ntfy-relay-startup` | `Ready` |
 
-`ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`, and its `pid` must match a running `ntfy-relay.exe run`.
+`ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`, and its `pid` must match a running `ntfy-relay.exe run`. `run` exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as `relay already running with pid <pid>`; a startup failure exits 1 and a bad command exits 2. `ensure` prints `alive pid <pid>` and exits 0 instead of starting a second relay.
 
 The route examples use Tailscale. For Nord Meshnet or LAN mode, check the equivalent client and use the base URL that `ntfy-deploy status` prints; see [switching networks](switching-networks-user-manual.md).
 

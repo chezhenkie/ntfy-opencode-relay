@@ -316,7 +316,7 @@ Smoke with a temporary state file and log, so live state is untouched. Copy the 
 
 Run the build for the target OS. The WSL binary is a Linux process: its `~` is the Linux home, and `127.0.0.1` points into the WSL network namespace, not the Windows host unless WSL networking is mirrored. Use a native Windows build for a smoke against the Windows server, or a `baseUrl` that the Linux side can reach. The shared registration is read from `<home>/.local/state/opencode/service.json`, so a WSL run needs `HOME` pointed at the mounted Windows profile or a copy of that file in the Linux home. The explicit override password comes from `<home>/.config/opencode/service.json`.
 
-Stop the relay before the smoke: both processes read the same lock path when they share a state file, and the second process exits on a live lock. There is no stop script; a hard stop leaves a stale lock, and the next start replaces a readable dead pid once. Never delete a lock held by a live pid.
+Stop the relay before the smoke: both processes read the same lock path when they share a state file, and the second process exits 4 on a live lock. There is no stop script; a hard stop leaves a stale lock, and the next start replaces a readable dead pid once. Never delete a lock held by a live pid.
 
 Smoke checks:
 

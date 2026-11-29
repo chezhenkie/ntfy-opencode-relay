@@ -61,7 +61,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 
 ## Install
 
-Start at [docs/index.html](docs/index.html), the published page at https://chezhenkie.github.io/ntfy-opencode-relay/, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md).
+Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md).
 
 After the install, check the path:
 
