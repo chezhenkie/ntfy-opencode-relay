@@ -16,7 +16,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 
 ### *What it is*
 
-### Always running
+#### Always running
 
 | element | how many | what it does |
 |---|---|---|
@@ -27,7 +27,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 
 One topic per project folder carries the traffic. The MCP server is part of `ntfy-relay`, so the install has one service binary.
 
-### One-shot tools
+#### One-shot tools
 
 Four binaries ship for each platform. Only `ntfy-relay` stays running; the other three run on demand:
 
@@ -136,6 +136,6 @@ docs\                             manual chapters, specsheet\, generated pages i
 resources\, logs\, temp\          local only, gitignored
 ```
 
-### *License"
+### *License*
 
 MIT, see `LICENSE`. ntfy itself is Apache-2.0 and is not vendored: the image downloads the published binary and verifies a checksum pinned in the Dockerfile.
