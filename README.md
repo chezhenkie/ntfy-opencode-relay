@@ -1,4 +1,4 @@
-## *- ntfy-opencode-relay*
+# ntfy-opencode-relay
 
 A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project folder: the host sends output and permission asks, the phone sends prompts, files, commands and replies back into the session. The relay holds the only ntfy token and is the only publisher: it reads the OpenCode event stream over the local API and drives sessions in the other direction, so OpenCode itself has no token and no connection to the server. The same binary serves MCP: OpenCode spawns `ntfy-relay mcp` in each project root, and the agent calls `send_file` to push a file on request.
 
