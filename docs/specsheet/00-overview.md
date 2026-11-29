@@ -11,7 +11,7 @@
 
 ## Short description
 
-One host publishes OpenCode events to a private ntfy server over a private network and receives phone replies into the same session. The phone runs an F-Droid-flavor ntfy build, so no Google service is involved on either side. Both directions are the Rust relay: `rust\crates\outbound` subscribes to the native event stream, and `rust\crates\inbound` owns the ntfy subscription and routing. The MCP tool `ntfy_send_file` sends files on request. The Node relay was deleted in 0.8.0. The container is baked from `container\`, the host route is a TLS terminator to a loopback portproxy, and the whole path is reachable only inside the private network.
+One host publishes OpenCode events to a private ntfy server over a private network and receives phone replies into the same session. The phone runs an F-Droid-flavor ntfy build, so no Google service is involved on either side. Both directions are the Rust relay: `rust\crates\outbound` subscribes to the native event stream, `rust\crates\app` owns the ntfy subscription, and `rust\crates\inbound` owns filtering and routing. The MCP tool `ntfy_send_file` sends files on request. The Node relay was deleted in 0.8.0. The container is baked from `container\`, the host route is a TLS terminator to a loopback portproxy, and the whole path is reachable only inside the private network.
 
 ## Table of contents
 
@@ -36,7 +36,7 @@ This file describes the system as a whole. The parts below are numbered in readi
 
 1. The agentic framework never talks to the ntfy server. It exchanges text and files with the phone only through the relay. Outbound, the relay subscribes to the framework event stream and publishes to ntfy. Inbound, the relay subscribes to ntfy and delivers prompts, permission replies, and files into the framework session API. The MCP server is part of the relay, so the framework-facing surface is stdio MCP plus its own HTTP API.
 2. Three runtime entities: the ntfy phone app, the ntfy server, and the relay. The relay contains the MCP server; the framework installs no plugin.
-3. The relay is the only holder of the ntfy owner token and the only host-side publisher. A direct-publish plugin or a second publisher is rejected; it would double every push.
+3. The relay is the only host-side publisher for turn traffic, and `ntfy-relay mcp` is the one request-scoped exception: it reads the same token and publishes a file when the agent asks. A direct-publish plugin or any other second publisher is rejected; it would double every push.
 4. The framework is reached only through its HTTP API and service registration. The relay owns its config, tokens, state, journal, and log in one install root; no relay file lives in the framework config directories.
 5. A network mode switch never edits the relay config, restarts the relay, or changes the token. The relay always talks to ntfy over loopback.
 

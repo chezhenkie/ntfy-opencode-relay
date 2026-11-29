@@ -62,7 +62,7 @@ Residual: `permission.asked` and `form.created` are transient and have no histor
 ### Failure handling
 
 - A failed backfill query logs one line and leaves the live stream running; the next reconnect retries.
-- A failed publish leaves one log line and commits the message ids to the seen journal anyway; there is no error push and no outbox, so that text is not retried.
+- A failed publish keeps the message ids unseen and queues the body for one retry per tick; after five attempts the ids are forgotten so a later backfill can republish the text, and the drop logs one line with no error push.
 - A gap with no recoverable text logs one line with the gap duration and the session count.
 
 ## Implementation steps
@@ -110,4 +110,4 @@ Result 2026-11-12: the plugin was moved out and `opencode reload` ran; the relay
 - Live and backfilled text never double-publish.
 - Permission and question gaps are logged as uncovered, not silently ignored.
 
-Acceptance, 2026-11-12: all items hold. `cargo test --workspace` 295 on Linux and 296 on Windows, `npm test` 94, `npm run tlds` 1285, `npm run links` over every tracked markdown file.
+Acceptance, 2026-11-12: all items hold. `cargo test --workspace` 295 on Linux and 296 on Windows, the 94-case JS suite (since deleted with the Node relay), `npm run tlds` 1285, `npm run links` over every tracked markdown file.

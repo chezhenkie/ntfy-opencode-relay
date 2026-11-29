@@ -360,7 +360,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 select 1-3 or press Enter to cancel:</code></pre>
 <p>An empty line cancels and writes nothing. A path is listed only when its address exists, so a stopped VPN is simply absent.</p>
 <p>After the pick it prints the written config path, the apply report, and the phone URL:</p>
-<pre><code>config written: C:\Users\me\AppData\Local\ntfy-relay\ntfy-deploy.json
+<pre><code>config written: %LOCALAPPDATA%\ntfy-relay\ntfy-deploy.json
 mode: proxy
 base url: https://ntfy.example.ts.net
 container: ntfy (localhost/ntfy:server)
@@ -371,7 +371,7 @@ portproxy: 127.0.0.1:8810 -&gt; ::1:8810
 result: applied
 phone server URL: https://ntfy.example.ts.net
 set this URL in the app if it changed; the token stays the same.</code></pre>
-<p><code>container state: reused</code> means the running container already matched, so nothing was replaced.</p>
+<p><code>container state: reused</code> means the running container already matched, so nothing was replaced. The sample is abridged: a real run also prints <code>platform: &lt;name&gt;</code>, an <code>env: NTFY_BASE_URL=... NTFY_BEHIND_PROXY=...</code> line, and one <code>changed:</code> line per rule it writes.</p>
 <h2><span class="num">5</span>5. Switch with a name</h2>
 <div class="rule"></div>
 <p>Named targets skip the menu and are safe in a script:</p>
@@ -517,7 +517,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

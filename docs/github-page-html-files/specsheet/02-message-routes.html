@@ -339,7 +339,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <table><thead><tr><th>Name</th><th>What it is</th></tr></thead><tbody>
 <tr><td>Android app</td><td>ntfy client on the phone. Publishes to the topic, and holds a live subscription to it.</td></tr>
-<tr><td>TLS terminator</td><td>HTTPS front door on the laptop. Terminates TLS with the private certificate and forwards to the container.</td></tr>
+<tr><td>TLS terminator</td><td>HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the container.</td></tr>
 <tr><td>ntfy server</td><td>The broker. Container on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber.</td></tr>
 <tr><td>Relay</td><td>Our code, inbound and outbound. The Rust <code>app</code> crate is live; the Node relay was deleted in 0.8.0.</td></tr>
 <tr><td>Plugin</td><td>Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path.</td></tr>
@@ -605,7 +605,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

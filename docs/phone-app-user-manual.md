@@ -49,7 +49,7 @@ Type commands in the message bar the same way as a normal message. A message wit
 
 Notes:
 
-- Normal use needs no command. A message goes to the session you last used on the host. Typing in a chat is what counts; merely opening it changes nothing.
+- Normal use needs no command. A message goes to the session you last used on the host. Opening a chat or typing in it both count; the most recent of the two sets the next target.
 - Free text never creates a session. Only `/new` does; the optional argument is the title.
 - There is no session switch on the phone. After `/new`, the relay targets the new session, and the next message you send in this topic is its first prompt. Do not open another topic and do not select anything in the app; the target is already set. `/status` shows it.
 - The session exists on the server at once and gets no tab on the desktop by itself: open it there with `/sessions` (`Ctrl+X` then `L`) or `Ctrl+O`.

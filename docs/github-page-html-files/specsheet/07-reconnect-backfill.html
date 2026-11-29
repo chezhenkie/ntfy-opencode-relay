@@ -376,7 +376,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h3>Failure handling</h3>
 <ul>
 <li>A failed backfill query logs one line and leaves the live stream running; the next reconnect retries.</li>
-<li>A failed publish leaves one log line and commits the message ids to the seen journal anyway; there is no error push and no outbox, so that text is not retried.</li>
+<li>A failed publish keeps the message ids unseen and queues the body for one retry per tick; after five attempts the ids are forgotten so a later backfill can republish the text, and the drop logs one line with no error push.</li>
 <li>A gap with no recoverable text logs one line with the gap duration and the session count.</li>
 </ul>
 <h2><span class="num">4</span>Implementation steps</h2>
@@ -425,7 +425,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Live and backfilled text never double-publish.</li>
 <li>Permission and question gaps are logged as uncovered, not silently ignored.</li>
 </ul>
-<p>Acceptance, 2026-11-12: all items hold. <code>cargo test --workspace</code> 295 on Linux and 296 on Windows, <code>npm test</code> 94, <code>npm run tlds</code> 1285, <code>npm run links</code> over every tracked markdown file.</p>
+<p>Acceptance, 2026-11-12: all items hold. <code>cargo test --workspace</code> 295 on Linux and 296 on Windows, the 94-case JS suite (since deleted with the Node relay), <code>npm run tlds</code> 1285, <code>npm run links</code> over every tracked markdown file.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){
@@ -531,7 +531,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

@@ -33,20 +33,20 @@ The conditions a host, network and client must meet for the relay to run. Instal
 
 ## OpenCode
 
-- OpenCode 2.2.7 or newer, with its service registration present. The relay registers `mcp.servers.ntfy` as `<root>/ntfy-relay mcp`.
+- OpenCode 2.2.7 or newer, with its service registration present. The operator registers `mcp.servers.ntfy` in the OpenCode config as `<root>/ntfy-relay mcp`; the installer does not write it.
 - An HTTPS origin in `opencode.baseUrl`; plain HTTP is accepted only for `127.0.0.1`, `::1` or `localhost`.
 - The API surface the relay uses: `/api/event`, session create, prompt, message, permission and form routes.
 
 ## Build and tests
 
-- Rust stable with rustfmt and clippy, as pinned in `rust\rust-toolchain.toml`; four packages build from `rust\`.
+- Rust stable with rustfmt and clippy, as pinned in `rust\rust-toolchain.toml`; four binaries build from the ten workspace packages under `rust\`.
 - An `x86_64-pc-windows-gnu` build needs `x86_64-w64-mingw32-windres`; an MSVC build needs `rc.exe` from the Windows SDK. The version comes from `package.json` and the workspace `Cargo.toml`.
 - Node 20 or newer for the `pins`, `tlds`, `links`, `secrets` and `site` checks.
-- The 746 workspace tests run offline. The smoke suite needs a live stack, the configured token and `e2e-smoke-tests\`; cleanup needs `--cache-db` with a local cache file.
+- The 760 workspace tests run offline. The smoke suite needs a live stack, the configured token and `e2e-smoke-tests\`; cleanup needs `--cache-db` with a local cache file.
 - A container engine, network access and the pinned ntfy release to build the image.
 
 ## Repository rules
 
 - Tracked markdown is ASCII, and every relative link resolves.
 - No token, tailnet name or real absolute path in a tracked file; `npm run secrets` enforces both.
-- Version 0.6.13, patch releases only, and every action pinned to a commit SHA.
+- Version 0.6.14, patch releases only, and every action pinned to a commit SHA.

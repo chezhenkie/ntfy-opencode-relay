@@ -21,7 +21,7 @@ ntfy-proj\
         Cargo.toml
         src\lib.rs, topic.rs, clock.rs, adapter.rs     topic rule, clock, SessionApi and PermissionApi
         src\fsutil.rs                                  temp-sibling write and rename helpers
-        src\config.rs                                  defaults, validation, path resolution
+        src\config.rs, net.rs                         defaults, validation, path resolution, transport rule
         src\state.rs, asks.rs, forms.rs, text.rs       state file, ask and form registries, byte budgets
         src\link_safe.rs, tlds.rs                      link rewrite, generated IANA table
         tests\state.rs, asks.rs                        atomic write, quarantine, cursor window, ask codes
@@ -46,7 +46,7 @@ ntfy-proj\
         Cargo.toml
         src\runner.rs                                 event subscription, bounded channel, backfill, push worker
         src\turn.rs, files.rs, topic.rs               turn buffering and recovery, auto-attach and send_file, session topic
-        src\format.rs, permission.rs, publish.rs      push text, grace scheduling, wire selection
+        src\format.rs, permission.rs, publish.rs, lane.rs  push text, grace scheduling, wire selection, per-project lanes
         src\scope.rs, log.rs                          project containment, logger seam
         src\seen.rs                                   durable event-id and message-id window across restarts
       control\
@@ -75,7 +75,7 @@ ntfy-proj\
       deploy\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
-        src\main.rs                                   ntfy-deploy apply|status|mode|install|remove CLI
+        src\main.rs                                   ntfy-deploy apply|status|mode|init|install|remove CLI
         src\config.rs, platform.rs                    deploy config rules, publish and portproxy plans
         src\deploy.rs, status.rs, runner.rs           apply, health wait, status, command seam
         src\mode.rs                                   interface detection, path menu, config write
@@ -97,7 +97,7 @@ ntfy-proj\
   release\
     README-RELEASE.md.in          release notes template with case labels
   docs\
-    index.md                manual contents, scope, environment
+    index.md                manual contents and scope
     index.html              site front page: diagram cards and a document table
     bridge-relay-relation.md  process split, readiness, stop, deployment shapes
     github-page-html-files\
@@ -140,6 +140,7 @@ ntfy-proj\
   tools\
     build-image.ps1               builds the image from the tracked context
     rotate-token.ps1              two-phase token rotation, probe publish, temporary expiry
+    check-action-pins.mjs         Actions pinned to a commit SHA in every workflow
     check-doc-links.mjs           relative links and ASCII over every tracked markdown file
     build-docs-site.mjs           regenerates the published pages and checks their links
     secret-scan.mjs               scans tracked files for tokens, hosts, and absolute paths

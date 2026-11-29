@@ -186,7 +186,7 @@ Outbound is the Rust daemon since 2026-11-11 (0.5.0). `rust\crates\outbound` sub
 
 The `/api/event` stream has no replay cursor. It closes and reconnects after 90 seconds with no bytes, as does the ntfy subscription. Since 0.7.4 the daemon backfills completed assistant text: after a stream reconnect or a start it reads `GET /api/session/{id}/message` (`type=assistant`, newest first, cursor pages) and publishes text it has not delivered. Reconnect scope is the open turns, the session that published last, and the sessions the state file remembers; a cold start reads the newest 20 sessions per project root inside the 15-minute window, capped at 200 messages. One seen journal at `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-seen.jsonl` holds event ids and assistant message ids for 15 minutes (8192 ids at most). A message id is marked before its push and committed after it, so a live part and a backfilled message publish once and a restart inside the window republishes nothing. The journal is an optimization: if it cannot be read or written, the daemon logs once and keeps the in-memory window. Permission asks and question forms have no history endpoint and are not recovered. There is no event forwarder and no second feed; `/api/event` is the only source.
 
-Gate 2026-11-12 (0.7.4): the forwarder was moved out and `opencode reload` ran, then the relay was stopped for 41 s while a gate turn completed. The start logged `backfill cold=true sessions=20 messages=111 published=1` and the phone received `GATE-A`, `GATE-B`, `GATE-C` once. A second start of the same binary logged `published=0`. The forwarder, the loopback ingest, `ntfy-relay-forward.json`, and its bearer token were deleted; `.opencode\` is gone from the tree.
+Gate 2026-11-12 (0.7.4): the forwarder was moved out and `opencode reload` ran, then the relay was stopped for 41 s while a gate turn completed. The start logged `backfill cold=true gap=<ms> sessions=20 messages=111 published=1` and the phone received `GATE-A`, `GATE-B`, `GATE-C` once. A second start of the same binary logged `published=0`. The forwarder, the loopback ingest, `ntfy-relay-forward.json`, and its bearer token were deleted; `.opencode\` is gone from the tree.
 
 Configuration lives outside the repository, in the relay root `%LOCALAPPDATA%\ntfy-relay\`:
 
@@ -280,41 +280,39 @@ Consequences:
 
 - The server never connects to the host. No inbound rule, no port forward, no LAN exposure, and the host can sit behind NAT.
 - The only host listeners are the TLS terminator on 443 of the private interface and the loopback portproxy to `[::1]:8810`. Neither accepts ntfy traffic on the home LAN.
-- `192.168.2.9` answers nothing on the home LAN: the Wi-Fi profile is Public, inbound ICMP echo is disabled, and no LAN-facing TCP port is open. A LAN link or status probe therefore reports the host offline even while ntfy works, so ignore that indicator in third-party apps such as a WoL sender.
+- A LAN link or status probe reports the host offline even while ntfy works, because the host accepts no LAN traffic; ignore that indicator in third-party apps such as a WoL sender.
 - Wake-on-LAN is the one path that is not client-initiated. The magic packet is L2 and must reach the NIC from the home LAN; the private network is L3, so the phone cannot deliver it over the VPN.
 
 ## 7.7 Sleep and wake
 
-Long sleep verified 2026-11-09: the host entered S0 Low Power Idle at 12:55:15 and resumed at 13:22:06, 26 min 51 s later, connectivity disconnected by policy, login required. The relay process and the OpenCode session survived; the frozen SSE resumed without a reconnect line, the overdue heartbeat fired at resume, and the phone message `Waketest` was accepted 34 seconds after resume and routed to the same session. The 5-minute heartbeat and the 10-minute turn buffer expired during sleep; the 60-minute replay window and the 72-hour cache did not. A 69-second cycle behaved the same. If a longer sleep drops the socket instead, the relay retries with backoff up to 60 seconds and logs `subscribed`, and a message accepted just before sleep is recovered by the replay window. While the host sleeps the network is off, so a phone publish fails and is not stored; resend after wake.
+Sleep freezes the Podman VM, the ntfy server and the relay, and turns the network off, so a phone publish during sleep fails and is not stored; resend after wake. A short sleep can leave the relay's TCP stream intact, in which case no `subscribed` line appears after wake; a longer sleep drops the socket, and the relay reconnects with backoff up to 60 seconds and logs `subscribed`. A message accepted just before sleep is recovered by the replay window, which outlives the heartbeat and the turn buffer but not the cache. Long sleeps can require a login.
 
 Remote wake stays a future goal: local input and wake timers exist, and the Intel Wi-Fi 7 NIC is wake-armed for a LAN magic packet, but WoL is L2 and the private network is L3, so the phone cannot wake the host. No inbound rule is allowed.
 
 ## 7.8 Remote wake: parked
 
-Wake-on-LAN over Wi-Fi does not wake this laptop. Tested 2026-11-09 with BIOS 330 and Intel Wi-Fi 7 BE201 driver 24.50.0.4: the sender's 102-byte magic packet was captured at the NIC, the adapter stayed associated through modern standby with no WLAN-AutoConfig disconnect, and Windows reports the NIC as wake_armed with magic packet and pattern match enabled. Every standby session still exited on local input, and a TCP SYN pattern test changed nothing. Hibernate was not testable because the virtualization driver behind the Podman/WSL VM blocks the S4 transition, and this model's BIOS exposes no wake control. Enabling networking in standby was required for the test; an OEM power policy blocks it by default.
+Wake-on-LAN over Wi-Fi is not a reliable remote path. The NIC can capture a magic packet and stay associated through modern standby while the host still exits standby only on local input, and a laptop BIOS usually exposes no wake control. Hibernate may be blocked outright by the virtualization driver behind the Podman VM.
 
-Conclusion: remote wake is not available on this hardware under modern standby. Revisit on the Linux hosts with desktop motherboards, where Ethernet WoL from S4/S5 is the reliable path; test Wi-Fi wake only where the card and access point both support it. The phone side needs no change: the verified sender already emits a standard magic packet, and its status probe cannot work here because the host exposes nothing on the LAN ([section 7.6](#76-message-flow-and-inbound-surface)).
+Conclusion: remote wake needs a host where the platform supports it, which in practice means Ethernet WoL from S4 or S5 on a desktop board; test Wi-Fi wake only where the card and access point both support it. The phone side needs no change: the verified sender already emits a standard magic packet, and its status probe cannot work against a host that exposes nothing on the LAN ([section 7.6](#76-message-flow-and-inbound-surface)).
 
 ## 7.9 Rust daemon: build, smoke, cutover
 
 The live path is the Rust daemon since 2026-11-11 (0.5.0; supervision in 0.6.0; reconnect backfill in 0.7.4). `rust\crates\app` builds `ntfy-relay run|mcp|ensure|status` with the same filter, routing, control, permission, attachment, and retention behavior, plus the outbound event subscription, the task supervisor, and the MCP stdio server. The Windows release binary is cross-built at `%LOCALAPPDATA%\ntfy-relay\ntfy-relay.exe` and started hidden through `ntfy-relay ensure`. Service discovery reads `~/.local/state/opencode/service.json` and uses its URL, pid, and password; `opencode.baseUrl` remains an optional override. A missing or dead registration starts the relay degraded on a placeholder client, and the reload picks the registration up when OpenCode appears. After a transport error or HTTP 401 the client re-reads the registration and swaps only when the URL or password changed.
 
-Build and test in WSL2 Ubuntu with a WSL-native target directory:
+Build and test on the target OS from `rust\`:
 
 ```bash
-cd /path/to/ntfy-proj/rust
-export CARGO_TARGET_DIR=$HOME/target/ntfy-proj
-~/.cargo/bin/cargo test --workspace
-~/.cargo/bin/cargo build -p ntfy-relay-app
+cargo test --workspace
+cargo build -p ntfy-relay-app
 ```
 
-That binary is a Linux ELF. A Windows cutover needs a Windows build: `cargo build -p ntfy-relay-app` produces `rust\target\debug\ntfy-relay.exe`. A release build for all four tools is `cargo build -p ntfy-relay-app -p ntfy-relay-deploy -p ntfy-relay-auth -p ntfy-relay-admin --release --target x86_64-pc-windows-gnu`. The gnu target needs `x86_64-w64-mingw32-windres`; an MSVC build needs `rc.exe`, and its absence fails the build instead of producing a binary without the icon or version block. CI compiles and tests the workspace on `windows-latest`.
+The result runs on that OS only. A Windows cutover needs a Windows build: `cargo build -p ntfy-relay-app` produces `rust\target\debug\ntfy-relay.exe`. A release build for all four tools is `cargo build -p ntfy-relay-app -p ntfy-relay-deploy -p ntfy-relay-auth -p ntfy-relay-admin --release --target x86_64-pc-windows-gnu`. The gnu target needs `x86_64-w64-mingw32-windres`; an MSVC build needs `rc.exe`, and its absence fails the build instead of producing a binary without the icon or version block. CI compiles and tests the workspace on `windows-latest`.
 
 The daemon resolves its config in this order: `NTFY_RELAY_CONFIG`, else `<install root>/ntfy-relay.json`, where the root is `NTFY_RELAY_HOME` or the directory that holds the running binary. It discovers the shared service from `~/.local/state/opencode/service.json`; `opencode.baseUrl` overrides the discovered URL and then uses the password from `~/.config/opencode/service.json`. It also needs the token file, and `adapter.agent` plus `adapter.model` for `/new`. `opencode.command` is accepted and ignored: the Rust client talks HTTP.
 
 Smoke with a temporary state file and log, so live state is untouched. Copy the live config into `temp\rust-smoke\`, set absolute `stateFile` and `logging.file` under that folder, set `logging.echo` to true, and set `NTFY_RELAY_CONFIG` to the copy. No `opencode.baseUrl` is needed while the shared service registration is current. Set `ntfy.tokenFile` absolute as well when the home directory differs from the live one: `~` is expanded before the daemon reads the token.
 
-Run the build for the target OS. The WSL binary is a Linux process: its `~` is the Linux home, and `127.0.0.1` points into the WSL network namespace, not the Windows host unless WSL networking is mirrored. Use a native Windows build for a smoke against the Windows server, or a `baseUrl` that the Linux side can reach. The shared registration is read from `<home>/.local/state/opencode/service.json`, so a WSL run needs `HOME` pointed at the mounted Windows profile or a copy of that file in the Linux home. The explicit override password comes from `<home>/.config/opencode/service.json`.
+Run the build for the OS that will run the relay. A Linux binary resolves `~` against the Linux home and `127.0.0.1` inside its own network namespace, so a smoke against a server on another OS needs a native build there or a `baseUrl` both sides can reach. The shared registration is read from `<home>/.local/state/opencode/service.json`, and the override password from `<home>/.config/opencode/service.json`; point `HOME` at the right profile when the process runs under a different account or sandbox.
 
 Stop the relay before the smoke: both processes read the same lock path when they share a state file, and the second process exits 4 on a live lock. There is no stop script; a hard stop leaves a stale lock, and the next start replaces a readable dead pid once. Never delete a lock held by a live pid.
 

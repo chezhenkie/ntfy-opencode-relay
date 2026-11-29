@@ -59,6 +59,6 @@ The data plane stays local: cached routes, and administrative traffic separate f
 
 ## Current state
 
-The managed shape is accepted, with no code yet. The live install is standalone: the logon task and the watchdog start the relay, and nothing above the relay owns the process. The managed shape replaces that pid-only reconcile and the reboot race. MCP stays with OpenCode: it is spawned per directory and is not a bridge child.
+The managed shape is implemented and released in 0.6.14; the live install is standalone. The live install is standalone: the logon task and the watchdog start the relay, and nothing above the relay owns the process. The managed shape replaces that pid-only reconcile and the reboot race. MCP stays with OpenCode: it is spawned per directory and is not a bridge child.
 
 Open: routing ownership, alpha election and lease, dormancy semantics, the database shape, and the bridge config registration. The container owner and the stop route are decided.

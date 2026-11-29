@@ -328,7 +328,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The report is read-only: the config, lock, state, and last log line, then <code>podman-binary</code>, <code>podman-machine</code>, <code>container-present</code>, <code>container-health</code>, <code>tailscale-serve</code>, <code>loopback-portproxy</code>, <code>relay-root-clean</code>, <code>https-health</code>, <code>elevated</code>, and <code>acl</code>, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or <code>ntfy-deploy install</code> from a release folder.</p>
 <p>The server side alone is one command:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
-<p>Expected output ends with <code>health: 200</code>, the portproxy line, and <code>status: ok</code>. Exit code 3 means the container is not healthy; 4 means a platform command failed.</p>
+<p>Expected output ends with <code>health: 200</code>, the portproxy line, and <code>status: ok</code>. Exit 3 means one of the three gates failed: the container is not running, the health body is not <code>&quot;healthy&quot;:true</code>, or the mode&#39;s portproxy or publish rule is missing. Exit 4 means a platform command failed.</p>
 <p>The health check calls <code>ntfy.server</code> from the relay config, which is loopback in the shipped config; <code>NTFY_HEALTH_URL</code> overrides the URL for the relay status report. It proves the server answers, not that the phone route works. Check the route by name with <code>curl.exe -sS https://&lt;private-dns-name&gt;/v1/health</code>.</p>
 <h2><span class="num">2</span>Check one layer</h2>
 <div class="rule"></div>
@@ -343,7 +343,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>watchdog</td><td><code>Get-ScheduledTask -TaskName ntfy-relay-watchdog</code></td><td><code>Ready</code>, or <code>Running</code> during its tick</td></tr>
 <tr><td>logon start</td><td><code>Get-ScheduledTask -TaskName ntfy-relay-startup</code></td><td><code>Ready</code></td></tr>
 </tbody></table>
-<p><code>ntfy-relay status</code> proves the process and the lock, not the subscription; <code>ntfy-admin status</code> proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock</code>, and its <code>pid</code> must match a running <code>ntfy-relay.exe run</code>.</p>
+<p><code>ntfy-relay status</code> proves the process and the lock, not the subscription; <code>ntfy-admin status</code> proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock</code>, and its <code>pid</code> must match a running <code>ntfy-relay.exe run</code>. <code>run</code> exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as <code>relay already running with pid &lt;pid&gt;</code>; a startup failure exits 1 and a bad command exits 2. <code>ensure</code> prints <code>running pid=&lt;pid&gt;</code> and exits 0 instead of starting a second relay.</p>
 <p>The route examples use Tailscale. For Nord Meshnet or LAN mode, check the equivalent client and use the base URL that <code>ntfy-deploy status</code> prints; see <a href="switching-networks-user-manual.html">switching networks</a>.</p>
 <h2><span class="num">3</span>Start</h2>
 <div class="rule"></div>
@@ -358,7 +358,7 @@ podman start ntfy                             # only after an explicit container
 <h2><span class="num">4</span>Project topics</h2>
 <div class="rule"></div>
 <p>The topic is the project folder name. The relay serves every OpenCode project under each folder in <code>projectRoots</code>, so one parent folder covers every project below it. The list is local: it sits in <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay.json</code> and the relay writes it, so no path is compiled into the binary. A parent entry looks like this:</p>
-<pre><code class="language-json">&quot;projectRoots&quot;: [&quot;C:\\work&quot;]</code></pre>
+<pre><code class="language-json">&quot;projectRoots&quot;: [&quot;C:\\projects&quot;]</code></pre>
 <p><code>ntfy-admin</code> changes the list while the relay runs; discovery reruns at once, and outbound scope and a running <code>mcp</code> process follow it, so no restart is needed:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-admin.exe&quot; topics
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-admin.exe&quot; add C:\work
@@ -511,7 +511,7 @@ podman logs --tail 50 ntfy</code></pre>
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

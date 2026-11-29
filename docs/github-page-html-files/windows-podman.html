@@ -324,32 +324,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The image and its tarball are engine-neutral: one standard Dockerfile, one docker-archive. This page uses Podman, the tested path on Windows. Docker Desktop takes the same <code>build</code>, <code>load</code>, and <code>run</code> commands with <code>docker</code> in place of <code>podman</code> and has no machine step; <code>ntfy-deploy</code> currently drives Podman, so a Docker user runs the container from <code>compose.yml</code> or the <code>docker run</code> line below.</p>
 <h2><span class="num">1</span>2.1 Install Podman</h2>
 <div class="rule"></div>
-<p>The winget package failed because its download hit the same GitHub 504:</p>
-<pre><code class="language-powershell">winget install --id RedHat.Podman --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity</code></pre>
-<pre><code>Download request status is not success.
-0x801901f8 : Gateway timeout (504).</code></pre>
-<p>Download the MSI through the API instead. Release <code>podman-container-tools/podman</code> v5.8.3, asset <code>podman-installer-windows-amd64.msi</code> ID <code>445914014</code>:</p>
-<pre><code class="language-powershell">New-Item -ItemType Directory -Force resources | Out-Null
-curl.exe -sS -L -H &quot;Accept: application/octet-stream&quot; -H &quot;User-Agent: opencode&quot; `
-  -o resources\shasums.txt `
-  &quot;https://api.github.com/repos/podman-container-tools/podman/releases/assets/445914062&quot;
-curl.exe -sS -L -H &quot;Accept: application/octet-stream&quot; -H &quot;User-Agent: opencode&quot; `
-  -o resources\podman-installer-windows-amd64.msi `
-  &quot;https://api.github.com/repos/podman-container-tools/podman/releases/assets/445914014&quot;
-(Get-FileHash resources\podman-installer-windows-amd64.msi -Algorithm SHA256).Hash.ToLower()</code></pre>
-<pre><code>2c5cffb2f023ae122d52d7f4b30bb677adb933fb7aa7ad708d3d544f8d6fe13a</code></pre>
-<p>Silent elevated install, UAC prompt follows:</p>
-<pre><code class="language-powershell">$p = Start-Process msiexec.exe -ArgumentList &#39;/i&#39;,&#39;C:\work\ntfy-proj\resources\podman-installer-windows-amd64.msi&#39;,&#39;/qn&#39;,&#39;/norestart&#39;,&#39;/L*v&#39;,&#39;C:\work\ntfy-proj\resources\install.log&#39; -Verb RunAs -Wait -PassThru
-$p.ExitCode</code></pre>
-<pre><code>0</code></pre>
+<p>Install Podman for Windows from the official release, either the current MSI from the <code>podman-container-tools/podman</code> release page or the winget package:</p>
+<pre><code class="language-powershell">winget install --id RedHat.Podman --exact --silent --accept-package-agreements --accept-source-agreements</code></pre>
+<p>The installer appends its directory to the user PATH, and a shell opened before the install does not see it:</p>
+<pre><code class="language-powershell">$env:Path += &quot;;$env:LOCALAPPDATA\Programs\Podman&quot;</code></pre>
 <p>Verify:</p>
 <pre><code class="language-powershell">where.exe podman
 podman --version</code></pre>
-<pre><code>C:\Users\you\AppData\Local\Programs\Podman\podman.exe
-podman version 5.8.3</code></pre>
-<p>The installer appends the Podman directory to the user PATH. Shells started before the install do not see it:</p>
-<pre><code class="language-powershell">$env:Path += &quot;;$env:LOCALAPPDATA\Programs\Podman&quot;</code></pre>
-<p>The installer is kept in <code>resources\</code> for reinstall or repair.</p>
 <h2><span class="num">2</span>2.2 Initialize the Podman machine</h2>
 <div class="rule"></div>
 <p>Podman on Windows runs containers in a WSL2 VM. This pulls the VM image, so run it detached with logs:</p>
@@ -462,14 +443,14 @@ ntfy_*.tar.gz</code></pre>
 <p>The file is a standard Dockerfile. Podman builds it directly, so there is no second Podmanfile and no Docker-only build path; <code>--format docker</code> selects the output image format, not the build language. It is required because the default OCI format drops <code>HEALTHCHECK</code>:</p>
 <pre><code>level=warning msg=&quot;HEALTHCHECK is not supported for OCI image format and will be ignored. Must use `docker` format&quot;</code></pre>
 <p>Confirm:</p>
-<pre><code class="language-powershell">podman image inspect localhost/ntfy:server --format &#39;{{json .Config.Healthcheck}}&#39;</code></pre>
+<pre><code class="language-powershell">podman images localhost/ntfy</code></pre>
 <pre><code>localhost/ntfy:server   85 MB
 localhost/ntfy:latest   85 MB</code></pre>
 <p>Most of the size is the 76.6 MB static binary; the base contributes 8.7 MB.</p>
 <h2><span class="num">5</span>2.5 Run</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy mode</code> detects the paths, rewrites <code>ntfy-deploy.json</code> in the relay root, and runs the container with the mode values; the file must already exist. <code>ntfy-deploy apply</code> runs an existing config without changing it. The manual equivalent:</p>
-<pre><code class="language-powershell">podman run -d --name ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges -p 8810:8080 -v ntfy-cache:/var/cache/ntfy -e NTFY_BASE_URL=https://ntfy.example.ts.net -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
+<pre><code class="language-powershell">podman run -d --name ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=k8s-file --log-opt max-size=10m -p 8810:8080 -v ntfy-cache:/var/cache/ntfy -e NTFY_BASE_URL=https://ntfy.example.ts.net -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
 podman ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;</code></pre>
 <pre><code>ntfy Up Less than a second (healthy) 0.0.0.0:8810-&gt;8080/tcp</code></pre>
 <p>The named volume <code>ntfy-cache</code> survives container replacement. <code>--read-only</code> is safe because the process writes only under <code>/var/cache/ntfy</code>; <code>/tmp</code> is a tmpfs. The process listens on 8080, so <code>--cap-drop=ALL</code> removes no needed capability.</p>
@@ -483,7 +464,7 @@ curl.exe -sS -o NUL -w &quot;web ui http=%{http_code}`n&quot; http://localhost:8
 <pre><code class="language-json">{&quot;healthy&quot;:true,&quot;role&quot;:&quot;active&quot;}
 {&quot;id&quot;:&quot;FXL2Q0jAlZ8k&quot;,&quot;time&quot;:1794133719,&quot;expires&quot;:1794176919,&quot;event&quot;:&quot;message&quot;,&quot;topic&quot;:&quot;testtopic&quot;,&quot;message&quot;:&quot;hello from podman&quot;}
 web ui http=200</code></pre>
-<p><code>/v1/health</code> stays anonymous. Publish, poll, and the API return <code>403</code> without a token. The web UI page itself returns <code>200</code>; it has no usable login, because the only principal has no password.</p>
+<p><code>/v1/health</code> stays anonymous. Publish, poll, and the API return <code>403</code> without a token. The web UI page itself returns <code>200</code>; it has no usable login, because the only principal&#39;s password is random and not recorded.</p>
 <p>Cache persistence:</p>
 <pre><code class="language-powershell">podman restart ntfy
 Start-Sleep -Seconds 3
@@ -594,7 +575,7 @@ curl.exe -sS &quot;http://localhost:8810/testtopic/json?poll=1&quot;</code></pre
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

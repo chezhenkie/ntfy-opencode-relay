@@ -333,7 +333,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">2</span>Short description</h2>
 <div class="rule"></div>
-<p>One host publishes OpenCode events to a private ntfy server over a private network and receives phone replies into the same session. The phone runs an F-Droid-flavor ntfy build, so no Google service is involved on either side. Both directions are the Rust relay: <code>rust\crates\outbound</code> subscribes to the native event stream, and <code>rust\crates\inbound</code> owns the ntfy subscription and routing. The MCP tool <code>ntfy_send_file</code> sends files on request. The Node relay was deleted in 0.8.0. The container is baked from <code>container\</code>, the host route is a TLS terminator to a loopback portproxy, and the whole path is reachable only inside the private network.</p>
+<p>One host publishes OpenCode events to a private ntfy server over a private network and receives phone replies into the same session. The phone runs an F-Droid-flavor ntfy build, so no Google service is involved on either side. Both directions are the Rust relay: <code>rust\crates\outbound</code> subscribes to the native event stream, <code>rust\crates\app</code> owns the ntfy subscription, and <code>rust\crates\inbound</code> owns filtering and routing. The MCP tool <code>ntfy_send_file</code> sends files on request. The Node relay was deleted in 0.8.0. The container is baked from <code>container\</code>, the host route is a TLS terminator to a loopback portproxy, and the whole path is reachable only inside the private network.</p>
 <h2><span class="num">3</span>Table of contents</h2>
 <div class="rule"></div>
 <p>This file describes the system as a whole. The parts below are numbered in reading order and cover one subject each, so citations such as &quot;section 6.4&quot; keep resolving across the manual, the specs, and the code.</p>
@@ -356,7 +356,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ol>
 <li>The agentic framework never talks to the ntfy server. It exchanges text and files with the phone only through the relay. Outbound, the relay subscribes to the framework event stream and publishes to ntfy. Inbound, the relay subscribes to ntfy and delivers prompts, permission replies, and files into the framework session API. The MCP server is part of the relay, so the framework-facing surface is stdio MCP plus its own HTTP API.</li>
 <li>Three runtime entities: the ntfy phone app, the ntfy server, and the relay. The relay contains the MCP server; the framework installs no plugin.</li>
-<li>The relay is the only holder of the ntfy owner token and the only host-side publisher. A direct-publish plugin or a second publisher is rejected; it would double every push.</li>
+<li>The relay is the only host-side publisher for turn traffic, and <code>ntfy-relay mcp</code> is the one request-scoped exception: it reads the same token and publishes a file when the agent asks. A direct-publish plugin or any other second publisher is rejected; it would double every push.</li>
 <li>The framework is reached only through its HTTP API and service registration. The relay owns its config, tokens, state, journal, and log in one install root; no relay file lives in the framework config directories.</li>
 <li>A network mode switch never edits the relay config, restarts the relay, or changes the token. The relay always talks to ntfy over loopback.</li>
 </ol>
@@ -495,7 +495,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

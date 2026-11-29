@@ -113,10 +113,10 @@ curl http://xubuntu-host.example.ts.net:8810/v1/health
 | Windows, localhost only | lan | http://127.0.0.1:8810 |
 | Windows, HTTP over the VPN | vpn | http://100.64.0.10:8810 |
 | Windows, TLS terminator | proxy | https://ntfy.example.ts.net |
-| Ubuntu native, private address | none | http://192.168.1.20:8080 |
+| Ubuntu native, private address | no deploy config | http://192.168.1.20:8080 |
 | Ubuntu Podman, private address | vpn | http://192.168.1.20:8810 |
 | Ubuntu, TLS terminator | proxy | https://xubuntu.example.test |
 
-Plain HTTP requires a loopback host or a private IPv4 literal in `baseUrl`; an IPv6 LAN or VPN address needs HTTPS or a loopback tunnel. The HTTP port must equal the deploy `port`.
+Plain HTTP requires a loopback host or a private literal in `baseUrl`, IPv4 or IPv6. The HTTP port must equal the deploy `port`, and `vpn.ip` is always an IPv4 address.
 
 Change it with `ntfy-deploy mode` in the relay root, or edit `ntfy-deploy.json` and run `ntfy-deploy apply`. No image rebuild and no relay restart.

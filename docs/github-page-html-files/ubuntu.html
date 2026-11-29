@@ -389,7 +389,7 @@ podman --version</code></pre>
 podman build --format docker -t localhost/ntfy:server -t localhost/ntfy:latest container</code></pre>
 <p>The tag is stable across ntfy versions, so a newer server version is a rebuild of the same tag plus an <code>apply</code>, not a new tag and not a relay release. The Dockerfile is the standard build format; Podman builds it directly, with no separate Podmanfile, and <code>--format docker</code> keeps the healthcheck.</p>
 <p>Run rootless. <code>ntfy-deploy mode</code> writes the config from the detected path and applies it; <code>ntfy-deploy apply</code> runs an existing config. The manual equivalent:</p>
-<pre><code class="language-bash">podman run -d --name ntfy -p 8810:8080 -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges -e NTFY_BASE_URL=http://192.168.1.20:8810 -e NTFY_BEHIND_PROXY=false localhost/ntfy:server
+<pre><code class="language-bash">podman run -d --name ntfy -p 8810:8080 -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=k8s-file --log-opt max-size=10m -e NTFY_BASE_URL=http://192.168.1.20:8810 -e NTFY_BEHIND_PROXY=false localhost/ntfy:server
 podman ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;</code></pre>
 <p>Keep the container running without an active login and restore it on boot:</p>
 <pre><code class="language-bash">sudo loginctl enable-linger $USER
@@ -503,7 +503,7 @@ podman logs --tail 5 ntfy</code></pre>
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

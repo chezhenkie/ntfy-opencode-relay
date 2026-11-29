@@ -16,7 +16,7 @@ The server side alone is one command:
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-Expected output ends with `health: 200`, the portproxy line, and `status: ok`. Exit code 3 means the container is not healthy; 4 means a platform command failed.
+Expected output ends with `health: 200`, the portproxy line, and `status: ok`. Exit 3 means one of the three gates failed: the container is not running, the health body is not `"healthy":true`, or the mode's portproxy or publish rule is missing. Exit 4 means a platform command failed.
 
 The health check calls `ntfy.server` from the relay config, which is loopback in the shipped config; `NTFY_HEALTH_URL` overrides the URL for the relay status report. It proves the server answers, not that the phone route works. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
 
@@ -34,7 +34,7 @@ The health check calls `ntfy.server` from the relay config, which is loopback in
 | watchdog | `Get-ScheduledTask -TaskName ntfy-relay-watchdog` | `Ready`, or `Running` during its tick |
 | logon start | `Get-ScheduledTask -TaskName ntfy-relay-startup` | `Ready` |
 
-`ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`, and its `pid` must match a running `ntfy-relay.exe run`. `run` exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as `relay already running with pid <pid>`; a startup failure exits 1 and a bad command exits 2. `ensure` prints `alive pid <pid>` and exits 0 instead of starting a second relay.
+`ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`, and its `pid` must match a running `ntfy-relay.exe run`. `run` exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as `relay already running with pid <pid>`; a startup failure exits 1 and a bad command exits 2. `ensure` prints `running pid=<pid>` and exits 0 instead of starting a second relay.
 
 The route examples use Tailscale. For Nord Meshnet or LAN mode, check the equivalent client and use the base URL that `ntfy-deploy status` prints; see [switching networks](switching-networks-user-manual.md).
 
@@ -60,7 +60,7 @@ The Tailscale service is Automatic and needs no manual start. `Start-Service Tai
 The topic is the project folder name. The relay serves every OpenCode project under each folder in `projectRoots`, so one parent folder covers every project below it. The list is local: it sits in `%LOCALAPPDATA%\ntfy-relay\ntfy-relay.json` and the relay writes it, so no path is compiled into the binary. A parent entry looks like this:
 
 ```json
-"projectRoots": ["C:\\work"]
+"projectRoots": ["C:\\projects"]
 ```
 
 `ntfy-admin` changes the list while the relay runs; discovery reruns at once, and outbound scope and a running `mcp` process follow it, so no restart is needed:

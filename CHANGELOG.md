@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.14
+
+### Changes
+
+* Managed install: `ntfy-deploy install --no-autostart` removes both tasks and the startup script, writes `ntfy-relay-managed.json` as `{"version":1,"mode":"managed","by":"bridge"}`, stops a live relay and starts nothing; plain `install` deletes the marker and restores autostart. `ntfy-relay ensure` prints `managed` and starts nothing while the marker is present.
+* `ntfy-relay run` exits 4 when another relay holds the lock, after logging `relay already running with pid N`.
+* `ntfy-deploy status` is healthy only for HTTP 200 with `"healthy":true`, so a 200 with `healthy:false` exits 3.
+* `ntfy-deploy install` writes the `relay` and `ntfy-container` bridge definitions under `<root>/bridge/`.
+* The bridge relation page, the manual and the specsheet describe the managed shape, exit 4 and the health body check.
+
+### Gate
+
+* 760 workspace tests; `v0.6.14` tagged at `f8db7ad` on 2026-11-28.
+
 ## 0.6.13
 
 ### Changes

@@ -367,18 +367,18 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>R8 Gone ask: a reply that the server reports as already answered or missing removes the record and acks <code>already answered in &lt;title&gt;</code>.</li>
 <li>R9 Cap: 512 records, oldest pushed evicted with one log line. An evicted ask remains answerable on the desktop only.</li>
 <li>R10 Corruption: an invalid or unknown-version file is quarantined and the relay starts with an empty registry; startup is never blocked.</li>
-<li>R11 Durability: the record is persisted before the push; a failed persist suppresses the push and retries on the next tick. A failed publish removes the record.</li>
+<li>R11 Durability: the record is persisted before the push; a failed persist suppresses the push and retries on a 250 ms to 4 s ramp inside a 30 s budget. A failed publish removes the record.</li>
 <li>R12 No new config key and no change to the 15 s grace, the 512 pending timer cap, or the <code>/always</code> approval semantics.</li>
 <li>R13 Observability: one log line per register, resolve, remove, and evict; <code>/status</code> reports <code>asks &lt;n&gt;</code>.</li>
 <li>R14 The phone never needs a session id to answer a permission ask.</li>
 </ul>
 <h2><span class="num">6</span>5. Registry</h2>
 <div class="rule"></div>
-<p>Fields per record: <code>code</code>, <code>request</code> (the permission id, <code>per_...</code>), <code>session</code> (<code>ses_...</code>), <code>title</code> (session title at push time), <code>pushed</code> (epoch ms).</p>
+<p>Fields per record: <code>code</code>, <code>request</code> (the permission id, <code>per_...</code>), <code>session</code> (<code>ses_...</code>), <code>topic</code>, <code>title</code> (session title at push time), <code>pushed</code> (epoch ms).</p>
 <p>Ordering: <code>pushed</code> ascending, ties broken by <code>request</code>. The default target is the last record, and only when no other live record shares the topic.</p>
 <p>Code allocation: sha256 of <code>request</code>, first 4 lowercase hex characters; if the code already exists in the registry, extend to 5, then 6, then 7; a failure to find a unique code is an error that skips the push and logs. The same request keeps one code while registered.</p>
-<p>File: <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-asks.json</code>, compact JSON:</p>
-<pre><code class="language-json">{&quot;version&quot;:1,&quot;asks&quot;:[{&quot;code&quot;:&quot;3f2a&quot;,&quot;request&quot;:&quot;per_1d4e...&quot;,&quot;session&quot;:&quot;ses_e2b1...&quot;,&quot;title&quot;:&quot;phone round&quot;,&quot;pushed&quot;:1794573661000}]}</code></pre>
+<p>File: <code>&lt;state file directory&gt;\ntfy-relay-asks.json</code>, beside the state file, compact JSON:</p>
+<pre><code class="language-json">{&quot;version&quot;:1,&quot;asks&quot;:[{&quot;code&quot;:&quot;3f2a&quot;,&quot;request&quot;:&quot;per_1d4e...&quot;,&quot;session&quot;:&quot;ses_e2b1...&quot;,&quot;topic&quot;:&quot;oc-proj&quot;,&quot;title&quot;:&quot;phone round&quot;,&quot;pushed&quot;:1794573661000}]}</code></pre>
 <p>Write path: serialize, write a temporary file in the same directory, <code>sync_all</code>, rename, fsync the parent on Unix, mode 0600. Read path: missing file is an empty registry; a file that is unreadable, larger than 1 MiB, not UTF-8, invalid JSON, or a version other than 1 moves the file to <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> and starts empty.</p>
 <p>The registry stores no tokens, command text, or file paths. Titles are the same text already published to the phone.</p>
 <h2><span class="num">7</span>6. Reply resolution</h2>
@@ -410,7 +410,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>on a failed publish, removes the entry and logs <code>permission ask removed code=&lt;code&gt; reason=publish-failed: &lt;error&gt;</code>.</li>
 </ol>
 <p>The push body adds one line: <code>Reply /allow &lt;code&gt;, /always &lt;code&gt;, or /deny &lt;code&gt;; with one ask, /allow is enough.</code> The code appears in the body only; the title stays <code>&lt;project&gt; - permission requested</code>, so notification actions and previews stay unchanged.</p>
-<p>A persist failure leaves the scheduler entry pending; the next tick retries the same code. After three consecutive failures the entry is dropped with one error log line; the ask remains answerable on the desktop. This bounds a broken state directory without silently spinning.</p>
+<p>A persist failure leaves the scheduler entry pending and retries with a 250 ms to 4 s delay; once the next delay would push the attempt past the 30 s budget the entry is dropped with one error log line, and the ask remains answerable on the desktop. This bounds a broken state directory without silently spinning.</p>
 <p>The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the relay cannot know in advance that an ask will be answered automatically, and a reply that arrives after the push has gone out cannot retract it. The phone reply then resolves the tombstone or the server outcome, so a late answer reports an outcome rather than a pending ask.</p>
 <h2><span class="num">9</span>8. Desktop and event interaction</h2>
 <div class="rule"></div>
@@ -429,7 +429,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Records are verified lazily on reply.</li>
 <li>A relay restart while an ask is pending keeps the notification answerable, because the request id and session id are stable in the OpenCode server.</li>
 <li>An OpenCode restart invalidates the ids; the first reply removes the record and acks already answered.</li>
-<li>The registry is per relay process. The relay serves every root in <code>projectRoots</code>, so one registry covers several topics; a reply resolves by request id, never by topic.</li>
+<li>The registry is per relay process. The relay serves every root in <code>projectRoots</code>, so one file covers several topics; each record stores its topic, and a reply resolves the record by short code within the topic it arrived on.</li>
 </ul>
 <h2><span class="num">11</span>10. Status and logs</h2>
 <div class="rule"></div>
@@ -478,7 +478,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <p>The relay does not interpret a question form. The phone sends <code>/answer</code> followed by any text; the relay resolves the newest pushed form and cancels it with that text as the reason, so the desktop form closes at once and the assistant reads the text as the result of the question it asked. The assistant decides whether the text answers the question and asks again when it does not. The routing target, the pin, and session recency are never consulted.</p>
 <ul>
-<li>No code is printed or required. The form lookup is by push recency. A permission reply takes the only live ask on the topic and lists the codes when several are live; the registry code stays an internal identity and a tombstone key.</li>
+<li>No code is printed or required. The form lookup is by push recency. A permission reply takes the only live ask on the topic and lists the codes when several are live; the same code is printed in the push and doubles as the tombstone key.</li>
 <li>The whole argument is one reason string; there is no field number, option mapping, <code>send</code>, or per-field accumulation.</li>
 <li>An empty <code>/answer</code> sends <code>The user dismissed the question without an answer.</code></li>
 <li>The call is <code>DELETE /api/session/{session}/form/{form}?message=&lt;reason&gt;</code>, documented as <code>session.form.cancel</code>; a 204 settles the form.</li>
@@ -593,7 +593,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

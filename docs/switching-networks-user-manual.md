@@ -56,7 +56,7 @@ An empty line cancels and writes nothing. A path is listed only when its address
 After the pick it prints the written config path, the apply report, and the phone URL:
 
 ```
-config written: C:\Users\me\AppData\Local\ntfy-relay\ntfy-deploy.json
+config written: %LOCALAPPDATA%\ntfy-relay\ntfy-deploy.json
 mode: proxy
 base url: https://ntfy.example.ts.net
 container: ntfy (localhost/ntfy:server)
@@ -69,7 +69,7 @@ phone server URL: https://ntfy.example.ts.net
 set this URL in the app if it changed; the token stays the same.
 ```
 
-`container state: reused` means the running container already matched, so nothing was replaced.
+`container state: reused` means the running container already matched, so nothing was replaced. The sample is abridged: a real run also prints `platform: <name>`, an `env: NTFY_BASE_URL=... NTFY_BEHIND_PROXY=...` line, and one `changed:` line per rule it writes.
 
 ## 5. Switch with a name
 

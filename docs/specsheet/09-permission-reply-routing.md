@@ -50,23 +50,23 @@ The routing hint keeps its meaning for text prompts only. Since 0.11.0 it is a o
 - R8 Gone ask: a reply that the server reports as already answered or missing removes the record and acks `already answered in <title>`.
 - R9 Cap: 512 records, oldest pushed evicted with one log line. An evicted ask remains answerable on the desktop only.
 - R10 Corruption: an invalid or unknown-version file is quarantined and the relay starts with an empty registry; startup is never blocked.
-- R11 Durability: the record is persisted before the push; a failed persist suppresses the push and retries on the next tick. A failed publish removes the record.
+- R11 Durability: the record is persisted before the push; a failed persist suppresses the push and retries on a 250 ms to 4 s ramp inside a 30 s budget. A failed publish removes the record.
 - R12 No new config key and no change to the 15 s grace, the 512 pending timer cap, or the `/always` approval semantics.
 - R13 Observability: one log line per register, resolve, remove, and evict; `/status` reports `asks <n>`.
 - R14 The phone never needs a session id to answer a permission ask.
 
 ## 5. Registry
 
-Fields per record: `code`, `request` (the permission id, `per_...`), `session` (`ses_...`), `title` (session title at push time), `pushed` (epoch ms).
+Fields per record: `code`, `request` (the permission id, `per_...`), `session` (`ses_...`), `topic`, `title` (session title at push time), `pushed` (epoch ms).
 
 Ordering: `pushed` ascending, ties broken by `request`. The default target is the last record, and only when no other live record shares the topic.
 
 Code allocation: sha256 of `request`, first 4 lowercase hex characters; if the code already exists in the registry, extend to 5, then 6, then 7; a failure to find a unique code is an error that skips the push and logs. The same request keeps one code while registered.
 
-File: `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-asks.json`, compact JSON:
+File: `<state file directory>\ntfy-relay-asks.json`, beside the state file, compact JSON:
 
 ```json
-{"version":1,"asks":[{"code":"3f2a","request":"per_1d4e...","session":"ses_e2b1...","title":"phone round","pushed":1794573661000}]}
+{"version":1,"asks":[{"code":"3f2a","request":"per_1d4e...","session":"ses_e2b1...","topic":"oc-proj","title":"phone round","pushed":1794573661000}]}
 ```
 
 Write path: serialize, write a temporary file in the same directory, `sync_all`, rename, fsync the parent on Unix, mode 0600. Read path: missing file is an empty registry; a file that is unreadable, larger than 1 MiB, not UTF-8, invalid JSON, or a version other than 1 moves the file to `<name>.corrupt-<ms>` and starts empty.
@@ -106,7 +106,7 @@ The outbound scheduler keeps its 15 s grace. On a due timer the worker:
 
 The push body adds one line: `Reply /allow <code>, /always <code>, or /deny <code>; with one ask, /allow is enough.` The code appears in the body only; the title stays `<project> - permission requested`, so notification actions and previews stay unchanged.
 
-A persist failure leaves the scheduler entry pending; the next tick retries the same code. After three consecutive failures the entry is dropped with one error log line; the ask remains answerable on the desktop. This bounds a broken state directory without silently spinning.
+A persist failure leaves the scheduler entry pending and retries with a 250 ms to 4 s delay; once the next delay would push the attempt past the 30 s budget the entry is dropped with one error log line, and the ask remains answerable on the desktop. This bounds a broken state directory without silently spinning.
 
 The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the relay cannot know in advance that an ask will be answered automatically, and a reply that arrives after the push has gone out cannot retract it. The phone reply then resolves the tombstone or the server outcome, so a late answer reports an outcome rather than a pending ask.
 
@@ -125,7 +125,7 @@ The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the
 - Records are verified lazily on reply.
 - A relay restart while an ask is pending keeps the notification answerable, because the request id and session id are stable in the OpenCode server.
 - An OpenCode restart invalidates the ids; the first reply removes the record and acks already answered.
-- The registry is per relay process. The relay serves every root in `projectRoots`, so one registry covers several topics; a reply resolves by request id, never by topic.
+- The registry is per relay process. The relay serves every root in `projectRoots`, so one file covers several topics; each record stores its topic, and a reply resolves the record by short code within the topic it arrived on.
 
 ## 10. Status and logs
 
@@ -171,7 +171,7 @@ Live acceptance, after the 0.9.0 swap:
 
 The relay does not interpret a question form. The phone sends `/answer` followed by any text; the relay resolves the newest pushed form and cancels it with that text as the reason, so the desktop form closes at once and the assistant reads the text as the result of the question it asked. The assistant decides whether the text answers the question and asks again when it does not. The routing target, the pin, and session recency are never consulted.
 
-- No code is printed or required. The form lookup is by push recency. A permission reply takes the only live ask on the topic and lists the codes when several are live; the registry code stays an internal identity and a tombstone key.
+- No code is printed or required. The form lookup is by push recency. A permission reply takes the only live ask on the topic and lists the codes when several are live; the same code is printed in the push and doubles as the tombstone key.
 - The whole argument is one reason string; there is no field number, option mapping, `send`, or per-field accumulation.
 - An empty `/answer` sends `The user dismissed the question without an answer.`
 - The call is `DELETE /api/session/{session}/form/{form}?message=<reason>`, documented as `session.form.cancel`; a 204 settles the form.

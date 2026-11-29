@@ -350,7 +350,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Set battery usage to Unrestricted: Settings -&gt; Apps -&gt; ntfy -&gt; Battery -&gt; Unrestricted.</li>
 <li>Keep the &quot;Subscription Service&quot; foreground notification. It is what keeps the socket alive when the app is closed. Long-press the notification, open settings, and toggle &quot;Subscription Service&quot; off to hide it, but Android may then kill the connection.</li>
 <li>Keep the VPN connected. The socket goes to your server over the private network.</li>
-<li>If the server uses auth (<a href="operations.html#72-auth-and-tokens">section 7.2</a>), carry the token as a custom header and do not add a user: Settings -&gt; Advanced -&gt; Custom headers, server URL <code>https://&lt;host&gt;</code>, name <code>Authorization</code>, value <code>Bearer tk_...</code>. The app sends it on every request to that server, including the WebSocket handshake. <code>phone</code> has no password, so the header is the only app credential. For curl and scripts the same token works as a Bearer header, or as basic auth with an empty username and the token as the password (<code>-u &quot;:tk_...&quot;</code>). A non-empty username with the token as the password returns <code>401</code>.</li>
+<li>If the server uses auth (<a href="operations.html#72-auth-and-tokens">section 7.2</a>), carry the token as a custom header and do not add a user: Settings -&gt; Advanced -&gt; Custom headers, server URL <code>https://&lt;host&gt;</code>, name <code>Authorization</code>, value <code>Bearer tk_...</code>. The app sends it on every request to that server, including the WebSocket handshake. The <code>phone</code> account&#39;s password is a random value that is not recorded, so the header is the only app credential. For curl and scripts the same token works as a Bearer header, or as basic auth with an empty username and the token as the password (<code>-u &quot;:tk_...&quot;</code>). A non-empty username with the token as the password returns <code>401</code>.</li>
 </ol>
 <h2><span class="num">4</span>6.4 Battery expectations</h2>
 <div class="rule"></div>
@@ -483,7 +483,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

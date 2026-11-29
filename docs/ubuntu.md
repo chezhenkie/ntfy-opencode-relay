@@ -108,7 +108,7 @@ The tag is stable across ntfy versions, so a newer server version is a rebuild o
 Run rootless. `ntfy-deploy mode` writes the config from the detected path and applies it; `ntfy-deploy apply` runs an existing config. The manual equivalent:
 
 ```bash
-podman run -d --name ntfy -p 8810:8080 -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges -e NTFY_BASE_URL=http://192.168.1.20:8810 -e NTFY_BEHIND_PROXY=false localhost/ntfy:server
+podman run -d --name ntfy -p 8810:8080 -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=k8s-file --log-opt max-size=10m -e NTFY_BASE_URL=http://192.168.1.20:8810 -e NTFY_BEHIND_PROXY=false localhost/ntfy:server
 podman ps --format '{{.Names}} {{.Status}} {{.Ports}}'
 ```
 

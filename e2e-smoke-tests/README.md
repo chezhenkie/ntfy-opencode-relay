@@ -18,7 +18,7 @@ Linux:
 bash e2e-smoke-tests/run-linux.sh
 ```
 
-Both wrappers accept `--base-url`, `--token-file`, `--topic`, and `--timeout`; on Windows the parameters are `-BaseUrl`, `-TokenFile`, `-Topic`, and `-TimeoutMs`. `node e2e-smoke-tests/smoke.mjs` runs the same suite directly.
+`run-linux.sh` accepts `--base-url`, `--token-file`, `--topic`, and `--timeout`; `run-windows.ps1` takes `-BaseUrl`, `-TokenFile`, `-Topic`, and `-TimeoutMs` and forwards them as those options. `node e2e-smoke-tests/smoke.mjs` runs the same suite directly.
 
 The base URL defaults to `http://127.0.0.1:8810`. The token file defaults to `$NTFY_TOKEN_FILE`, else `$NTFY_RELAY_HOME/ntfy-token.txt`, else `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, else `bin/ntfy-relay/ntfy-token.txt` under the repository. On Linux the install root is usually set with `NTFY_RELAY_HOME`.
 

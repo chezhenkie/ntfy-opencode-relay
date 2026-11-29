@@ -23,7 +23,7 @@ Nothing connects the phone to the agent directly. The agent runs inside the Open
 | Name | What it is |
 | --- | --- |
 | Android app | ntfy client on the phone. Publishes to the topic, and holds a live subscription to it. |
-| TLS terminator | HTTPS front door on the laptop. Terminates TLS with the private certificate and forwards to the container. |
+| TLS terminator | HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the container. |
 | ntfy server | The broker. Container on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber. |
 | Relay | Our code, inbound and outbound. The Rust `app` crate is live; the Node relay was deleted in 0.8.0. |
 | Plugin | Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path. |

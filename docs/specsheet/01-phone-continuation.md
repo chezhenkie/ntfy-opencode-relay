@@ -75,9 +75,9 @@ podman exec ntfy ntfy access phone "*" rw
 podman exec ntfy ntfy token add --label=owner phone
 ```
 
-The token is written to `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, or the install directory on Linux, 32 characters, never in git. No password is stored or used; the web UI is out of scope. Tokens inherit user access, and the wildcard row covers every topic.
+The token is written to `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, or the install directory on Linux, in the `tk_` form ntfy returns, never in git. The bootstrap password is random and discarded, so no stored password exists; the web UI is out of scope. Tokens inherit user access, and the wildcard row covers every topic.
 
-Tokens for `phone` never expire; the issue phase fails unless `ntfy token list` reports `never expires`. Expiry is only for a temporary token: a test device, a demo, or a one-off client. `-Expires` issues it, writes no consumer file, and refuses a relay restart or the consumer path. Remove a temporary token by prefix when it is no longer needed; an expired token stays listed and returns `401`.
+`ntfy-auth` checks that the new token appears in `ntfy token list` and does not inspect expiry; a token from `ntfy token add` has none. Expiry is only for a temporary token: a test device, a demo, or a one-off client. `tools\rotate-token.ps1 -Expires` issues it, writes no consumer file, and refuses a relay restart or the consumer path. Remove a temporary token by prefix when it is no longer needed; an expired token stays listed and returns `401`.
 
 A destructive handler needs its own user, token, topic, and local activation. Nothing on a project topic can destroy state with the phone token alone, and the control registry stays closed.
 
@@ -340,13 +340,13 @@ The selected session title is used in acks and titles. Fall back to the first 8 
 - `/steer <text>`: same call with `delivery: "steer"`.
 - With files: add `files: [{"uri": "file:///C:/...", "name": "<original name>"}]` and append `Attached file: <absolute path>` to the text. Always send a `file://` URI, built from the saved absolute path.
 - A file-only message carries `Attached file: <absolute path>` as its text.
-- Timeout 30 seconds per attempt. Retry network errors and 5xx twice, 1 second then 2 seconds. Never retry 4xx.
+- Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.
 - Ack on success with min priority, title `<project> - queued`, body `queued to <session title>` or `steering <session title>`, tags `oc-out`. Ack bodies are capped at 3400 bytes.
-- On failure, publish an error push with the HTTP status and a short message; log stderr in full.
+- On failure, publish an error push with the HTTP status and a short message, and log the same detail; there is no subprocess on the OpenCode path.
 - A retry can repeat a prompt whose response was lost: the request may have reached OpenCode even though the relay saw a network error. There is no idempotency key, so prompt delivery is at-least-once in that case, not at-most-once.
 - Inbound handling stays at-most-once: the message is marked processed before delivery, every failure produces one error push and one log line with the message ID, and there is no outbox.
 - The Rust path limits prompts to 30 per minute per topic with a burst of 10; `/steer` counts. Above that it publishes one `rate limited` error push and sends no prompt.
-- Every relay publish call (ack, error) has a 10 second application timeout via `AbortController`. A stalled POST must not block the serial drain.
+- Every relay publish call (ack, error) has a 10 s request timeout (`PUBLISH_TIMEOUT`). A stalled POST must not block the serial drain.
 
 Verified 2026-11-08 on Windows: an absolute path in `files[].uri` is rejected with HTTP 400; `file:///C:/...` is accepted and the prompt is queued. The relay always sends `file://` URIs. Recorded in `docs/operations.md` and the handoff.
 
@@ -436,7 +436,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 
 ## 10. Testing
 
-Unit and integration tests run with `cargo test`. The workspace holds 746 tests at 0.6.13: 111 in `deploy`, 104 in `outbound`, 97 in `inbound`, 129 in `app`, 101 in `core`, 61 in `ntfy`, 56 in `opencode`, 35 in `control`, 30 in `auth`, and 22 in `admin`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
+Unit and integration tests run with `cargo test`. The workspace holds 760 tests at 0.6.14: 122 in `deploy`, 104 in `outbound`, 97 in `inbound`, 132 in `app`, 101 in `core`, 61 in `ntfy`, 56 in `opencode`, 35 in `control`, 30 in `auth`, and 22 in `admin`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
 
 - Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.
 - Filter: `oc-out`, stale, oversized, empty, attachment-only, duplicate ID.
@@ -534,7 +534,7 @@ Rollback:
 - A second relay on another machine would double-handle messages. Run one relay per ntfy account; document it.
 - Attachment and cache expiry is 72 hours.
 - A permission ask stalls the turn until answered. The phone commands are the mitigation.
-- The laptop must be awake and online for any of this to run.
+- The host must be awake and online for any of this to run.
 
 ## 14. Deliverables
 

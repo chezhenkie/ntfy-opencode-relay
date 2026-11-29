@@ -388,11 +388,11 @@ curl http://xubuntu-host.example.ts.net:8810/v1/health</code></pre>
 <tr><td>Windows, localhost only</td><td>lan</td><td>http://127.0.0.1:8810</td></tr>
 <tr><td>Windows, HTTP over the VPN</td><td>vpn</td><td>http://100.64.0.10:8810</td></tr>
 <tr><td>Windows, TLS terminator</td><td>proxy</td><td>https://ntfy.example.ts.net</td></tr>
-<tr><td>Ubuntu native, private address</td><td>none</td><td>http://192.168.1.20:8080</td></tr>
+<tr><td>Ubuntu native, private address</td><td>no deploy config</td><td>http://192.168.1.20:8080</td></tr>
 <tr><td>Ubuntu Podman, private address</td><td>vpn</td><td>http://192.168.1.20:8810</td></tr>
 <tr><td>Ubuntu, TLS terminator</td><td>proxy</td><td>https://xubuntu.example.test</td></tr>
 </tbody></table>
-<p>Plain HTTP requires a loopback host or a private IPv4 literal in <code>baseUrl</code>; an IPv6 LAN or VPN address needs HTTPS or a loopback tunnel. The HTTP port must equal the deploy <code>port</code>.</p>
+<p>Plain HTTP requires a loopback host or a private literal in <code>baseUrl</code>, IPv4 or IPv6. The HTTP port must equal the deploy <code>port</code>, and <code>vpn.ip</code> is always an IPv4 address.</p>
 <p>Change it with <code>ntfy-deploy mode</code> in the relay root, or edit <code>ntfy-deploy.json</code> and run <code>ntfy-deploy apply</code>. No image rebuild and no relay restart.</p>
   </main>
 </div>
@@ -499,7 +499,7 @@ curl http://xubuntu-host.example.ts.net:8810/v1/health</code></pre>
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

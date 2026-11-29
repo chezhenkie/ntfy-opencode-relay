@@ -358,7 +358,7 @@ inbound  -&gt; core
 outbound -&gt; core, ntfy, opencode
 opencode -&gt; core
 admin    -&gt; control
-ntfy     -&gt; none
+ntfy     -&gt; core
 core     -&gt; none
 deploy   -&gt; none
 auth     -&gt; none</code></pre>
@@ -371,7 +371,7 @@ auth     -&gt; none</code></pre>
 <li><code>ntfy</code> owns the wire, not the policy. No topic derivation, no link safety, no caller byte budgets. It takes bytes and headers, and keeps the plugin title and message caps because they are part of the serialized request. The three publish styles are explicit here.</li>
 <li><code>opencode</code> owns the API and the event types, not the mapping. <code>outbound</code> maps events to pushes; contract tests parse recorded fixtures here.</li>
 <li><code>inbound</code> owns the control table, confirm holds, and cooldowns. Modules, not crates.</li>
-<li><code>app</code> is the composition root only: CLI, lock, supervisor, logging, signals, MCP protocol. No business rules.</li>
+<li><code>app</code> is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.</li>
 <li><code>control</code> owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in <code>app</code>.</li>
 <li><code>deploy</code> and <code>auth</code> are standalone binaries with no workspace dependency beyond serde. They own their config in the relay root and never read the relay config or an OpenCode file. <code>deploy</code> creates and reconciles the container and owns the network path; <code>auth</code> owns the principal, its row, and the token file; <code>admin</code> owns the command line over the control endpoint and links <code>control</code> only.</li>
 </ul>
@@ -498,7 +498,7 @@ auth     -&gt; none</code></pre>
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

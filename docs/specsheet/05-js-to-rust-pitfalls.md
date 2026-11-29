@@ -161,11 +161,11 @@ The 94 `node --test` cases pin exact reason strings, ack text, header names, byt
 | --- | --- | --- |
 | Pure functions (`shouldAcceptMessage`, `parseControl`, `linkSafe`, `topicForProject`) called directly. | Unit tests on the same functions. | Keep the reason strings; the tests assert them. |
 | Injected `fetchImpl`, `sleep`, `now`, `apiRequest`, `writeState` through the `Relay` deps object. | Traits or function pointers for the clock and HTTP; `wiremock` for wire assertions. | Do not bind a port for parser tests; `createSSEParser` is exported for that reason. |
-| `node --test` on `tests/*.mjs`, temp dirs under `tests/.tmp-*`. | `cargo test`; `tempfile::Builder::tempdir_in(env!("CARGO_MANIFEST_DIR"))`. | The repo rule bans system temp paths; keep test dirs in the workspace. |
+| `node --test` on `tests/*.mjs`, temp dirs under `tests/.tmp-*`. | `cargo test`; unique directories under the system temp, removed on drop. | The repo rule bans committed temp paths, not the system temp. |
 | Time is injected (`Control({now})`, `Relay({deps.now})`, `withRetry({sleep})`, `phone-outbound` `now` and `timers`). | `tokio::time::pause` covers tokio timers only, not `SystemTime::now()` inside logic. | Decided (04 row 10): inject `Clock::now_ms`; replay uses wall time, control windows use the monotonic source. |
 | Concurrency: two `acquireLock` calls with different pids in one process. | Two tasks or two processes; the pid is a parameter in JS. | Keep `pid` injectable in the Rust signature. |
 | JS-only cases: `undefined` versus null, `Number("...")`, stable `sort`, `localeCompare`, `toISOString`, `for await` over a body. | Rust must choose an explicit behavior. | Add a test per case; do not rely on the type system to guess the old behavior. |
-| Outbound turn and file behavior lived in `tools/verify-ntfy-patch.mjs`, not in `tests/`. | The verifier was deleted with the publisher plugin in 0.7.0. | The contract is now held by the Rust suites: the 89 tests in `rust\crates\outbound`, the inbound suite, and the app MCP test. |
+| Outbound turn and file behavior lived in `tools/verify-ntfy-patch.mjs`, not in `tests/`. | The verifier was deleted with the publisher plugin in 0.7.0. | The contract is now held by the Rust suites: the 104 tests in `rust\crates\outbound`, the inbound suite, and the app MCP test. |
 
 ## Per-module risk
 
@@ -217,5 +217,5 @@ General, from the Python and autocache ports; no artefact of those ports exists 
 - `03` step 2 said "compare wire bytes with the current client", but there are two clients: `publishNtfy` posts headers to `/{topic}`, `ntfy-client.js` posts JSON to the base URL and PUTs files with query parameters. `rust\crates\ntfy` implements all three and tests each style.
 - `03` says "3400 UTF-8 bytes inline"; the plugin also has `MAX_MESSAGE_BYTES` 4096 and `boundQuestionMessage` with a `(truncated)` marker. `core::text` carries the 3400 ack budget; `ntfy::header` carries the plugin 1024/4096 caps.
 - `04` covers the clock choice (row 10) and the wire format (row 11), but has no row for duplicate-key policy or unknown-field strictness. Config parses through `serde_json::Value`, so a duplicate key takes the last value; typed state rejects a duplicate field.
-- `03` section 6 says the OpenCode calls go through HTTP directly. The Rust adapter retries no-status and 5xx twice, 1 s then 2 s, matching the Node classifier; the parser is gone.
+- `03` section 6 says the OpenCode calls go through HTTP directly. The Rust adapter retries a connect failure and a 429 twice, 1 s then 2 s; the parser is gone.
 - The 94 Node tests cover inbound, control, and the inbox prune. Outbound turn, file, gap, and backfill behavior is pinned by the 104 tests in `rust\crates\outbound` and the app MCP test; outbound and the MCP tool are live, and the publisher plugin is deleted.

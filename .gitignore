@@ -10,6 +10,7 @@ temp/
 PLAN.md
 audit/
 agents.md
+my-machine-specs-PRIVATE.md
 
 # rust build output
 target/

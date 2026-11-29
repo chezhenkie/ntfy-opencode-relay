@@ -1,17 +1,17 @@
 # Rust relay merge plan
 
-Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the wire (`ntfy`) and OpenCode API (`opencode`) crates and the `app` composition root: 746 tests at 0.6.13. Service discovery reads `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` remains an override. Outbound is live (`outbound.enabled: true`); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an `/api/event` gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the config examples below record the earlier layout. See `10-deploy-mode.md`.
+Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the wire (`ntfy`) and OpenCode API (`opencode`) crates and the `app` composition root: 760 tests at 0.6.14. Service discovery reads `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` remains an override. Outbound is live (`outbound.enabled: true`); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an `/api/event` gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the config examples below record the earlier layout. See `10-deploy-mode.md`.
 
 ## Phase status
 
 | Step | State | Evidence |
 | --- | --- | --- |
 | 1. Freeze and fixtures | done | seven fixtures under `rust\crates\opencode\tests\fixtures`; permission responses are not captured |
-| 2. Core | done | `rust\crates\core`, 75 tests |
-| Wire and API clients | done | `rust\crates\ntfy` 54 tests, `rust\crates\opencode` 50 tests |
-| 3. Inbound | done | `rust\crates\inbound`, 86 tests |
-| App composition | done | `rust\crates\app`, 99 tests; `run`, `mcp`, `status`, and the task supervisor |
-| 4. Outbound | done | `rust\crates\outbound`, 89 tests; question asks map from `form.created`; the MCP loop ships in `rust\crates\app` |
+| 2. Core | done | `rust\crates\core`, 101 tests |
+| Wire and API clients | done | `rust\crates\ntfy` 61 tests, `rust\crates\opencode` 56 tests |
+| 3. Inbound | done | `rust\crates\inbound`, 97 tests |
+| App composition | done | `rust\crates\app`, 132 tests; `run`, `mcp`, `status`, and the task supervisor |
+| 4. Outbound | done | `rust\crates\outbound`, 104 tests; question asks map from `form.created`; the MCP loop ships in `rust\crates\app` |
 | 5. Cutover | done | inbound live since 0.4.2; outbound, plugin removal, and MCP live since 0.5.0; restart dedupe and lock fix in 0.6.1; reconnect backfill in 0.7.4; gates in `docs\operations.md` 7.4 |
 | 6. Cleanup | done | plugin and verifier deleted in 0.7.0; forwarder and loopback ingest deleted in 0.7.4; the Node relay was deleted in 0.8.0 |
 
@@ -112,7 +112,7 @@ One file, one token, both directions. The implemented file keeps the Node shape 
     "replayWindowMinutes": 60,
     "maxMessageBytes": 16384
   },
-  "projectRoots": ["C:\\work\\ntfy-proj"],
+  "projectRoots": ["C:\\projects\\ntfy-proj"],
   "opencode": { "baseUrl": "http://127.0.0.1:4096", "timeoutMs": 30000 },
   "adapter": {
     "name": "opencode",

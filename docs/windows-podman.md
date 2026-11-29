@@ -4,43 +4,16 @@ The image and its tarball are engine-neutral: one standard Dockerfile, one docke
 
 ## 2.1 Install Podman
 
-The winget package failed because its download hit the same GitHub 504:
+Install Podman for Windows from the official release, either the current MSI from the `podman-container-tools/podman` release page or the winget package:
 
 ```powershell
-winget install --id RedHat.Podman --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+winget install --id RedHat.Podman --exact --silent --accept-package-agreements --accept-source-agreements
 ```
 
-```
-Download request status is not success.
-0x801901f8 : Gateway timeout (504).
-```
-
-Download the MSI through the API instead. Release `podman-container-tools/podman` v5.8.3, asset `podman-installer-windows-amd64.msi` ID `445914014`:
+The installer appends its directory to the user PATH, and a shell opened before the install does not see it:
 
 ```powershell
-New-Item -ItemType Directory -Force resources | Out-Null
-curl.exe -sS -L -H "Accept: application/octet-stream" -H "User-Agent: opencode" `
-  -o resources\shasums.txt `
-  "https://api.github.com/repos/podman-container-tools/podman/releases/assets/445914062"
-curl.exe -sS -L -H "Accept: application/octet-stream" -H "User-Agent: opencode" `
-  -o resources\podman-installer-windows-amd64.msi `
-  "https://api.github.com/repos/podman-container-tools/podman/releases/assets/445914014"
-(Get-FileHash resources\podman-installer-windows-amd64.msi -Algorithm SHA256).Hash.ToLower()
-```
-
-```
-2c5cffb2f023ae122d52d7f4b30bb677adb933fb7aa7ad708d3d544f8d6fe13a
-```
-
-Silent elevated install, UAC prompt follows:
-
-```powershell
-$p = Start-Process msiexec.exe -ArgumentList '/i','C:\work\ntfy-proj\resources\podman-installer-windows-amd64.msi','/qn','/norestart','/L*v','C:\work\ntfy-proj\resources\install.log' -Verb RunAs -Wait -PassThru
-$p.ExitCode
-```
-
-```
-0
+$env:Path += ";$env:LOCALAPPDATA\Programs\Podman"
 ```
 
 Verify:
@@ -49,19 +22,6 @@ Verify:
 where.exe podman
 podman --version
 ```
-
-```
-C:\Users\you\AppData\Local\Programs\Podman\podman.exe
-podman version 5.8.3
-```
-
-The installer appends the Podman directory to the user PATH. Shells started before the install do not see it:
-
-```powershell
-$env:Path += ";$env:LOCALAPPDATA\Programs\Podman"
-```
-
-The installer is kept in `resources\` for reinstall or repair.
 
 ## 2.2 Initialize the Podman machine
 
@@ -228,7 +188,7 @@ level=warning msg="HEALTHCHECK is not supported for OCI image format and will be
 Confirm:
 
 ```powershell
-podman image inspect localhost/ntfy:server --format '{{json .Config.Healthcheck}}'
+podman images localhost/ntfy
 ```
 
 ```
@@ -243,7 +203,7 @@ Most of the size is the 76.6 MB static binary; the base contributes 8.7 MB.
 `ntfy-deploy mode` detects the paths, rewrites `ntfy-deploy.json` in the relay root, and runs the container with the mode values; the file must already exist. `ntfy-deploy apply` runs an existing config without changing it. The manual equivalent:
 
 ```powershell
-podman run -d --name ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges -p 8810:8080 -v ntfy-cache:/var/cache/ntfy -e NTFY_BASE_URL=https://ntfy.example.ts.net -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
+podman run -d --name ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=k8s-file --log-opt max-size=10m -p 8810:8080 -v ntfy-cache:/var/cache/ntfy -e NTFY_BASE_URL=https://ntfy.example.ts.net -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
 podman ps --format '{{.Names}} {{.Status}} {{.Ports}}'
 ```
 
@@ -269,7 +229,7 @@ curl.exe -sS -o NUL -w "web ui http=%{http_code}`n" http://localhost:8810/
 web ui http=200
 ```
 
-`/v1/health` stays anonymous. Publish, poll, and the API return `403` without a token. The web UI page itself returns `200`; it has no usable login, because the only principal has no password.
+`/v1/health` stays anonymous. Publish, poll, and the API return `403` without a token. The web UI page itself returns `200`; it has no usable login, because the only principal's password is random and not recorded.
 
 Cache persistence:
 

@@ -76,7 +76,7 @@ The relay always talks to ntfy through loopback, in every mode:
 
 ## Mode switch from the control path
 
-A mode switch is never started by the relay. The relay validates the request and returns a plan: the resolved mode, the deploy command line, and the phone URL it will produce. The elevated CLI runs `ntfy-deploy mode` itself, and deploy alone writes `ntfy-deploy.json` (`init` creates it, `mode` rewrites it). A daemon that spawned an elevated child would raise a UAC prompt from a background process, where no one can answer it, and on Linux would need a sudo terminal; the plan keeps the relay unprivileged and puts the failure in the shell the user is watching. The relay never runs elevated, and a switch still leaves its config and token untouched.
+A mode switch is never started by the relay. The relay validates the request and returns a plan with the resolved mode, the deploy path and the command vector; deploy prints the phone URL after it applies. The elevated CLI runs `ntfy-deploy mode` itself, and deploy alone writes `ntfy-deploy.json` (`init` creates it, `mode` rewrites it). A daemon that spawned an elevated child would raise a UAC prompt from a background process, where no one can answer it, and on Linux would need a sudo terminal; the plan keeps the relay unprivileged and puts the failure in the shell the user is watching. The relay never runs elevated, and a switch still leaves its config and token untouched.
 
 ## Image contract
 
@@ -85,7 +85,7 @@ A mode switch is never started by the relay. The relay validates the request and
 - A mode switch recreates the container. It never rebuilds the image.
 - A rebuild is needed for a new ntfy version or a change to the baked keys, and it never waits for a relay release.
 - Build source: the tracked context holds the Dockerfile, `server.yml`, and `.dockerignore`. The Dockerfile is a standard one; Podman builds it directly, so there is no second builder file, and `--format docker` selects the image format that keeps the healthcheck. A build stage fetches the pinned ntfy release tarball and checks it against `NTFY_SHA256` before the binary enters a layer, so the tree holds no binary and no download step precedes the build. A version change updates `NTFY_VERSION` and `NTFY_SHA256` together.
-- Engine: the artifact is engine-neutral. The Dockerfile is standard, the saved archive is docker-archive, and either `podman load` or `docker load` restores the same `localhost/ntfy:server` tag. `ntfy-deploy` currently runs `podman`; only the `status` rows honor `NTFY_PODMAN_BIN`. Docker is a manual route until engine detection and installation are designed (open-work 10.10).
+- Engine: the artifact is engine-neutral. The Dockerfile is standard, the saved archive is docker-archive, and either `podman load` or `docker load` restores the same `localhost/ntfy:server` tag. `ntfy-deploy` currently runs `podman`; `ntfy-relay status` and `tools\build-image.ps1` honor `NTFY_PODMAN_BIN`, and deploy does not. Docker is a manual route until engine detection and installation are designed (open-work 10.10).
 - Reference: `localhost/ntfy:server`, plus `:latest` as an alias. The tag is stable across ntfy versions; `tools\build-image.ps1` reads the version pin only to report it. When a rebuild keeps the tag, the image-ID rule in `apply` replaces the container on the next run, so a server bump is a rebuild and an apply, never a relay release.
 - Distribution: no registry. A release ships one `docker save` archive per claimed architecture, named `ntfy-image-<ntfy version>-<arch>.tar` and carrying the `server` tag and `latest`; `podman load` restores both without a build, account, or network, and the docker-archive format also loads in Docker.
 - Architecture: amd64 is claimed, and the pinned base digest and release checksum name it. Another architecture needs its own base digest and release checksum, and ships only after a live run on that architecture.
@@ -246,7 +246,7 @@ First next session, before the crate. One shot, no fallback. Executed 2026-11-14
 2. Create the relay root. Move `ntfy-relay.json`, `ntfy-token.txt`, state, asks, journal, and log into it. Remove the stale lock and the corrupt state backup.
 3. Delete `~/.config/opencode\notification-ntfy-with-questions.json`. It belongs to the removed plugin.
 4. Update the daemon default token path, config path, launcher, watchdog, MCP registration, `rotate-token`, `startup-check`, docs, and specs.
-5. Confirm no path under `~/.config/opencode` or `~/.local/state/opencode` is referenced or present for the relay.
+5. Confirm that no relay-owned file lives under `~/.config/opencode` or `~/.local/state/opencode`; the relay reads the OpenCode `service.json` in each tree.
 6. No fallback read, no legacy path warning, no dual write.
 
 ## Acceptance

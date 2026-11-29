@@ -321,16 +321,16 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>Rust relay merge plan</h1>
   </header>
   <main>
-<p>Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the wire (<code>ntfy</code>) and OpenCode API (<code>opencode</code>) crates and the <code>app</code> composition root: 746 tests at 0.6.13. Service discovery reads <code>~/.local/state/opencode/service.json</code> and re-reads it after a transport error or HTTP 401; <code>opencode.baseUrl</code> remains an override. Outbound is live (<code>outbound.enabled: true</code>); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an <code>/api/event</code> gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the config examples below record the earlier layout. See <code>10-deploy-mode.md</code>.</p>
+<p>Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the wire (<code>ntfy</code>) and OpenCode API (<code>opencode</code>) crates and the <code>app</code> composition root: 760 tests at 0.6.14. Service discovery reads <code>~/.local/state/opencode/service.json</code> and re-reads it after a transport error or HTTP 401; <code>opencode.baseUrl</code> remains an override. Outbound is live (<code>outbound.enabled: true</code>); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an <code>/api/event</code> gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the config examples below record the earlier layout. See <code>10-deploy-mode.md</code>.</p>
 <h2><span class="num">1</span>Phase status</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Step</th><th>State</th><th>Evidence</th></tr></thead><tbody>
 <tr><td>1. Freeze and fixtures</td><td>done</td><td>seven fixtures under <code>rust\crates\opencode\tests\fixtures</code>; permission responses are not captured</td></tr>
-<tr><td>2. Core</td><td>done</td><td><code>rust\crates\core</code>, 75 tests</td></tr>
-<tr><td>Wire and API clients</td><td>done</td><td><code>rust\crates\ntfy</code> 54 tests, <code>rust\crates\opencode</code> 50 tests</td></tr>
-<tr><td>3. Inbound</td><td>done</td><td><code>rust\crates\inbound</code>, 86 tests</td></tr>
-<tr><td>App composition</td><td>done</td><td><code>rust\crates\app</code>, 99 tests; <code>run</code>, <code>mcp</code>, <code>status</code>, and the task supervisor</td></tr>
-<tr><td>4. Outbound</td><td>done</td><td><code>rust\crates\outbound</code>, 89 tests; question asks map from <code>form.created</code>; the MCP loop ships in <code>rust\crates\app</code></td></tr>
+<tr><td>2. Core</td><td>done</td><td><code>rust\crates\core</code>, 101 tests</td></tr>
+<tr><td>Wire and API clients</td><td>done</td><td><code>rust\crates\ntfy</code> 61 tests, <code>rust\crates\opencode</code> 56 tests</td></tr>
+<tr><td>3. Inbound</td><td>done</td><td><code>rust\crates\inbound</code>, 97 tests</td></tr>
+<tr><td>App composition</td><td>done</td><td><code>rust\crates\app</code>, 132 tests; <code>run</code>, <code>mcp</code>, <code>status</code>, and the task supervisor</td></tr>
+<tr><td>4. Outbound</td><td>done</td><td><code>rust\crates\outbound</code>, 104 tests; question asks map from <code>form.created</code>; the MCP loop ships in <code>rust\crates\app</code></td></tr>
 <tr><td>5. Cutover</td><td>done</td><td>inbound live since 0.4.2; outbound, plugin removal, and MCP live since 0.5.0; restart dedupe and lock fix in 0.6.1; reconnect backfill in 0.7.4; gates in <code>docs\operations.md</code> 7.4</td></tr>
 <tr><td>6. Cleanup</td><td>done</td><td>plugin and verifier deleted in 0.7.0; forwarder and loopback ingest deleted in 0.7.4; the Node relay was deleted in 0.8.0</td></tr>
 </tbody></table>
@@ -417,7 +417,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     &quot;replayWindowMinutes&quot;: 60,
     &quot;maxMessageBytes&quot;: 16384
   },
-  &quot;projectRoots&quot;: [&quot;C:\\work\\ntfy-proj&quot;],
+  &quot;projectRoots&quot;: [&quot;C:\\projects\\ntfy-proj&quot;],
   &quot;opencode&quot;: { &quot;baseUrl&quot;: &quot;http://127.0.0.1:4096&quot;, &quot;timeoutMs&quot;: 30000 },
   &quot;adapter&quot;: {
     &quot;name&quot;: &quot;opencode&quot;,
@@ -583,7 +583,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

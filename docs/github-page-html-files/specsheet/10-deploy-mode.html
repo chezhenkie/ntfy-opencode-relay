@@ -395,7 +395,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">6</span>Mode switch from the control path</h2>
 <div class="rule"></div>
-<p>A mode switch is never started by the relay. The relay validates the request and returns a plan: the resolved mode, the deploy command line, and the phone URL it will produce. The elevated CLI runs <code>ntfy-deploy mode</code> itself, and deploy alone writes <code>ntfy-deploy.json</code> (<code>init</code> creates it, <code>mode</code> rewrites it). A daemon that spawned an elevated child would raise a UAC prompt from a background process, where no one can answer it, and on Linux would need a sudo terminal; the plan keeps the relay unprivileged and puts the failure in the shell the user is watching. The relay never runs elevated, and a switch still leaves its config and token untouched.</p>
+<p>A mode switch is never started by the relay. The relay validates the request and returns a plan with the resolved mode, the deploy path and the command vector; deploy prints the phone URL after it applies. The elevated CLI runs <code>ntfy-deploy mode</code> itself, and deploy alone writes <code>ntfy-deploy.json</code> (<code>init</code> creates it, <code>mode</code> rewrites it). A daemon that spawned an elevated child would raise a UAC prompt from a background process, where no one can answer it, and on Linux would need a sudo terminal; the plan keeps the relay unprivileged and puts the failure in the shell the user is watching. The relay never runs elevated, and a switch still leaves its config and token untouched.</p>
 <h2><span class="num">7</span>Image contract</h2>
 <div class="rule"></div>
 <ul>
@@ -404,7 +404,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>A mode switch recreates the container. It never rebuilds the image.</li>
 <li>A rebuild is needed for a new ntfy version or a change to the baked keys, and it never waits for a relay release.</li>
 <li>Build source: the tracked context holds the Dockerfile, <code>server.yml</code>, and <code>.dockerignore</code>. The Dockerfile is a standard one; Podman builds it directly, so there is no second builder file, and <code>--format docker</code> selects the image format that keeps the healthcheck. A build stage fetches the pinned ntfy release tarball and checks it against <code>NTFY_SHA256</code> before the binary enters a layer, so the tree holds no binary and no download step precedes the build. A version change updates <code>NTFY_VERSION</code> and <code>NTFY_SHA256</code> together.</li>
-<li>Engine: the artifact is engine-neutral. The Dockerfile is standard, the saved archive is docker-archive, and either <code>podman load</code> or <code>docker load</code> restores the same <code>localhost/ntfy:server</code> tag. <code>ntfy-deploy</code> currently runs <code>podman</code>; only the <code>status</code> rows honor <code>NTFY_PODMAN_BIN</code>. Docker is a manual route until engine detection and installation are designed (open-work 10.10).</li>
+<li>Engine: the artifact is engine-neutral. The Dockerfile is standard, the saved archive is docker-archive, and either <code>podman load</code> or <code>docker load</code> restores the same <code>localhost/ntfy:server</code> tag. <code>ntfy-deploy</code> currently runs <code>podman</code>; <code>ntfy-relay status</code> and <code>tools\build-image.ps1</code> honor <code>NTFY_PODMAN_BIN</code>, and deploy does not. Docker is a manual route until engine detection and installation are designed (open-work 10.10).</li>
 <li>Reference: <code>localhost/ntfy:server</code>, plus <code>:latest</code> as an alias. The tag is stable across ntfy versions; <code>tools\build-image.ps1</code> reads the version pin only to report it. When a rebuild keeps the tag, the image-ID rule in <code>apply</code> replaces the container on the next run, so a server bump is a rebuild and an apply, never a relay release.</li>
 <li>Distribution: no registry. A release ships one <code>docker save</code> archive per claimed architecture, named <code>ntfy-image-&lt;ntfy version&gt;-&lt;arch&gt;.tar</code> and carrying the <code>server</code> tag and <code>latest</code>; <code>podman load</code> restores both without a build, account, or network, and the docker-archive format also loads in Docker.</li>
 <li>Architecture: amd64 is claimed, and the pinned base digest and release checksum name it. Another architecture needs its own base digest and release checksum, and ships only after a live run on that architecture.</li>
@@ -557,7 +557,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Create the relay root. Move <code>ntfy-relay.json</code>, <code>ntfy-token.txt</code>, state, asks, journal, and log into it. Remove the stale lock and the corrupt state backup.</li>
 <li>Delete <code>~/.config/opencode\notification-ntfy-with-questions.json</code>. It belongs to the removed plugin.</li>
 <li>Update the daemon default token path, config path, launcher, watchdog, MCP registration, <code>rotate-token</code>, <code>startup-check</code>, docs, and specs.</li>
-<li>Confirm no path under <code>~/.config/opencode</code> or <code>~/.local/state/opencode</code> is referenced or present for the relay.</li>
+<li>Confirm that no relay-owned file lives under <code>~/.config/opencode</code> or <code>~/.local/state/opencode</code>; the relay reads the OpenCode <code>service.json</code> in each tree.</li>
 <li>No fallback read, no legacy path warning, no dual write.</li>
 </ol>
 <h2><span class="num">16</span>Acceptance</h2>
@@ -676,7 +676,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

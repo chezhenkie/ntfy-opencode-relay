@@ -25,7 +25,7 @@ Consequences:
 - The URL loses the port: `https://ntfy.example.ts.net`.
 - WebSockets become `wss://` automatically.
 - `base-url` becomes the HTTPS name, `behind-proxy` becomes true.
-- The VPN-facing portproxy is deleted; the loopback bridge remains.
+- The VPN-facing portproxy is removed on apply; the loopback bridge remains. `mode` keeps the detected VPN address in `vpn.ip` so apply knows which row it owns.
 - HTTP remains only on loopback between the terminator, the host, and the container.
 
 ## 5.2 Prerequisites
@@ -99,17 +99,17 @@ ntfy-deploy mode tailscale
 ntfy-deploy status
 ```
 
-`mode tailscale` rewrites `mode`, `baseUrl`, and `behindProxy` in the existing `ntfy-deploy.json` from the detected MagicDNS name and applies it; the other keys keep their values. The file must already exist, because `mode` does not create it.
+`mode tailscale` rewrites `mode`, `baseUrl`, `behindProxy`, and `vpn.ip` (the detected address) in the existing `ntfy-deploy.json` from the detected MagicDNS name and applies it; the other keys keep their values. The file must already exist, because `mode` does not create it.
 
 The auth keys from [section 2.3](windows-podman.md#23-build-context) stay unchanged. The terminator ends TLS, so `baseUrl` must be the HTTPS name; `behindProxy: true` makes ntfy read the `X-Forwarded-For` header the terminator sets. Without it, rate limiting and logs see `127.0.0.1` for every client.
 
-`ntfy.server` may carry a reverse-proxy path prefix, for example `https://host/notify/`. The relay appends the topic to that base and sends the topic in the path, not in a JSON body, so the proxy must route the prefix to ntfy without stripping it.
+`ntfy.server` may carry a reverse-proxy path prefix, for example `https://host/notify/`. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use `/<topic>` under the same prefix, which must be preserved.
 
 The container is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. The image and the cache volume are unchanged, and the relay config and token are not touched. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.
 
 ## 5.5 Remove the VPN-facing portproxy
 
-Done on this machine after the HTTPS checks passed. Procedure, elevated:
+Procedure, elevated, after the HTTPS checks pass:
 
 ```powershell
 netsh interface portproxy delete v4tov6 listenaddress=100.64.0.10 listenport=8810
@@ -159,15 +159,18 @@ Phone: change the server URL to `https://ntfy.example.ts.net`, no port. The app 
 
 ## 5.8 Rollback
 
-Stop the terminator or remove its 443 listener. Then switch back with `ntfy-deploy mode lan`, or set the full deploy config by hand and run `ntfy-deploy apply`:
+Stop the terminator or remove its 443 listener. Then switch back with `ntfy-deploy mode nord` (or the target matching the VPN), or set the full deploy config by hand and run `ntfy-deploy apply`:
 
 ```json
 {
   "version": 1,
-  "mode": "lan",
-  "baseUrl": "http://192.168.1.20:8810",
+  "mode": "vpn",
+  "baseUrl": "http://100.64.0.10:8810",
   "behindProxy": false,
   "port": 8810,
+  "vpn": {
+    "ip": "100.64.0.10"
+  },
   "container": {
     "name": "ntfy",
     "image": "localhost/ntfy:server",
@@ -176,16 +179,15 @@ Stop the terminator or remove its 443 listener. Then switch back with `ntfy-depl
 }
 ```
 
-The container is recreated with the HTTP base URL and the VPN entry is removed. The old HTTP URL works again.
+The container is recreated with the HTTP base URL, and apply restores the VPN portproxy row from `vpn.ip`. The old VPN URL works again.
 
-## 5.9 Current status
+## 5.9 Expected end state
 
-- Terminator active: `https://ntfy.example.ts.net` -> `http://127.0.0.1:8810`.
-- Reboot behavior: the private network client starts automatically. The Podman machine does not start; `ntfy` returns after `podman machine start`.
-- Loopback portproxy active: `127.0.0.1:8810 -> [::1]:8810`; no VPN-facing portproxy.
-- `ntfy-deploy.json`: mode `proxy`, base URL `https://ntfy.example.ts.net`, `behindProxy: true`; container recreated and healthy.
-- HTTPS health, publish, and a `wss://` subscribe/publish cycle verified.
-- Android app URL: `https://ntfy.example.ts.net`, WebSockets.
+- The terminator answers `https://<name>` and forwards to `http://127.0.0.1:8810`.
+- Only the loopback portproxy remains; no VPN-facing entry.
+- `ntfy-deploy.json` has mode `proxy`, the HTTPS name and `behindProxy: true`, and the container is healthy.
+- The phone uses the HTTPS name, because the certificate covers the name and not the private address.
+- A `wss://` subscribe and publish cycle works with the app backgrounded.
 - Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.
-- The certificate covers the DNS name only, not the `100.x` address, so HTTPS requires the name.
+- On reboot the private network client starts automatically; the Podman machine does not, so ntfy returns after `podman machine start`.
 - Ubuntu is unaffected: the terminator targets the published port directly, with the same deploy `baseUrl` and `behindProxy` values.

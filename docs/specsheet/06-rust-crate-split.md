@@ -48,7 +48,7 @@ inbound  -> core
 outbound -> core, ntfy, opencode
 opencode -> core
 admin    -> control
-ntfy     -> none
+ntfy     -> core
 core     -> none
 deploy   -> none
 auth     -> none
@@ -64,7 +64,7 @@ The `ntfy-forwarder` plugin and its loopback ingest were removed in 0.7.4. Outbo
 - `ntfy` owns the wire, not the policy. No topic derivation, no link safety, no caller byte budgets. It takes bytes and headers, and keeps the plugin title and message caps because they are part of the serialized request. The three publish styles are explicit here.
 - `opencode` owns the API and the event types, not the mapping. `outbound` maps events to pushes; contract tests parse recorded fixtures here.
 - `inbound` owns the control table, confirm holds, and cooldowns. Modules, not crates.
-- `app` is the composition root only: CLI, lock, supervisor, logging, signals, MCP protocol. No business rules.
+- `app` is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.
 - `control` owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in `app`.
 - `deploy` and `auth` are standalone binaries with no workspace dependency beyond serde. They own their config in the relay root and never read the relay config or an OpenCode file. `deploy` creates and reconciles the container and owns the network path; `auth` owns the principal, its row, and the token file; `admin` owns the command line over the control endpoint and links `control` only.
 

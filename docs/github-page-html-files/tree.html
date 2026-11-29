@@ -341,7 +341,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
         Cargo.toml
         src\lib.rs, topic.rs, clock.rs, adapter.rs     topic rule, clock, SessionApi and PermissionApi
         src\fsutil.rs                                  temp-sibling write and rename helpers
-        src\config.rs                                  defaults, validation, path resolution
+        src\config.rs, net.rs                         defaults, validation, path resolution, transport rule
         src\state.rs, asks.rs, forms.rs, text.rs       state file, ask and form registries, byte budgets
         src\link_safe.rs, tlds.rs                      link rewrite, generated IANA table
         tests\state.rs, asks.rs                        atomic write, quarantine, cursor window, ask codes
@@ -366,7 +366,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
         Cargo.toml
         src\runner.rs                                 event subscription, bounded channel, backfill, push worker
         src\turn.rs, files.rs, topic.rs               turn buffering and recovery, auto-attach and send_file, session topic
-        src\format.rs, permission.rs, publish.rs      push text, grace scheduling, wire selection
+        src\format.rs, permission.rs, publish.rs, lane.rs  push text, grace scheduling, wire selection, per-project lanes
         src\scope.rs, log.rs                          project containment, logger seam
         src\seen.rs                                   durable event-id and message-id window across restarts
       control\
@@ -395,7 +395,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
       deploy\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
-        src\main.rs                                   ntfy-deploy apply|status|mode|install|remove CLI
+        src\main.rs                                   ntfy-deploy apply|status|mode|init|install|remove CLI
         src\config.rs, platform.rs                    deploy config rules, publish and portproxy plans
         src\deploy.rs, status.rs, runner.rs           apply, health wait, status, command seam
         src\mode.rs                                   interface detection, path menu, config write
@@ -417,7 +417,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   release\
     README-RELEASE.md.in          release notes template with case labels
   docs\
-    index.md                manual contents, scope, environment
+    index.md                manual contents and scope
     index.html              site front page: diagram cards and a document table
     bridge-relay-relation.md  process split, readiness, stop, deployment shapes
     github-page-html-files\
@@ -460,6 +460,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   tools\
     build-image.ps1               builds the image from the tracked context
     rotate-token.ps1              two-phase token rotation, probe publish, temporary expiry
+    check-action-pins.mjs         Actions pinned to a commit SHA in every workflow
     check-doc-links.mjs           relative links and ASCII over every tracked markdown file
     build-docs-site.mjs           regenerates the published pages and checks their links
     secret-scan.mjs               scans tracked files for tokens, hosts, and absolute paths
@@ -591,7 +592,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

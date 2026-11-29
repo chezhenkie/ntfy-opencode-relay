@@ -381,8 +381,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <pre><code class="language-powershell">podman exec -e &quot;NTFY_PASSWORD=&lt;random&gt;&quot; ntfy ntfy user add --role=user phone
 podman exec ntfy ntfy access phone &quot;*&quot; rw
 podman exec ntfy ntfy token add --label=owner phone</code></pre>
-<p>The token is written to <code>%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt</code> on Windows, or the install directory on Linux, 32 characters, never in git. No password is stored or used; the web UI is out of scope. Tokens inherit user access, and the wildcard row covers every topic.</p>
-<p>Tokens for <code>phone</code> never expire; the issue phase fails unless <code>ntfy token list</code> reports <code>never expires</code>. Expiry is only for a temporary token: a test device, a demo, or a one-off client. <code>-Expires</code> issues it, writes no consumer file, and refuses a relay restart or the consumer path. Remove a temporary token by prefix when it is no longer needed; an expired token stays listed and returns <code>401</code>.</p>
+<p>The token is written to <code>%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt</code> on Windows, or the install directory on Linux, in the <code>tk_</code> form ntfy returns, never in git. The bootstrap password is random and discarded, so no stored password exists; the web UI is out of scope. Tokens inherit user access, and the wildcard row covers every topic.</p>
+<p><code>ntfy-auth</code> checks that the new token appears in <code>ntfy token list</code> and does not inspect expiry; a token from <code>ntfy token add</code> has none. Expiry is only for a temporary token: a test device, a demo, or a one-off client. <code>tools\rotate-token.ps1 -Expires</code> issues it, writes no consumer file, and refuses a relay restart or the consumer path. Remove a temporary token by prefix when it is no longer needed; an expired token stays listed and returns <code>401</code>.</p>
 <p>A destructive handler needs its own user, token, topic, and local activation. Nothing on a project topic can destroy state with the phone token alone, and the control registry stays closed.</p>
 <p>Verification:</p>
 <ul>
@@ -608,13 +608,13 @@ zip 7z tar gz</code></pre>
 <li><code>/steer &lt;text&gt;</code>: same call with <code>delivery: &quot;steer&quot;</code>.</li>
 <li>With files: add <code>files: [{&quot;uri&quot;: &quot;file:///C:/...&quot;, &quot;name&quot;: &quot;&lt;original name&gt;&quot;}]</code> and append <code>Attached file: &lt;absolute path&gt;</code> to the text. Always send a <code>file://</code> URI, built from the saved absolute path.</li>
 <li>A file-only message carries <code>Attached file: &lt;absolute path&gt;</code> as its text.</li>
-<li>Timeout 30 seconds per attempt. Retry network errors and 5xx twice, 1 second then 2 seconds. Never retry 4xx.</li>
+<li>Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.</li>
 <li>Ack on success with min priority, title <code>&lt;project&gt; - queued</code>, body <code>queued to &lt;session title&gt;</code> or <code>steering &lt;session title&gt;</code>, tags <code>oc-out</code>. Ack bodies are capped at 3400 bytes.</li>
-<li>On failure, publish an error push with the HTTP status and a short message; log stderr in full.</li>
+<li>On failure, publish an error push with the HTTP status and a short message, and log the same detail; there is no subprocess on the OpenCode path.</li>
 <li>A retry can repeat a prompt whose response was lost: the request may have reached OpenCode even though the relay saw a network error. There is no idempotency key, so prompt delivery is at-least-once in that case, not at-most-once.</li>
 <li>Inbound handling stays at-most-once: the message is marked processed before delivery, every failure produces one error push and one log line with the message ID, and there is no outbox.</li>
 <li>The Rust path limits prompts to 30 per minute per topic with a burst of 10; <code>/steer</code> counts. Above that it publishes one <code>rate limited</code> error push and sends no prompt.</li>
-<li>Every relay publish call (ack, error) has a 10 second application timeout via <code>AbortController</code>. A stalled POST must not block the serial drain.</li>
+<li>Every relay publish call (ack, error) has a 10 s request timeout (<code>PUBLISH_TIMEOUT</code>). A stalled POST must not block the serial drain.</li>
 </ul>
 <p>Verified 2026-11-08 on Windows: an absolute path in <code>files[].uri</code> is rejected with HTTP 400; <code>file:///C:/...</code> is accepted and the prompt is queued. The relay always sends <code>file://</code> URIs. Recorded in <code>docs/operations.md</code> and the handoff.</p>
 <p>Observed 2026-11-08: the prompt renderer shows the attachment path itself, so the appended <code>Attached file:</code> line appears twice in the session. Cosmetic only; keep the appended line as specified.</p>
@@ -698,7 +698,7 @@ zip 7z tar gz</code></pre>
 </ul>
 <h2><span class="num">10</span>10. Testing</h2>
 <div class="rule"></div>
-<p>Unit and integration tests run with <code>cargo test</code>. The workspace holds 746 tests at 0.6.13: 111 in <code>deploy</code>, 104 in <code>outbound</code>, 97 in <code>inbound</code>, 129 in <code>app</code>, 101 in <code>core</code>, 61 in <code>ntfy</code>, 56 in <code>opencode</code>, 35 in <code>control</code>, 30 in <code>auth</code>, and 22 in <code>admin</code>. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
+<p>Unit and integration tests run with <code>cargo test</code>. The workspace holds 760 tests at 0.6.14: 122 in <code>deploy</code>, 104 in <code>outbound</code>, 97 in <code>inbound</code>, 132 in <code>app</code>, 101 in <code>core</code>, 61 in <code>ntfy</code>, 56 in <code>opencode</code>, 35 in <code>control</code>, 30 in <code>auth</code>, and 22 in <code>admin</code>. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
 <ul>
 <li>Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.</li>
 <li>Filter: <code>oc-out</code>, stale, oversized, empty, attachment-only, duplicate ID.</li>
@@ -797,7 +797,7 @@ zip 7z tar gz</code></pre>
 <li>A second relay on another machine would double-handle messages. Run one relay per ntfy account; document it.</li>
 <li>Attachment and cache expiry is 72 hours.</li>
 <li>A permission ask stalls the turn until answered. The phone commands are the mitigation.</li>
-<li>The laptop must be awake and online for any of this to run.</li>
+<li>The host must be awake and online for any of this to run.</li>
 </ul>
 <h2><span class="num">14</span>14. Deliverables</h2>
 <div class="rule"></div>
@@ -915,7 +915,7 @@ docs/                             operation and troubleshooting manual</code></p
   const THEMES={
     dark:{
       github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
-      harbor:{bg:'#0F1A2B',card:'#212121',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}

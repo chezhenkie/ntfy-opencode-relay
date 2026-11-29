@@ -48,7 +48,7 @@ With the marker present, `ensure` prints `managed`, exits 0, and starts or stops
 
 ### D7. A managed start is `run`
 
-The bridge runs `<root>\ntfy-relay.exe run` directly with null handles and never `ensure`. The relay owns its log. `run` currently exits 0 when another relay holds the lock, after logging `relay already running with pid N`. A distinct exit 4 is proposed to make the classification direct; the bridge's foreign relay rule does not depend on it and can read the lock.
+The bridge runs `<root>\ntfy-relay.exe run` directly with null handles and never `ensure`. The relay owns its log. Before 0.6.14, `run` exited 0 when another relay held the lock, after logging `relay already running with pid N`; exit 4 now makes the classification direct, and the bridge's foreign relay rule can still read the lock.
 
 ### D8. Handoff and orphans
 
@@ -66,7 +66,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 
 ### D11. Status is a snapshot
 
-`status` is a read-only report: `config`, `lock`, `state`, `log`, then ten rows. It exits 0 regardless and has no version. The command's own bounds are an 8 second health GET and 10 seconds per platform command, so the bridge's declared timeout must be larger than 8 seconds; 30 seconds covers a degraded host. The bridge does not use it in the supervisor loop; it reads the lock, phase and heartbeat for readiness, and runs `status` off the loop on a slower timer with the declared timeout, cached for display. The rows are observations and issue no dependency verdict.
+`status` is a read-only report: `config`, `lock`, `state`, `log`, then ten rows. Row failures leave the exit code at 0 and an unreadable config exits 1. It has no version. The command's own bounds are an 8 second health GET and 10 seconds per platform command, so the bridge's declared timeout must be larger than 8 seconds; 30 seconds covers a degraded host. The bridge does not use it in the supervisor loop; it reads the lock, phase and heartbeat for readiness, and runs `status` off the loop on a slower timer with the declared timeout, cached for display. The rows are observations and issue no dependency verdict.
 
 ### D12. MCP stays with OpenCode
 
@@ -74,11 +74,11 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 
 ### D13. A held lock exits 4
 
-`run` exits 4 when another relay holds the lock, after logging `relay already running with pid N`. The bridge classifies the exit as a foreign relay and does not retry or kill. Today the same case exits 0; the distinct code is adopted because it makes the classification exact for any supervisor.
+`run` exits 4 when another relay holds the lock, after logging `relay already running with pid N`. The bridge classifies the exit as a foreign relay and does not retry or kill. The distinct code makes the classification exact for any supervisor.
 
 ### D14. Deploy status checks the health body
 
-`ntfy-deploy status` requires HTTP 200 and `"healthy":true` in the `/v1/health` body. ntfy's health contract counts a 200 with `healthy:false` as unhealthy; the container healthcheck and the relay status already require the body. Today deploy status checks only the status code, so this is a code and test change. The bridge uses the exit code as its single container gate.
+`ntfy-deploy status` requires HTTP 200 and `"healthy":true` in the `/v1/health` body. ntfy's health contract counts a 200 with `healthy:false` as unhealthy; the container healthcheck and the relay status already require the body. This landed in 0.6.14. The bridge uses the exit code as its single container gate.
 
 ## Interface facts
 
@@ -93,7 +93,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 ## Bridge operations
 
 - Container stop: on environment shutdown the bridge runs `podman stop <name>`. The name is `container.name` in `ntfy-deploy.json`, default `ntfy`. No `ntfy-deploy stop` is added. The `ntfy-cache` volume persists, so cached messages survive the stop.
-- Container health: `ntfy-deploy status` is the gate. Exit 0 when the container runs, `/v1/health` answers 200 with `"healthy":true`, and the rules the mode requires are present; exit 3 when unhealthy; exit 2 when the deploy config is missing or invalid; exit 4 when a platform command fails. The output is plain text ending in `status: ok` or `status: unhealthy`; there is no JSON. The body check is D14; today the command checks only the status code.
+- Container health: `ntfy-deploy status` is the gate. Exit 0 when the container runs, `/v1/health` answers 200 with `"healthy":true`, and the rules the mode requires are present; exit 3 when unhealthy; exit 2 when the deploy config is missing or invalid; exit 4 when a platform command fails. The output is plain text ending in `status: ok` or `status: unhealthy`; there is no JSON. The body check is D14 and landed in 0.6.14.
 - Container start: `ntfy-deploy apply` is safe on a healthy matching container. It reports `container state: reused` and recreates nothing. A stopped or unhealthy container is stopped, removed and run again, then health is awaited for up to about 90 seconds; a health failure exits 3. The `ntfy-cache` volume persists across the recreate. Apply does not start the Podman machine, so the bridge runs `podman machine start` and waits for `podman info` first. A missing Windows portproxy rule needs elevation; an existing rule does not. The binary is `<root>\ntfy-deploy.exe` on Windows and `<root>/ntfy-deploy` on Linux; pass `--config <root>\ntfy-deploy.json` when the bridge does not set `NTFY_RELAY_HOME`.
 - Contract name: the bridge contract is `docs/service-control-contract.md`, renamed from `docs/proxy-control-contract.md`. The ntfy project has no file references to the old name; relay docs and this record use the new name.
 - Definitions: `ntfy-deploy install` writes `<root>/bridge/relay.json` and `<root>/bridge/ntfy-container.json` with absolute paths and prints the directory. It never edits the bridge config. The bridge loads each file by `id`; `foton-bridge definitions add <path>` registers a directory once the command ships, and the operator edits the `definitions` array by hand until then.
@@ -127,20 +127,20 @@ Implemented 2026-11-28: items 1 to 6 landed; item 7 holds. `v0.6.14` was cut at 
 
 - Relay bridge registration: resolved 2026-11-28 with the bridge project. `foton-bridge definitions add <path>` takes one directory argument, and `foton-bridge definitions list` takes none. Adding a registered directory is a no-op, a duplicate id is refused, the config is written atomically, a running bridge reloads without restarting services and prints the loaded ids, and a failed reload removes the path again and reports the error. The command is not implemented yet; the current CLI has `run`, `status`, `start`, `run-once` and `stop`. The bridge has no config or definition loader yet, so the installed files stay unread and a hand-edited `definitions` array has no effect until both ship.
 - Bridge docs aligned 2026-11-28: every `ntfy-deploy install` writes both definition files, not only `--no-autostart`; `run` exit 4 and the lock are the same foreign-relay signal; `ntfy-deploy status` exit 0 requires `"healthy":true`; exit 3 waits the grace, terminates the owned group and records forced; and the marker shape plus the bridge-stopped install rule match. The live `relay.json` and `ntfy-container.json` match the contract blocks field for field, including both ids, paths, timeouts and policy values. The marker is not an observe source in the contract or the definition.
-- Relay status format: the relay `status` is plain text with no version; the deploy `status` has exit 0, 3 and 4 and a final `status: ok` or `status: unhealthy` line. A versioned JSON status for the relay is not required by the accepted bridge contract; if that changes, it is a new relay change.
+- Relay status format: the relay `status` is plain text with no version; the deploy `status` has exit 0, 2, 3 and 4 and a final `status: ok` or `status: unhealthy` line. A versioned JSON status for the relay is not required by the accepted bridge contract; if that changes, it is a new relay change.
 - Marker and bridge record mismatch: the bridge record wins, but the relay's autostart may still exist. Report the mismatch and run the install with the matching mode before starting. Both documents must say the same.
 - Sleeper: defined and owned by the bridge project. The relay assumes only that it never starts the relay.
 - Release timing and record handling: decided 2026-11-28 and closed the same day. The five code items and their tests landed, and `v0.6.14` is released. The record stays at the repository root as `AGENT-NOTES-NTFY.md` as the shared reference for the bridge, web-container and overall-project agents; no folding is planned.
 
 ## Sibling project: web-container
 
-The web stack uses the same two host-service shapes: direct child with `--bridge-endpoint <state>/endpoint`, or standalone `ensure`. Its container is one delegated definition, executed by the bridge in bridged mode and by the owning host service standalone; it has no `ensure`, no autostart and no marker. The active supervisor owns start and stop: the bridge in bridged mode, the host service for its container standalone. Readiness is the lock plus the status command for display, with `staleAfterMs` 5000; there is no HTTP health check and no JSON status file, and the egress listener is not a health endpoint. Stop is SIGTERM, release the container, close the listener, with a 10 second grace; exit 0 clean, non-zero failed, 2 lock held. The container gets an end marker, exits within 10 seconds, and 137 or 143 is recorded as forced. The bridge starts the Podman machine in bridged mode; standalone `ensure` or the unit pre-start does it, and Linux has no machine step. The web stack is an independent sibling: no relay dependency, no ntfy token, no topic. The deploy owns its config; the bridge receives the config path and no secrets. One owner per signal: in bridged mode the bridge polls each service and the container health, and the host service reads the container phase from the bridge; standalone, the host service polls the container. The bridge polls each service once.
+The web stack uses the same two host-service shapes: direct child with `--bridge-endpoint <state>/endpoint`, or standalone `ensure`. Its container is one delegated definition, executed by the bridge in bridged mode and by the owning host service standalone; it has no `ensure`, no autostart and no marker. The active supervisor owns start and stop: the bridge in bridged mode, the host service for its container standalone. Readiness is the lock plus the status command for display, with `staleAfterMs` 5000; there is no HTTP health check and no JSON status file, and the egress listener is not a health endpoint. Stop is SIGTERM, release the container, close the listener, with a 10 second grace; exit 0 clean, non-zero failed, 4 lock held. The container gets an end marker, exits within 10 seconds, and 137 or 143 is recorded as forced. The bridge starts the Podman machine in bridged mode; standalone `ensure` or the unit pre-start does it, and Linux has no machine step. The web stack is an independent sibling: no relay dependency, no ntfy token, no topic. The deploy owns its config; the bridge receives the config path and no secrets. One owner per signal: in bridged mode the bridge polls each service and the container health, and the host service reads the container phase from the bridge; standalone, the host service polls the container. The bridge polls each service once.
 
 ## Corrections to the earlier notes
 
 - The bridge does not post to the relay endpoint. It runs `ntfy-admin stop`, which does.
 - `status` probes podman, the container, the route and `/v1/health`; it issues no dependency verdict. The earlier "does not probe" sentence is wrong.
-- `status` success is not a readiness gate. It exits 0 regardless.
+- `status` success is not a readiness gate. Row failures leave the exit code at 0; an unreadable config exits 1.
 - Duplicate starts are already serialised by the lock. The hazard is ownership: a watchdog that restarts the relay while the bridge is down.
 - A `starting` phase is a wait, not a stale heartbeat.
 - The earlier note called the launcher and watchdog retirement targets. They remain the standalone path; only a managed root removes them.
