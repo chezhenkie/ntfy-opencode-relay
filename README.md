@@ -40,12 +40,12 @@ Four binaries ship for each platform. Only `ntfy-relay` stays running; the other
 | `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and plans a mode |
 
 
-### *- isolation*
+## *isolation*
 
 The relay sits between two systems that never meet and is the only process that holds the ntfy token. OpenCode has no token and no connection to the server. The relay reads the OpenCode event stream over the local API, builds each turn, and is the only process that publishes. It also drives OpenCode in the other direction: it creates a session, targets one, sends the prompt and answers a permission. OpenCode starts `ntfy-relay.exe mcp` for a project, and the file tool publishes through the same code path. There is no plugin and no second publisher.
 
 
-### *- how a message travels*
+## *how a message travels*
 
 Host to phone: the relay publishes each assistant turn to the topic. The server stores it and pushes it over the phone's own WebSocket.
 
@@ -54,12 +54,12 @@ Phone to host: the phone posts to the same topic. The relay holds one SSE connec
 Reconnect and restart recover missed assistant text. Message-id dedupe prevents duplicate pushes, and inbound delivery is at-most-once.
 
 
-### *- diagrams*
+## *diagrams*
 
 The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the setup chapters and three diagrams: [inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html), [commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html), and [ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html). The same pages are in `docs\github-page-html-files\`.
 
 
-### *- requirements*
+## *requirements*
 
 - A host for the ntfy server: Podman or Docker on Windows or Linux, or the native binary on Linux under systemd. The `ntfy-deploy` helper drives Podman; a Docker host runs the container commands itself
 - A private network from phone to host, and TLS on 443. The certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported. The LAN mode is the exception: it serves plain HTTP on 8810 inside the local network
@@ -67,7 +67,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 - OpenCode 2.2.7 or newer
 
 
-### *- install*
+## *install*
 
 Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md).
 
@@ -86,14 +86,14 @@ The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, name
 ```
 
 
-### *- phone commands*
+## *phone commands*
 
 Plain text goes to the chat last typed in on the desktop. `/new <title>` creates a session and targets it. `/to` lists five numbered sessions; `/to 2` or a title fragment targets one message. `/auto` drops a pending target. `/sessions` prints numbers and titles. `/status` prints the target and the open asks.
 
 Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A permission ask carries a short code, four characters unless a collision extends it, and stays answerable until it is answered or evicted. A question form arrives on the phone as a `question` push; answer it with `/answer` followed by any text. The relay closes the desktop form with that text and the assistant asks again when the answer is not enough.
 
 
-### *- everyday operations*
+## *everyday operations*
 
 `ntfy-deploy.exe mode` switches the server between a TLS proxy, a VPN address and the local network; the relay keeps running with the same pid and token. One path is configured at a time: the container is not firewalled per path, so in vpn and lan mode the other address can still answer on 8810, but it carries no certificate and no portproxy. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
@@ -102,7 +102,7 @@ The one-page check, start and stop guide for the host route, container and relay
 Config, token, state, asks, forms, journal and log live in one relay folder. Only `/v1/health` is anonymous, signup is off, and the server is reachable only from the private network.
 
 
-### *- development*
+## *development*
 
 The source is a Rust workspace under `rust\`, with 760 tests. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
@@ -147,6 +147,6 @@ resources\, logs\, temp\          local only, gitignored
 ```
 
 
-### *- license*
+## *license*
 
 MIT, see `LICENSE`. ntfy itself is Apache-2.0 and is not vendored: the image downloads the published binary and verifies a checksum pinned in the Dockerfile.
