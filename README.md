@@ -14,6 +14,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 - Boundary: the relay holds the only ntfy token and is the only publisher; OpenCode has no token and opens no connection to the server. The relay also drives OpenCode through the local API: create a session, target one, prompt it and reply to a permission.
 - Footprint: the daemon and the MCP server are one Rust binary, so nothing needs Python, Node, JavaScript or TypeScript. There is no Google telemetry: the phone app is the F-Droid client, with no Firebase and no Play services, and the whole stack stays on the private network.
 
+
 ### *- what it is*
 
 #### Always running
@@ -37,9 +38,11 @@ Four binaries ship for each platform. Only `ntfy-relay` stays running; the other
 | `ntfy-auth` | creates the `phone` user, the wildcard row and the token file |
 | `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and plans a mode |
 
+
 ### *- isolation*
 
 The relay sits between two systems that never meet and is the only process that holds the ntfy token. OpenCode has no token and no connection to the server. The relay reads the OpenCode event stream over the local API, builds each turn, and is the only process that publishes. It also drives OpenCode in the other direction: it creates a session, targets one, sends the prompt and answers a permission. OpenCode starts `ntfy-relay.exe mcp` for a project, and the file tool publishes through the same code path. There is no plugin and no second publisher.
+
 
 ### *- how a message travels*
 
@@ -49,9 +52,11 @@ Phone to host: the phone posts to the same topic. The relay holds one SSE connec
 
 Reconnect and restart recover missed assistant text. Message-id dedupe prevents duplicate pushes, and inbound delivery is at-most-once.
 
+
 ### *- diagrams*
 
 The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the setup chapters and three diagrams: [inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html), [commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html), and [ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html). The same pages are in `docs\github-page-html-files\`.
+
 
 ### *- requirements*
 
@@ -59,6 +64,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 - A private network from phone to host, and TLS on 443. The certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported. The LAN mode is the exception: it serves plain HTTP on 8810 inside the local network
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
+
 
 ### *- install*
 
@@ -78,11 +84,13 @@ The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, name
 & "$env:NTFY_RELAY_HOME\ntfy-admin.exe" topics
 ```
 
+
 ### *- phone commands*
 
 Plain text goes to the chat last typed in on the desktop. `/new <title>` creates a session and targets it. `/to` lists five numbered sessions; `/to 2` or a title fragment targets one message. `/auto` drops a pending target. `/sessions` prints numbers and titles. `/status` prints the target and the open asks.
 
 Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A permission ask carries a short code, four characters unless a collision extends it, and stays answerable until it is answered or evicted. A question form arrives on the phone as a `question` push; answer it with `/answer` followed by any text. The relay closes the desktop form with that text and the assistant asks again when the answer is not enough.
+
 
 ### *- everyday operations*
 
@@ -91,6 +99,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 The one-page check, start and stop guide for the host route, container and relay is [docs/startup.md](docs/startup.md).
 
 Config, token, state, asks, forms, journal and log live in one relay folder. Only `/v1/health` is anonymous, signup is off, and the server is reachable only from the private network.
+
 
 ### *- development*
 
@@ -135,6 +144,7 @@ docs\                             manual chapters, specsheet\, generated pages i
 .github\workflows\ci.yml          Node checks and Rust matrix
 resources\, logs\, temp\          local only, gitignored
 ```
+
 
 ### *- license*
 
