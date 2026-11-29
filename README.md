@@ -15,6 +15,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 - Footprint: the daemon and the MCP server are one Rust binary, so nothing needs Python, Node, JavaScript or TypeScript. There is no Google telemetry: the phone app is the F-Droid client, with no Firebase and no Play services, and the whole stack stays on the private network.
 
 
+
 ### *- what it is*
 
 #### Always running
