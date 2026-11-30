@@ -347,6 +347,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Save, then open the subscription. Publish a short message to test. It should appear in the topic immediately. A message published from the phone appears even when the relay is not serving the topic, so this test proves the server and token only.</li>
 </ol>
 <p>The app sends that header on every request to the server, including the WebSocket handshake. A user entry plus an <code>Authorization</code> header for the same server is not allowed, and a token typed into the password field returns <code>401</code>. The token is the only phone credential.</p>
+<h3>Topics and the relay root</h3>
+<p>The relay serves only the project folders under its configured root. Every folder under that root that OpenCode knows as a project is a potential topic, and the topic name is the folder name. A folder outside the root is never served. The phone shows only the topics you subscribe to, so one root can hold many folders and the drawer lists only the ones you follow; subscribing to another folder under the root needs no host change.</p>
 <h3>Display name</h3>
 <p>A subscription created from a pasted URL or an <code>ntfy://host/topic</code> link can store the whole URL as its display name, so the drawer shows the URL instead of the topic. Delivery is unaffected; the topic is still the last path segment. To set the name, open the topic, open its subscription settings, and use <code>Display name</code>; an empty field shows the topic. The same screen sets a display icon. The link form <code>ntfy://&lt;host&gt;/&lt;topic&gt;?display=&lt;name&gt;</code> sets a custom label directly.</p>
 <h2><span class="num">3</span>3. Commands</h2>

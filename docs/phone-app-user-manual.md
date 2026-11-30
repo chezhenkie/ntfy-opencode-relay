@@ -22,6 +22,10 @@ Phone-side manual for this relay. Host setup, tokens, and relay internals are in
 
 The app sends that header on every request to the server, including the WebSocket handshake. A user entry plus an `Authorization` header for the same server is not allowed, and a token typed into the password field returns `401`. The token is the only phone credential.
 
+### Topics and the relay root
+
+The relay serves only the project folders under its configured root. Every folder under that root that OpenCode knows as a project is a potential topic, and the topic name is the folder name. A folder outside the root is never served. The phone shows only the topics you subscribe to, so one root can hold many folders and the drawer lists only the ones you follow; subscribing to another folder under the root needs no host change.
+
 ### Display name
 
 A subscription created from a pasted URL or an `ntfy://host/topic` link can store the whole URL as its display name, so the drawer shows the URL instead of the topic. Delivery is unaffected; the topic is still the last path segment. To set the name, open the topic, open its subscription settings, and use `Display name`; an empty field shows the topic. The same screen sets a display icon. The link form `ntfy://<host>/<topic>?display=<name>` sets a custom label directly.
