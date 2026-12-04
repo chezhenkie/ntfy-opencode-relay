@@ -2436,15 +2436,24 @@ mod tests {
             api.add_session("ses_a");
             api.fail_message_queries();
         });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(
-            harness
+        // The backfill starts after the stream subscribes; poll instead of
+        // assuming a scheduler slot on a slow runner.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if harness
                 .log
                 .warnings()
                 .iter()
-                .any(|line| line.contains("backfill session=ses_a failed")),
-            "the query failure is logged"
-        );
+                .any(|line| line.contains("backfill session=ses_a failed"))
+            {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the query failure is logged"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
 
         harness.frame(session_created(&harness.root, "ses_b", None));
         harness.frame(json!({
