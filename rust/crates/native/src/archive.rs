@@ -82,7 +82,13 @@ fn copy_zip_member(archive: &Path, member: &str, out: &Path) -> Result<(), Strin
         let mut entry = zip
             .by_index(index)
             .map_err(|error| format!("extract: entry {index}: {error}"))?;
-        if base_name(entry.name()) != member {
+        let matches = {
+            let name = entry
+                .name()
+                .map_err(|error| format!("extract: entry {index} name: {error}"))?;
+            base_name(name.as_ref()) == member
+        };
+        if !matches {
             continue;
         }
         if entry.is_dir() {
@@ -164,7 +170,11 @@ fn extract_memory(archive: &[u8], kind: Kind, member: &str, dest: &Path) -> Resu
                 let entry = zip
                     .by_index(index)
                     .map_err(|error| format!("extract: entry {index}: {error}"))?;
-                if base_name(entry.name()) == member && !entry.is_dir() {
+                let matches = entry
+                    .name()
+                    .map(|name| base_name(name.as_ref()) == member)
+                    .unwrap_or(false);
+                if matches && !entry.is_dir() {
                     found = Some(index);
                     break;
                 }
