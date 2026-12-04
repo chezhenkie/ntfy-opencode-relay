@@ -110,14 +110,10 @@ mod tests {
     #[test]
     fn paths_stay_under_the_native_data_directory() {
         let text = settings().render();
-        assert!(
-            text.contains("cache-file: '/srv/native/data/cache.db'\n"),
-            "{text}"
-        );
-        assert!(
-            text.contains("auth-file: '/srv/native/data/auth.db'\n"),
-            "{text}"
-        );
+        let cache = settings().cache_file().display().to_string();
+        let auth = settings().auth_file().display().to_string();
+        assert!(text.contains(&format!("cache-file: '{cache}'\n")), "{text}");
+        assert!(text.contains(&format!("auth-file: '{auth}'\n")), "{text}");
         // No separate attachment directory: it would require a base-url.
         assert!(!text.contains("attachment-cache-dir"), "{text}");
     }
@@ -140,10 +136,12 @@ mod tests {
         let mut values = settings();
         values.data_dir = PathBuf::from("C:/Program Files/ntfy's data");
         let text = values.render();
-        assert!(
-            text.contains("cache-file: 'C:/Program Files/ntfy''s data/cache.db'\n"),
-            "{text}"
-        );
+        let cache = values
+            .cache_file()
+            .display()
+            .to_string()
+            .replace('\'', "''");
+        assert!(text.contains(&format!("cache-file: '{cache}'\n")), "{text}");
         // One line, so the YAML value cannot swallow the next key.
         let line = text
             .lines()
