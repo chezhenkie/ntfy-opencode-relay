@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       ntfy_version:
-        description: ntfy server version, empty keeps the Dockerfile pin
+        description: ntfy server version, empty keeps the current pin
         required: false
         type: string
       notes:
@@ -43,7 +43,7 @@ jobs:
       - name: tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y mingw-w64 musl-tools zip
+          sudo apt-get install -y mingw-w64 musl-tools zip unzip
           rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-musl
       # The apt and stable-channel packages are not pinned, so the log records
       # what produced the binaries.
@@ -68,12 +68,12 @@ jobs:
           if [ -z "$version" ]; then
             version=$(node -e "const v=process.argv[1].split('.').map(Number); v[2]+=1; console.log(v.join('.'))" "$current")
           fi
-          ntfy=$(sed -n 's/^ARG NTFY_VERSION=//p' container/Dockerfile)
+          ntfy=$(node -p "require('./rust/crates/native/ntfy-pin.json').version")
           if [ -n "$INPUT_NTFY" ]; then
             ntfy="$INPUT_NTFY"
-            curl -fsSL "https://github.com/binwiederhier/ntfy/releases/download/v$ntfy/checksums.txt" -o /tmp/ntfy-checksums.txt
-            sha=$(grep "  ntfy_${ntfy}_linux_amd64.tar.gz\$" /tmp/ntfy-checksums.txt | cut -d' ' -f1)
-            test -n "$sha"
+            # One pin file feeds the native bundle and the container image.
+            node tools/update-ntfy-pin.mjs "$ntfy"
+            sha=$(node -p "require('./rust/crates/native/ntfy-pin.json').assets.find(a=>a.os==='linux'&&a.arch==='amd64').sha256")
             sed -i "s|^ARG NTFY_VERSION=.*|ARG NTFY_VERSION=$ntfy|" container/Dockerfile
             sed -i "s|^ARG NTFY_SHA256=.*|ARG NTFY_SHA256=$sha|" container/Dockerfile
           fi
@@ -117,13 +117,8 @@ jobs:
           NTFY: ${{ steps.versions.outputs.ntfy }}
         run: |
           set -euo pipefail
-          zip -j "ntfy-relay-$VERSION-x86_64-windows.zip" \
-            rust/target/x86_64-pc-windows-gnu/release/ntfy-relay.exe \
-            rust/target/x86_64-pc-windows-gnu/release/ntfy-deploy.exe \
-            rust/target/x86_64-pc-windows-gnu/release/ntfy-auth.exe \
-            rust/target/x86_64-pc-windows-gnu/release/ntfy-admin.exe
-          tar -czf "ntfy-relay-$VERSION-x86_64-linux-gnu.tar.gz" -C rust/target/x86_64-unknown-linux-gnu/release ntfy-relay ntfy-deploy ntfy-auth ntfy-admin
-          tar -czf "ntfy-relay-$VERSION-x86_64-linux-musl.tar.gz" -C rust/target/x86_64-unknown-linux-musl/release ntfy-relay ntfy-deploy ntfy-auth ntfy-admin
+          bash tools/stage-release.sh "$VERSION" "$NTFY"
+
           docker build -t localhost/ntfy:server -t localhost/ntfy:latest container
           docker save -o "ntfy-image-$NTFY-amd64.tar" localhost/ntfy:server localhost/ntfy:latest
           cp container/compose.yml container/env.example .

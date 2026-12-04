@@ -1,0 +1,23 @@
+{
+  "version": "2.38.2",
+  "assets": [
+    {
+      "os": "windows",
+      "arch": "amd64",
+      "file": "ntfy_2.38.2_windows_amd64.zip",
+      "sha256": "3549ff885b65325e3ee35047a2d76a3c8be30aa045b478ca17309233f157c2e7",
+      "binary": "ntfy.exe",
+      "binarySha256": "2b91d0dd0c2149db2da8c98f541723ddd20453ec6f20ac4beec86a2a4caa4e55",
+      "kind": "zip"
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "file": "ntfy_2.38.2_linux_amd64.tar.gz",
+      "sha256": "2040946f6e1103420e72a79a7048c841fb73cd51c17d45232e0c8f6ac7f0d531",
+      "binary": "ntfy",
+      "binarySha256": "01b2f492976015eb9d1472c4c2acf31b2b0fce5307a41881949be1a2a21f78c9",
+      "kind": "tar.gz"
+    }
+  ]
+}

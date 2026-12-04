@@ -9,8 +9,12 @@ name = "ntfy-deploy"
 path = "src/main.rs"
 
 [dependencies]
+ntfy-relay-native = { path = "../native" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 serde_json = { workspace = true }

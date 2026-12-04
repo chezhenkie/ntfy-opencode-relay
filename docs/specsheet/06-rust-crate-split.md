@@ -33,6 +33,7 @@ rust/
     inbound/    lib: filter, dedupe, queue, routing, control, prompting, inbox prune
     outbound/   lib: turn tracker, file scan, permission and question mapping, manual send, seen journal, backfill, event dedupe
     control/    lib: endpoint types, root policy, runtime file, pid liveness, blocking client
+    native/     lib: ntfy pin, archive verify and extract, server config, ntfy child, front listener
     app/        bin: CLI, supervisor, lock, logging, signal handling, MCP stdio loop
     deploy/     bin: ntfy-deploy, deploy config, container apply, network mode
     auth/       bin: ntfy-auth, auth config, user, wildcard row, and token bootstrap
@@ -42,15 +43,16 @@ rust/
 Dependency direction:
 
 ```text
-app      -> inbound, outbound, opencode, ntfy, control, core
+app      -> inbound, outbound, opencode, ntfy, control, native, core
 control  -> core
 inbound  -> core
 outbound -> core, ntfy, opencode
 opencode -> core
 admin    -> control
 ntfy     -> core
+native   -> none
 core     -> none
-deploy   -> none
+deploy   -> native
 auth     -> none
 ```
 
@@ -66,7 +68,7 @@ The `ntfy-forwarder` plugin and its loopback ingest were removed in 0.7.4. Outbo
 - `inbound` owns the control table, confirm holds, and cooldowns. Modules, not crates.
 - `app` is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.
 - `control` owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in `app`.
-- `deploy` and `auth` are standalone binaries with no workspace dependency beyond serde. They own their config in the relay root and never read the relay config or an OpenCode file. `deploy` creates and reconciles the container and owns the network path; `auth` owns the principal, its row, and the token file; `admin` owns the command line over the control endpoint and links `control` only.
+- `deploy` and `auth` are standalone binaries. `deploy` links `native` for the pinned ntfy binary it places; otherwise both own their config in the relay root and never read the relay config or an OpenCode file. `deploy` creates and reconciles the container and owns the network path; `auth` owns the principal, its row, and the token file; `admin` owns the command line over the control endpoint and links `control` only.
 
 ## The control crate and its CLI
 

@@ -60,6 +60,8 @@ Phone messages arrive in an old session: routing follows the desktop's most rece
 
 Empty console window from the relay: the current start has no visible window, because the release binary is windowless and the logon chain runs hidden through `wscript`. A visible window means a hand start from a console; close it or restart through `ntfy-relay ensure`.
 
+Running OpenCode under Herdr, tmux or screen: no effect on the relay. The relay is a host process outside the terminal, so pushes, permission asks and phone replies work the same; Herdr's needs-you view is internal to Herdr and reads agent status only, not `ntfy-relay-asks.json`, and adds no permission verb. Answer asks in the OpenCode dialog or with `/allow`, `/always` and `/deny` on the phone.
+
 Relay dies between logons: the `ntfy-relay-watchdog` scheduled task checks every 5 minutes and runs `ensure` when the lock pid is dead. Read `logs\relay-ensure.log` (one line per start or failure). The task is hidden and runs only while the user is logged on.
 
 Shell window flashing every 5 minutes: the task action is `ntfy-relay.exe ensure` and the task is registered hidden, so a visible flash means the hidden setting was lost. Re-run `ntfy-deploy install` from the release folder to rewrite both tasks. The installer writes the action and the hidden setting together.

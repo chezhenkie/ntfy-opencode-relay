@@ -333,7 +333,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 podman --version</code></pre>
 <h2><span class="num">2</span>2.2 Initialize the Podman machine</h2>
 <div class="rule"></div>
-<p>Podman on Windows runs containers in a WSL2 VM. This pulls the VM image, so run it detached with logs:</p>
+<p>Podman on Windows runs containers in a WSL2 VM. The container is a process inside that VM, so <code>podman machine stop</code> shuts the VM down and takes the ntfy container with it, and no client can reach ntfy while the machine is down. Keep the machine running whenever the phone must reach the server. This pulls the VM image, so run it detached with logs:</p>
 <pre><code class="language-powershell">Start-Process -FilePath &quot;$env:LOCALAPPDATA\Programs\Podman\podman.exe&quot; `
   -ArgumentList &#39;machine&#39;,&#39;init&#39;,&#39;--now&#39; `
   -RedirectStandardOutput &quot;C:\work\ntfy-proj\resources\machine-init.out.log&quot; `

@@ -1,64 +1,77 @@
 # Bridge and relay: relation
 
-The bridge is the process and administration layer above the relay. The relay stays a standalone project that owns ntfy semantics. Two deployment shapes are accepted: standalone, where the OS autostart starts the relay through `ensure`, and bridge-managed, where the bridge owns the relay process and the ntfy container. The shape is install state, and both stay supported. The managed shape is implemented; `AGENT-NOTES-NTFY.md` at the repository root is the record.
+Revised 2026-12-04: ntfy is native and owned by the relay; the bridge starts the relay, not ntfy. The container and machine parts below are historical. See `relay-front-plan.md`.
 
-Source: `fotonAPIbridge-v2-specsheet.md` and `docs/service-control-contract.md` in the bridge project, relay specsheet 00 and 08, open work 10.6, and the relay decision record.
+The bridge is the process and administration layer above the relay. The relay stays a standalone project that owns ntfy semantics. Two deployment shapes are accepted: standalone, where the OS autostart starts the relay through `ensure` and the relay owns the container, and bridge-managed, where the bridge starts at boot and owns the machine, the ntfy container, OpenCode and the relay. Both stay supported.
+
+## Target in the reference config
+
+Planned, not built. The bridge project's `RELAY-SLEEPER.md` is the bridge-side decision record.
+
+- In bridge mode the bridge is the only startup process. The OS task or service starts it directly; there is no separate sleeper above it. The relay is the sleeper front.
+- In bridge mode the bridge owns start and stop for the Podman machine or Docker, the ntfy container, OpenCode and the relay. At boot it starts the relay first and leaves the services down; on idle it stops OpenCode, the container and the machine. The bridge and the relay stay up.
+- The relay holds `[::1]:8810` permanently; the container publishes 8811; the relay proxies. The port never changes owner.
+- In bridge mode the relay is hands-off for lifecycle: it never starts or stops a machine or container. It reports a phone request and follows the bridge's decision. In standalone mode the relay runs its power module for the chosen mode.
+- In bridge mode the bridge owns the TTL and the wake policy. The TTL is minutes, 0 = never, default 35. Standalone, the relay owns the TTL through deploy config, a flag or the TUI.
+- The relay carries a dedicated control topic outside `projectRoots`; the front serves it while asleep and the relay subscribes to it when awake. `/wake`, `/status` and `/sleep` are relay-level.
+- A project publish wakes and is held; a relay-topic message is handled locally unless it is `/wake`; subscription, health and UI requests get 503 and never wake. The bridge may override the policy.
+- Readiness has two signals: `front` (the listener answers) and `subscribed` (the control or a project topic). While asleep the front is up and the subscription absent by design; the heartbeat gate applies only while awake.
+- The machine step is Podman on Windows only. Linux Podman is daemonless: in bridge mode the bridge starts and stops the container only; standalone, the relay's power module does. The Docker engine or Desktop is a host service, assumed running until its start/stop ownership is decided.
+- Relay to bridge: phone message and activity events, OpenCode and ntfy stats. Bridge to relay: wake, hold, forward or stop decisions, and push or prompt tasks. The bridge never reads the token.
+- Standalone installs choose a lifecycle mode: hands-off, container or full. Full checks for other running containers before a machine stop; the check is a snapshot, not a guarantee.
 
 ## Division of responsibility
 
+The table describes bridge mode. Standalone, the relay is the startup task and owns the container; the chosen mode decides whether it also owns the machine.
+
 | Concern | Bridge | Relay |
 | --- | --- | --- |
-| Process start, stop, restart | owner in a managed root | none |
-| ntfy container lifecycle | owner in a managed root | never |
+| Process start, stop, restart (bridge mode) | owner: machine, container, OpenCode, relay | none |
+| ntfy container lifecycle (bridge mode) | owner | never |
+| ntfy front on 8810 | never | owner |
 | ntfy token and publish | never | owner |
 | ntfy subscription, filter, dedupe | never | owner |
 | Inbound command verbs | never | owner |
 | Outbound event mapping | never | owner |
-| Cross-environment routing | open, see Routing | emits events only |
+| Stats to the bridge | receives | emits |
+| Push and prompt tasks | sends | executes |
+| TTL and wake policy | owner in a managed root | none |
 | Administrative state | owner | none |
 | MCP stdio server | not a child | spawned per directory by OpenCode |
 
 ## Contracts
 
-- The OS starts the bridge; it is never a child of anything it supervises.
-- Start order: the Podman machine on Windows, container health, OpenCode when available, then the relay. The bridge owns that order.
-- Stop order: relay, then OpenCode, then the container. The bridge stops the relay with `ntfy-admin stop` and a 20-second grace, then terminates the group it owns. In a managed root the container is the bridge's to stop, with `podman stop` last on environment shutdown; standalone, the relay project owns it through `ntfy-deploy` and the Podman restart policy.
-- Readiness has three signals. Ownership: the child is alive and the lock `pid` and `exe` match it, with `started` as a secondary check at a 30-second tolerance. Dependents: `phase=ready` in the lock, set on the first accepted subscription or immediately for an empty topic list, and not reset on a disconnect. Health: the heartbeat age stays below `staleAfterMs`, 660000 ms by default with a 10-minute floor, derived from `logging.heartbeatMinutes` when the config path is declared. `starting` is a wait state, used while the token is missing or no subscription exists yet. The bridge applies its ready timeout and does not restart early, and a dropped SSE stays the relay supervisor's concern.
-- `ntfy-relay status` is a read-only snapshot and plays no part in the readiness verdict. It prints the config, lock, state and last log line, then ten rows: `podman-binary`, `podman-machine`, `container-present`, `container-health`, `tailscale-serve`, `loopback-portproxy`, `relay-root-clean`, `https-health`, `elevated`, and `acl`. It exits 0 regardless.
-- The relay's only HTTP is a loopback control endpoint for its own CLI. The bridge does not call the endpoint directly; it runs `ntfy-admin stop`, which posts to it. The bridge reads `ntfy-relay status`, the lock file, the state file, the log, and the config, and never opens the endpoint token or the ntfy token.
-- The heartbeat line is `heartbeat topics=<n> lastEventAge=<seconds> queue=<n>`, written every `logging.heartbeatMinutes` (default 5). The first line appears one interval after start, `lastEventAge=-1` means no event yet, and a relay waiting for its token writes none. Queue depth and event age describe health; readiness is the phase.
-- The state file holds routing state; it has no message queue. `pending` is the one-shot target session id and `pendingAt` its time; `lastAt` is when the topic last accepted a prompt; `lastTime` is the ntfy time of the last processed message. A reader that takes `pending` for queue depth takes the wrong field.
-- `/v1/health` on port 8810 is the ntfy container's endpoint. The container gate is `ntfy-deploy status`: exit 0 requires HTTP 200 with `"healthy":true` in the body, exit 2 means a missing or invalid deploy config, 3 unhealthy, and 4 a failed platform command. The command requires the body check for exit 0.
-- The bridge prepares the container in order: `podman machine start`, a wait for `podman info`, then `ntfy-deploy apply`. Apply reuses a healthy matching container and reports `container state: reused`; a stopped or unhealthy container is recreated and health is awaited for up to about 90 seconds. Apply does not start the Podman machine.
-- OpenCode's `service.json` is read for the start order and belongs to OpenCode. The relay's own start reads it because its API client is built from it; a missing or stale registration logs one WARN, starts degraded on a placeholder client, and reloads when OpenCode appears.
-- The bridge never calls the ntfy API, never holds the ntfy token, and takes no part in the routing-state lease. Start and stop need no token.
-- The relay's internal supervisor (SSE and outbound tasks) and the bridge's process supervisor are separate layers. Neither reaches into the other.
-- Separate projects: no shared code, repository, or lifecycle. No bridge logic in the relay and no relay logic in the bridge.
+- In bridge mode the OS starts the bridge; it is never a child of a service. Standalone, the OS autostart starts the relay and no bridge is present.
+- Bridge mode boot order: the OS starts the bridge, the bridge starts the relay first and leaves the services down. Wake order: the Podman machine on Windows, container health, then OpenCode; the relay is already up. Stop order: relay, OpenCode, container, machine. The bridge owns that order.
+- Standalone boot order: the autostart starts the relay; the relay starts the container, and in full mode the machine, per its mode.
+- The bridge stops the relay with `ntfy-admin stop` and a 20 second grace. It reads the lock, state, log and config and never opens the endpoint token or the ntfy token.
+- Readiness: child alive, lock `pid` and `exe` match, `started` within 30 seconds; the front answers; `phase=ready` means the control or a project topic is subscribed. The heartbeat gate applies only while awake; an asleep front is healthy by design. `ntfy-relay status` is a snapshot, not a gate.
+- The relay's only HTTP control is a loopback endpoint for its own CLI. The bridge does not call it; it runs `ntfy-admin stop`.
+- The relay front answers `/v1/health` on 8810. The container health and `/v1/health` on 8811 are the container's. `ntfy-deploy status` probes 8811.
+- OpenCode is a managed child in this shape. The bridge starts it on a wake and stops it on idle. The relay reads `service.json`; if OpenCode is absent it starts degraded, logs one warning and reloads when OpenCode appears.
+- The bridge prepares the container: machine start, `podman info`, `ntfy-deploy apply`, `ntfy-deploy status`. Apply publishes 8811 and does not start the machine. A Linux Podman host has no machine; a Docker host has a host engine, assumed running, and no machine step.
+- After the start the relay polls the container state, the health on 8811 and the OpenCode registration, caches the result and reports changes plus a heartbeat to the bridge. The bridge uses that report; it does not poll the runtime in bridge mode. `ntfy-deploy status` stays a one-shot gate in the start path.
+- In bridge mode the relay never starts or stops the machine or the container; the bridge does. In standalone mode the relay's power module does, per its mode. The bridge never calls the ntfy API and never holds the token.
+- The relay's internal supervisor and the bridge's process supervisor are separate layers. Separate projects: no shared code, repository or lifecycle.
 
-## Deployment shapes
+## Front
 
-Standalone is the live shape today. `ntfy-deploy install` places four binaries, writes missing configs, registers the logon task and the watchdog task, and starts the relay; `remove` stops it and deletes the entries. The container is started by `apply` and returns through `unless-stopped` and `podman-restart.service`.
+In bridge mode a phone request that reaches 8810 starts the services. The relay checks the token, tells the bridge, and holds the request while the bridge starts the missing services in order: the Podman machine on Windows (none under Docker), the ntfy container through `ntfy-deploy apply`, then OpenCode. The relay is already up and is not restarted. It forwards the request when the container health on 8811 answers and, for a prompt, OpenCode is ready. Past the cap it returns 503 with `Retry-After: 30`; a refused wake and an unauthenticated request change no state. Subscription traffic while asleep gets the same 503; phone push is dead by design and the phone's reconnect backoff handles it. Held posts are not spooled.
 
-Managed is implemented. `ntfy-deploy install --no-autostart` removes both tasks and the VBS on Windows or the three units on Linux, writes `<root>\ntfy-relay-managed.json` as `{"version":1,"mode":"managed","by":"bridge"}`, stops a live relay and skips the start. Plain `install` deletes the marker and restores autostart. The bridge runs `<root>\ntfy-relay.exe run` directly with null handles and never calls `ensure`; `ensure` prints `managed` and starts nothing while the marker is present. A `run` that finds another relay holding the lock exits 4. A relay the bridge did not start is foreign: it is reported with its pid and left alone, with no adoption and no kill.
+Standalone, the relay's power module starts the container in container mode and the machine too in full mode; hands-off starts nothing and the front answers 503 while the container is down.
 
-`ntfy-deploy install` writes `<root>/bridge/relay.json` and `<root>/bridge/ntfy-container.json` with absolute paths and the 30-second status timeout, and prints the directory. It never edits the bridge config. `foton-bridge definitions add <path>` registers the directory once the bridge command ships; the bridge has no definition loader yet, so the files stay unread until that command and the loader exist. The bridge loads each file by `id`. The handoff is a planned stop, `install --no-autostart`, then the bridge start. The bridge record wins for ownership and the marker is the relay's local autostart state; if the two disagree, report the mismatch and run the install with the matching mode before starting. A managed install runs with the bridge stopped, because stopping the relay under a live bridge triggers its restart.
+The relay control topic is served by the front itself while asleep and by the relay subscription when awake; `/wake` is the explicit wake call. A project publish is the normal wake call and is held.
+
+The relay's own client uses `127.0.0.1:8811` directly, so its publishes and health probes do not count as phone activity. The MCP is an external publisher: it keeps its token, uses 8810, never 8811, and re-reads the token on a 401 or per call so a rotation needs no reload.
 
 ## Routing
 
-Routing ownership is unresolved. Two models exist: the bridge tells the relay where to send output, or the relay decides an output has several consumers and emits accordingly. The invariant either way is one router per concern. The current leaning is relay emits, bridge delivers, but it is not accepted. The choice gates cross-environment work, which is step 3 of the bridge build order; local supervision and starting the relay in dependency order do not depend on it.
-
-The data plane stays local: cached routes, and administrative traffic separate from message traffic, so an alpha election cannot interrupt a push or a prompt.
-
-## Administrative state
-
-- The bridge owns the child registry, desired state, routes, capability map, health summaries, and versions.
-- Each bridge writes its own local records; one active alpha writes shared administrative records. The store is likely JSON over REST, with increasing record versions. Peer records reconcile when reachable, and verified local process state beats a stale replica.
-- The alpha is fenced by a lease. Shared writes pause while the lease cannot be confirmed. Election and lease rules are open.
-- Dormancy is distinct from death. Administrative state survives; buffers, sessions, and in-flight work do not. On wake, services start in dependency order.
-- Secrets are not stored in plaintext. Token distribution is open; the relay and MCP read tokens from local files today.
+In bridge mode, routing ownership is closed: the bridge decides, the relay executes. The relay emits events and executes push or prompt tasks; the bridge owns the decision and delivery policy. Standalone, the relay decides and executes locally. The data plane stays local: cached routes, and administrative traffic separate from message traffic.
 
 ## Current state
 
-The managed shape is implemented and released in 0.6.14; the live install is standalone. The live install is standalone: the logon task and the watchdog start the relay, and nothing above the relay owns the process. The managed shape replaces that pid-only reconcile and the reboot race. MCP stays with OpenCode: it is spawned per directory and is not a bridge child.
+The managed shape is implemented and released in 0.6.14; the live install is standalone and still relies on the Podman restart policy for the container. The front, the 8811 publish, the bridge controller, the OpenCode child start, the standalone power module and the TTL setting are not built. The bridge's definition loader and relay observe path are not built either. The relation above is the target; the current container still publishes 8810 and the relay has no front. Source: `relay-front-plan.md`, the bridge decision record, relay specsheet 00 and 08, and open work 10.6.
 
-Open: routing ownership, alpha election and lease, dormancy semantics, the database shape, and the bridge config registration. The container owner and the stop route are decided.
+## Open
+
+Native TTL and modes; OpenCode start on every wake or prompts only; the relay control topic name and command set; the relay's poll interval and report thresholds. The phone backoff is measured at 5 to 120 seconds with `Retry-After` ignored. The detail is in `relay-front-plan.md`.

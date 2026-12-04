@@ -1,6 +1,7 @@
-//! `ntfy-deploy install|remove`: place the four executables, write the config
-//! defaults that are missing, register the watchdog and startup entries, and
-//! undo all of it without touching the token or the state.
+//! `ntfy-deploy install|remove`: place the four executables and the bundled
+//! ntfy binary, write the config defaults that are missing, register the
+//! watchdog and startup entries, and undo all of it without touching the token
+//! or the state.
 //!
 //! The installer normalizes the host, not the product: it starts and stops the
 //! relay through the installed binaries and never writes `ntfy-deploy.json`.
@@ -9,6 +10,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+
+use ntfy_relay_native::fetch::{self, Outcome, Store};
+use ntfy_relay_native::pin::{self, Asset};
 
 use crate::config::{ConfigError, DeployConfig};
 use crate::deploy::DeployError;
@@ -27,6 +31,12 @@ pub const DEPLOY_CONFIG: &str = "ntfy-deploy.json";
 pub const BRIDGE_DIR: &str = "bridge";
 pub const BRIDGE_RELAY_DEFINITION: &str = "relay.json";
 pub const BRIDGE_CONTAINER_DEFINITION: &str = "ntfy-container.json";
+
+/// The ntfy binary lives under this folder in the root, beside its data and
+/// server config. The release carries the upstream archive in the same folder
+/// name, next to the four executables.
+pub const NATIVE_DIR: &str = "native";
+pub const NATIVE_LICENSE: &str = "LICENSE-ntfy";
 
 /// The four executables, without the platform suffix.
 pub const BINARIES: [&str; 4] = ["ntfy-relay", "ntfy-deploy", "ntfy-auth", "ntfy-admin"];
@@ -253,6 +263,7 @@ fn install_shape(
     }
 
     write_bridge_definitions(paths, platform, dry_run, &mut report)?;
+    install_native(paths, platform, dry_run, &mut report)?;
 
     let autostart = match shape {
         InstallShape::Standalone => {
@@ -393,6 +404,21 @@ pub fn remove(
         }
     }
 
+    if let Some(asset) = native_asset(platform) {
+        let binary = paths.root.join(NATIVE_DIR).join(&asset.binary);
+        let label = format!("{NATIVE_DIR}/{}", asset.binary);
+        if binary.exists() {
+            if dry_run {
+                report.push(format!("remove: would delete {label}"));
+            } else {
+                match fs::remove_file(&binary) {
+                    Ok(()) => report.push(format!("remove: deleted {label}")),
+                    Err(error) => report.push(format!("remove: kept {label}, {error}")),
+                }
+            }
+        }
+    }
+
     report.push("kept: configs, token, state, asks, journal, log".to_string());
     report.push(if dry_run {
         "result: planned".to_string()
@@ -427,6 +453,104 @@ pub fn previous_name(platform: Platform, name: &str) -> String {
     }
 }
 
+/// The ntfy asset this target redistributes. The lookup uses the running
+/// architecture, which is the one the installer runs on.
+fn native_asset(platform: Platform) -> Option<&'static Asset> {
+    let os = match platform {
+        Platform::Windows => "windows",
+        Platform::Linux => "linux",
+    };
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        _ => "amd64",
+    };
+    pin::for_platform(os, arch)
+}
+
+fn install_native(
+    paths: &InstallPaths,
+    platform: Platform,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    let Some(asset) = native_asset(platform) else {
+        report.push(format!(
+            "native: not bundled for {}/{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ));
+        return Ok(());
+    };
+    let archive = fetch::release_archive(&paths.source, asset);
+    if !archive.is_file() {
+        report.push(format!(
+            "warning: native archive native/{} is missing; ntfy is not installed",
+            asset.file
+        ));
+        return Ok(());
+    }
+    let store = Store::new(paths.root.join(NATIVE_DIR));
+    install_native_asset(&store, &paths.source, asset, dry_run, report)?;
+    copy_native_license(paths, dry_run, report);
+    Ok(())
+}
+
+fn install_native_asset(
+    store: &Store,
+    source: &Path,
+    asset: &Asset,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    if dry_run {
+        let verb = if store.current(asset) {
+            "kept"
+        } else {
+            "would place"
+        };
+        report.push(format!(
+            "native: {verb} {} {} from native/{}",
+            asset.binary,
+            pin::version(),
+            asset.file
+        ));
+        return Ok(());
+    }
+    match store.install_from_release(source, asset) {
+        Ok(Outcome::Current) => {
+            report.push(format!("native: kept {} {}", asset.binary, pin::version()))
+        }
+        Ok(Outcome::Installed) => report.push(format!(
+            "native: placed {} {}",
+            asset.binary,
+            pin::version()
+        )),
+        Err(error) => {
+            return Err(DeployError::Io { detail: error });
+        }
+    }
+    Ok(())
+}
+
+/// The upstream license travels with the redistributed archive and is placed
+/// beside the binary, where an operator looking at the install root finds it.
+fn copy_native_license(paths: &InstallPaths, dry_run: bool, report: &mut InstallReport) {
+    let source = paths.source.join(NATIVE_DIR).join(NATIVE_LICENSE);
+    if !source.is_file() {
+        return;
+    }
+    let target = paths.root.join(NATIVE_DIR).join(NATIVE_LICENSE);
+    match same_bytes(&source, &target) {
+        Ok(true) => {}
+        _ => {
+            if dry_run {
+                report.push(format!("native: would place {NATIVE_LICENSE}"));
+            } else if fs::copy(&source, &target).is_ok() {
+                report.push(format!("native: placed {NATIVE_LICENSE}"));
+            }
+        }
+    }
+}
 fn same_bytes(left: &Path, right: &Path) -> std::io::Result<bool> {
     let left_meta = match fs::metadata(left) {
         Ok(meta) => meta,
@@ -656,9 +780,8 @@ fn install_windows(
     report: &mut InstallReport,
 ) -> Result<(), DeployError> {
     let sid = read_sid(runner)?;
-    let podman = read_podman(runner)?;
     let root = &paths.root;
-    write_startup_script(root, &podman, dry_run, report)?;
+    write_startup_script(root, dry_run, report)?;
     let watchdog = task_xml_watchdog(root, &sid);
     let startup = task_xml_startup(root, &sid, &system_wscript());
     register_task(runner, WATCHDOG_TASK, &watchdog, root, dry_run, report)?;
@@ -1085,17 +1208,6 @@ fn read_sid(runner: &dyn CommandRunner) -> Result<String, DeployError> {
     })
 }
 
-fn read_podman(runner: &dyn CommandRunner) -> Result<PathBuf, DeployError> {
-    let output = runner.run("where", &["podman".to_string()])?;
-    if output.status != 0 {
-        return Err(DeployError::Config(ConfigError::new(
-            "install: podman is not on PATH",
-        )));
-    }
-    parse_where(&output.stdout)
-        .ok_or_else(|| DeployError::Config(ConfigError::new("install: podman is not on PATH")))
-}
-
 fn register_task(
     runner: &dyn CommandRunner,
     name: &str,
@@ -1391,14 +1503,11 @@ pub fn task_xml_watchdog(root: &Path, sid: &str) -> String {
     )
 }
 
-/// The logon chain runs through `wscript.exe` because Podman and the relay are
-/// console programs, and a task action that names one directly flashes a
-/// console window. Style 0 creates the child console hidden. The Podman exit
-/// code is ignored: `machine start` reports an already running machine as an
-/// error. The container returns through `unless-stopped` and the restart unit;
-/// `apply` belongs to a deploy, not to boot.
-pub fn startup_script_text(root: &Path, podman: &Path) -> String {
-    let podman = podman.display();
+/// The logon chain runs through `wscript.exe` because the relay is a console
+/// program, and a task action that names one directly flashes a console
+/// window. Style 0 creates the child console hidden. Only the relay starts at
+/// logon: the Podman machine and the container belong to `apply`, not to boot.
+pub fn startup_script_text(root: &Path) -> String {
     let relay = root.join("ntfy-relay.exe");
     let relay = relay.display();
     format!(
@@ -1406,7 +1515,6 @@ pub fn startup_script_text(root: &Path, podman: &Path) -> String {
 Option Explicit\r\n\
 Dim sh, code\r\n\
 Set sh = CreateObject(\"WScript.Shell\")\r\n\
-sh.Run \"\"\"{podman}\"\" machine start\", 0, True\r\n\
 code = sh.Run(\"\"\"{relay}\"\" ensure\", 0, True)\r\n\
 WScript.Quit code\r\n"
     )
@@ -1414,7 +1522,6 @@ WScript.Quit code\r\n"
 
 fn write_startup_script(
     root: &Path,
-    podman: &Path,
     dry_run: bool,
     report: &mut InstallReport,
 ) -> Result<(), DeployError> {
@@ -1423,7 +1530,7 @@ fn write_startup_script(
         return Ok(());
     }
     let path = root.join(STARTUP_SCRIPT);
-    fs::write(&path, startup_script_text(root, podman)).map_err(|error| DeployError::Io {
+    fs::write(&path, startup_script_text(root)).map_err(|error| DeployError::Io {
         detail: format!("script: cannot write {}: {error}", path.display()),
     })?;
     report.push(format!("script: written {STARTUP_SCRIPT}"));
@@ -1839,18 +1946,15 @@ mod tests {
     }
 
     #[test]
-    fn the_startup_script_runs_the_chain_hidden_and_in_order() {
+    fn the_startup_script_runs_only_the_relay() {
         let root = PathBuf::from(r"C:\relay");
-        let podman = PathBuf::from(r"C:\Program Files\Podman\podman.exe");
-        let text = startup_script_text(&root, &podman);
-        let machine = text.find("machine start").unwrap();
-        let ensure = text.find(" ensure").unwrap();
-        assert!(machine < ensure);
+        let text = startup_script_text(&root);
+        assert!(!text.contains("machine start"));
+        assert!(!text.contains("podman"));
         assert!(!text.contains(" apply"));
-        assert!(text.contains("\"\"\"C:\\Program Files\\Podman\\podman.exe\"\" machine start\""));
         let relay = root.join("ntfy-relay.exe");
         assert!(text.contains(&format!("\"\"\"{}\"\" ensure\"", relay.display())));
-        assert_eq!(text.matches(", 0, True").count(), 2);
+        assert_eq!(text.matches(", 0, True").count(), 1);
         assert!(text.contains("WScript.Quit code"));
     }
 
@@ -2217,7 +2321,7 @@ mod tests {
         )
         .unwrap();
         let text = fs::read_to_string(root.join(STARTUP_SCRIPT)).unwrap();
-        assert!(text.contains("machine start"));
+        assert!(!text.contains("machine start"));
         assert!(!text.contains(" apply"));
         assert!(text.contains("ntfy-relay.exe\"\" ensure"));
         assert!(report
@@ -2890,5 +2994,110 @@ mod tests {
             .iter()
             .filter(|(program, _)| program == "systemctl")
             .all(|(_, args)| *args == ["--version".to_string()]));
+    }
+
+    /// A release with the four executables and one bundled native archive.
+    fn native_release(scratch: &Scratch) -> (PathBuf, PathBuf, Asset) {
+        let (source, root) = release(scratch, b"one");
+        let asset = native_fixture(scratch);
+        let native = source.join(NATIVE_DIR);
+        fs::create_dir_all(&native).unwrap();
+        fs::copy(scratch.path().join(&asset.file), native.join(&asset.file)).unwrap();
+        (source, root, asset)
+    }
+
+    fn native_fixture(scratch: &Scratch) -> Asset {
+        use std::io::Write as _;
+
+        let payload = b"ntfy-binary";
+        let archive_path = scratch.path().join("ntfy_test.zip");
+        {
+            let file = fs::File::create(&archive_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            writer
+                .start_file("pkg/ntfy.exe", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(payload).unwrap();
+            writer.finish().unwrap();
+        }
+        let payload_path = scratch.path().join("payload");
+        fs::write(&payload_path, payload).unwrap();
+        Asset {
+            os: "windows".to_string(),
+            arch: "amd64".to_string(),
+            file: "ntfy_test.zip".to_string(),
+            sha256: fetch::sha256_file(&archive_path).unwrap(),
+            binary_sha256: fetch::sha256_file(&payload_path).unwrap(),
+            binary: "ntfy.exe".to_string(),
+            kind: ntfy_relay_native::archive::Kind::Zip,
+        }
+    }
+
+    #[test]
+    fn the_bundled_native_binary_is_placed_once() {
+        let scratch = Scratch::new("native-place");
+        let (source, root, asset) = native_release(&scratch);
+        let store = Store::new(root.join(NATIVE_DIR));
+        let mut report = InstallReport { lines: Vec::new() };
+
+        install_native_asset(&store, &source, &asset, false, &mut report).unwrap();
+        assert!(store.binary(&asset).is_file());
+        assert!(
+            report
+                .lines
+                .contains(&format!("native: placed ntfy.exe {}", pin::version())),
+            "{:?}",
+            report.lines
+        );
+
+        let mut again = InstallReport { lines: Vec::new() };
+        install_native_asset(&store, &source, &asset, false, &mut again).unwrap();
+        assert!(again
+            .lines
+            .contains(&format!("native: kept ntfy.exe {}", pin::version())));
+    }
+
+    #[test]
+    fn a_dry_run_native_step_writes_nothing() {
+        let scratch = Scratch::new("native-dry");
+        let (source, root, asset) = native_release(&scratch);
+        let store = Store::new(root.join(NATIVE_DIR));
+        let mut report = InstallReport { lines: Vec::new() };
+        install_native_asset(&store, &source, &asset, true, &mut report).unwrap();
+        assert!(!store.binary(&asset).exists());
+        assert!(report
+            .lines
+            .iter()
+            .any(|line| line.starts_with("native: would place ntfy.exe")));
+    }
+
+    #[test]
+    fn a_missing_native_archive_is_a_warning_not_a_failure() {
+        let scratch = Scratch::new("native-missing");
+        let (source, root) = release(&scratch, b"one");
+        let paths = paths(source, root, &scratch);
+        let mut report = InstallReport { lines: Vec::new() };
+        install_native(&paths, Platform::Windows, true, &mut report).unwrap();
+        assert!(report
+            .lines
+            .iter()
+            .any(|line| line.starts_with("warning: native archive native/")));
+    }
+
+    #[test]
+    fn remove_deletes_the_native_binary_and_keeps_its_data() {
+        let scratch = Scratch::new("native-remove");
+        let (source, root, asset) = native_release(&scratch);
+        let paths = paths(source, root.clone(), &scratch);
+        fs::create_dir_all(root.join(NATIVE_DIR).join("data")).unwrap();
+        fs::write(root.join(NATIVE_DIR).join(&asset.binary), b"ntfy").unwrap();
+        fs::write(root.join(NATIVE_DIR).join("data").join("auth.db"), b"db").unwrap();
+
+        let report = remove(&windows_runner(), Platform::Windows, &paths, false).unwrap();
+        assert!(!root.join(NATIVE_DIR).join(&asset.binary).exists());
+        assert!(root.join(NATIVE_DIR).join("data").join("auth.db").exists());
+        assert!(report
+            .lines
+            .contains(&format!("remove: deleted {NATIVE_DIR}/ntfy.exe")));
     }
 }

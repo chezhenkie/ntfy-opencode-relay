@@ -40,7 +40,7 @@ The route examples use Tailscale. For Nord Meshnet or LAN mode, check the equiva
 
 ## Start
 
-At logon Windows runs the `ntfy-relay-startup` task, so the usual case needs no manual step. It starts the Podman machine and runs `ensure`; no console window opens. To start by hand, in order:
+At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Podman process; no console window opens. The machine is not started by any task, so after a reboot the phone path stays down until `podman machine start` runs; `ntfy-deploy apply` recreates the container once the machine is up. To start by hand, in order:
 
 ```powershell
 podman machine start
@@ -103,7 +103,7 @@ A managed root is supported. `ntfy-deploy install --no-autostart` removes both t
 
 ## Restart
 
-Restart a hung server with `podman restart ntfy`; a config or image change needs `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply`, which recreates the container. A new relay binary or config needs `ntfy-admin stop` followed by `ntfy-relay.exe ensure`, or a re-run of `ntfy-deploy install` from the release folder. A token rotation restarts the relay through `tools\rotate-token.ps1 -RestartRelay`. After a reboot the logon task starts the stack; nothing needs to be started by hand.
+Restart a hung server with `podman restart ntfy`; a config or image change needs `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply`, which recreates the container. A new relay binary or config needs `ntfy-admin stop` followed by `ntfy-relay.exe ensure`, or a re-run of `ntfy-deploy install` from the release folder. A token rotation restarts the relay through `tools\rotate-token.ps1 -RestartRelay`. After a reboot the logon task starts the relay; the machine and container stay down until `podman machine start`.
 
 ## Ubuntu
 
@@ -125,7 +125,7 @@ podman stop ntfy
 podman logs --tail 50 ntfy
 ```
 
-`ntfy-deploy install` writes the systemd user units on Linux: it places the four binaries, writes `ntfy-relay-watchdog.service` and its timer, and `ntfy-relay-startup.service`, then enables both. The startup unit runs `ntfy-relay ensure`; the container returns through `unless-stopped` and `podman-restart.service`, and `apply` stays a deploy step. The Windows tasks do not apply. `ntfy-deploy status` and `ntfy-admin status|topics|stop` work on both platforms.
+`ntfy-deploy install` writes the systemd user units on Linux: it places the four binaries and the pinned ntfy binary from the release's `native/` folder, writes `ntfy-relay-watchdog.service` and its timer, and `ntfy-relay-startup.service`, then enables both. The startup unit runs `ntfy-relay ensure`; the container returns through `unless-stopped` and `podman-restart.service`, and `apply` stays a deploy step. The Windows tasks do not apply. `ntfy-deploy status` and `ntfy-admin status|topics|stop` work on both platforms.
 
 Alpine and any other host without systemd take the same install with the unit step skipped. The report carries `unit: skipped, no systemd (systemctl not found)` and `warning: no autostart and no watchdog, run ntfy-relay ensure after each boot`, the relay still starts, and the last line reads `result: installed, without autostart`. A host whose `systemctl` answers but whose user manager is not running takes the same path and reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)`. The relay on such a host does not come back by itself after a reboot. The token comes from the host that runs the container, because `ntfy-auth` drives `podman exec` there.
 

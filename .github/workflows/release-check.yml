@@ -1,0 +1,55 @@
+name: Release check
+
+# Stages the release archives without publishing: the same build, bundling and
+# verification the release job runs, ending in workflow artifacts. It proves
+# the bundled ntfy archive, the per-target layout and the checksum chain before
+# a release is cut.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check
+  cancel-in-progress: true
+
+jobs:
+  stage:
+    runs-on: ubuntu-26.04
+    steps:
+      # Actions are pinned to commit SHAs; the trailing comment names the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 musl-tools zip unzip
+          rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-musl
+      - name: build
+        run: |
+          set -euo pipefail
+          for target in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu x86_64-unknown-linux-musl; do
+            cargo build --locked --release --manifest-path rust/Cargo.toml --target "$target" \
+              -p ntfy-relay-app -p ntfy-relay-deploy -p ntfy-relay-auth -p ntfy-relay-admin
+          done
+      - name: stage
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          ntfy=$(node -p "require('./rust/crates/native/ntfy-pin.json').version")
+          bash tools/stage-release.sh "$version" "$ntfy"
+      - name: verify
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          bash tools/verify-release.sh "$version"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: release-archives
+          path: |
+            ntfy-relay-*-x86_64-windows.zip
+            ntfy-relay-*-x86_64-linux-gnu.tar.gz
+            ntfy-relay-*-x86_64-linux-musl.tar.gz
+          retention-days: 7

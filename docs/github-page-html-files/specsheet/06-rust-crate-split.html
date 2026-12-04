@@ -347,20 +347,22 @@ pre code{background:none;color:inherit;border:0;padding:0}
     inbound/    lib: filter, dedupe, queue, routing, control, prompting, inbox prune
     outbound/   lib: turn tracker, file scan, permission and question mapping, manual send, seen journal, backfill, event dedupe
     control/    lib: endpoint types, root policy, runtime file, pid liveness, blocking client
+    native/     lib: ntfy pin, archive verify and extract, server config, ntfy child, front listener
     app/        bin: CLI, supervisor, lock, logging, signal handling, MCP stdio loop
     deploy/     bin: ntfy-deploy, deploy config, container apply, network mode
     auth/       bin: ntfy-auth, auth config, user, wildcard row, and token bootstrap
     admin/      bin: ntfy-admin, control CLI: topics, add, remove, status, stop, mode</code></pre>
 <p>Dependency direction:</p>
-<pre><code class="language-text">app      -&gt; inbound, outbound, opencode, ntfy, control, core
+<pre><code class="language-text">app      -&gt; inbound, outbound, opencode, ntfy, control, native, core
 control  -&gt; core
 inbound  -&gt; core
 outbound -&gt; core, ntfy, opencode
 opencode -&gt; core
 admin    -&gt; control
 ntfy     -&gt; core
+native   -&gt; none
 core     -&gt; none
-deploy   -&gt; none
+deploy   -&gt; native
 auth     -&gt; none</code></pre>
 <p><code>inbound</code> does not depend on <code>opencode</code>. It calls the <code>core::adapter::SessionApi</code> trait; <code>app</code> injects the OpenCode implementation. That is the pi/omp seam the spec already requires. <code>outbound</code> stays OpenCode-specific because turn text, permission asks, and the question tool are OpenCode event shapes; a generic event trait would leak immediately.</p>
 <p>The <code>ntfy-forwarder</code> plugin and its loopback ingest were removed in 0.7.4. Outbound now has one feed, <code>/api/event</code>, and recovers completed text from <code>GET /api/session/{id}/message</code> after a gap or a start; one seen journal covers event ids and assistant message ids.</p>
@@ -373,7 +375,7 @@ auth     -&gt; none</code></pre>
 <li><code>inbound</code> owns the control table, confirm holds, and cooldowns. Modules, not crates.</li>
 <li><code>app</code> is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.</li>
 <li><code>control</code> owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in <code>app</code>.</li>
-<li><code>deploy</code> and <code>auth</code> are standalone binaries with no workspace dependency beyond serde. They own their config in the relay root and never read the relay config or an OpenCode file. <code>deploy</code> creates and reconciles the container and owns the network path; <code>auth</code> owns the principal, its row, and the token file; <code>admin</code> owns the command line over the control endpoint and links <code>control</code> only.</li>
+<li><code>deploy</code> and <code>auth</code> are standalone binaries. <code>deploy</code> links <code>native</code> for the pinned ntfy binary it places; otherwise both own their config in the relay root and never read the relay config or an OpenCode file. <code>deploy</code> creates and reconciles the container and owns the network path; <code>auth</code> owns the principal, its row, and the token file; <code>admin</code> owns the command line over the control endpoint and links <code>control</code> only.</li>
 </ul>
 <h2><span class="num">4</span>The control crate and its CLI</h2>
 <div class="rule"></div>

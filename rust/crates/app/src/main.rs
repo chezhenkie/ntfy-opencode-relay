@@ -19,6 +19,7 @@ mod ensure;
 mod lock;
 mod logger;
 mod mcp;
+mod native;
 mod relay;
 mod runner;
 mod sse;

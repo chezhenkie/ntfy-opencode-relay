@@ -205,6 +205,24 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         }
     };
 
+    // The native backend comes up before anything subscribes: the SSE reader
+    // needs a live ntfy, and a start failure must be visible in the log rather
+    // than a silent retry loop.
+    let native = match &config.ntfy.native {
+        Some(_) => {
+            let native_config = config.clone();
+            let native_token = Some(token.clone());
+            let native_logger = logger.clone();
+            let started = tokio::task::spawn_blocking(move || {
+                crate::native::Native::start(&native_config, native_token, native_logger)
+            })
+            .await
+            .map_err(|error| format!("native: start task: {error}"))??;
+            Some(started)
+        }
+        None => None,
+    };
+
     let state = match read_state_report(&config.state_file) {
         Ok((state, report)) => {
             if report.truncated_ids > 0 || report.dropped_topics > 0 {
@@ -328,7 +346,15 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         logger.error(&message);
         message
     })?);
-    let transport: Arc<dyn Transport> = transport_impl.clone();
+    // Only the publish path wakes ntfy; the SSE reader gets a refused
+    // connection while it is down and retries, which must not start it.
+    let transport: Arc<dyn Transport> = match &native {
+        Some(native) => Arc::new(crate::native::WakingTransport::new(
+            transport_impl.clone(),
+            native.clone(),
+        )),
+        None => transport_impl.clone(),
+    };
     let stream: Arc<dyn StreamTransport> = transport_impl;
     let publisher = Publisher::new(server.clone(), Some(token.clone()), transport.clone());
 
@@ -346,6 +372,24 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
 
     let (topics_tx, topics_rx) = watch::channel(Vec::new());
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+
+    if let Some(front_config) = &config.front {
+        let Some(native) = &native else {
+            return Err("config: front needs ntfy.native".to_string());
+        };
+        let front = Arc::new(native.front(&front_config.listen)?);
+        let listener = tokio::net::TcpListener::bind(front.listen)
+            .await
+            .map_err(|error| format!("front: bind {}: {error}", front.listen))?;
+        let bound = listener
+            .local_addr()
+            .map(|address| address.to_string())
+            .unwrap_or_else(|_| front.listen.to_string());
+        logger.info(&format!("front: listening on {bound}"));
+        let front_shutdown = shutdown_rx.clone();
+        tokio::spawn(front.serve(listener, front_shutdown));
+    }
+
     let queue = Arc::new(Mutex::new(MessageQueue::new()));
     let notify = Arc::new(Notify::new());
     let queue_len = Arc::new(AtomicUsize::new(0));

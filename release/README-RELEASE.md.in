@@ -13,12 +13,18 @@ MCP file tool.
 
 | file | contents |
 | --- | --- |
-| `ntfy-relay-@VERSION@-x86_64-windows.zip` | the four Windows executables |
-| `ntfy-relay-@VERSION@-x86_64-linux-gnu.tar.gz` | the four Linux binaries, glibc |
-| `ntfy-relay-@VERSION@-x86_64-linux-musl.tar.gz` | the four Linux binaries, static musl |
+| `ntfy-relay-@VERSION@-x86_64-windows.zip` | the four Windows executables and `native/` with the pinned ntfy archive |
+| `ntfy-relay-@VERSION@-x86_64-linux-gnu.tar.gz` | the four Linux binaries, glibc, and `native/` with the pinned ntfy archive |
+| `ntfy-relay-@VERSION@-x86_64-linux-musl.tar.gz` | the four Linux binaries, static musl, and `native/` with the pinned ntfy archive |
 | `ntfy-image-@NTFY_VERSION@-amd64.tar` | the ntfy server image, docker-archive |
 | `compose.yml`, `env.example` | container definition and its values |
 | `SHA256SUMS` | every asset above |
+
+Each target archive carries `native/LICENSE-ntfy` and the upstream ntfy
+@NTFY_VERSION@ archive. `install` checks the archive and the extracted binary
+against the pinned checksums and places `native/ntfy.exe` or `native/ntfy`
+beside the relay, with its data and server config under the same folder. The
+archive is not fetched from the network at install or start.
 
 ## Install
 

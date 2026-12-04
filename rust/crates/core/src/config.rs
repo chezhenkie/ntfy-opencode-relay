@@ -56,6 +56,26 @@ pub struct NtfyConfig {
     pub token_file: PathBuf,
     pub replay_window_minutes: f64,
     pub max_message_bytes: usize,
+    /// Present when the relay owns the ntfy process.
+    pub native: Option<NativeConfig>,
+}
+
+/// The relay-owned ntfy child. The binary and the data folder are relative to
+/// the config file unless absolute; the server config is derived from them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeConfig {
+    pub binary: PathBuf,
+    pub data_dir: PathBuf,
+    /// Sleep ntfy after this much quiet; 0 never sleeps.
+    pub idle_minutes: u32,
+}
+
+/// The phone-facing listener. It proxies to `ntfy.server` and verifies a wake
+/// with the owner token before it starts anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontConfig {
+    pub listen: String,
+    pub wake_timeout_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,6 +209,8 @@ pub struct LoggingConfig {
 pub struct Config {
     pub enabled: bool,
     pub ntfy: NtfyConfig,
+    /// The front listener; none means the phone reaches ntfy directly.
+    pub front: Option<FrontConfig>,
     pub project_roots: Vec<PathBuf>,
     pub opencode: OpencodeConfig,
     pub adapter: AdapterConfig,
@@ -206,6 +228,7 @@ pub struct Config {
 const TOP_LEVEL_KEYS: &[&str] = &[
     "enabled",
     "ntfy",
+    "front",
     "projectRoots",
     "opencode",
     "adapter",
@@ -315,7 +338,9 @@ fn defaults() -> Value {
             "tokenFile": DEFAULT_NTFY_TOKEN_FILE,
             "replayWindowMinutes": DEFAULT_REPLAY_WINDOW_MINUTES,
             "maxMessageBytes": DEFAULT_MAX_MESSAGE_BYTES,
+            "native": null,
         },
+        "front": null,
         "projectRoots": [],
         "opencode": {
             "baseUrl": null,
@@ -491,6 +516,13 @@ fn resolve(
         1,
         1_048_576,
     )? as usize;
+    let native = parse_native(ntfy, base_dir, home, &server)?;
+    let front = parse_front(raw.get("front"), &server)?;
+    if front.is_some() && native.is_none() {
+        return Err(ConfigError::new(
+            "config: front needs ntfy.native; the front proxies to the relay-owned backend",
+        ));
+    }
 
     // An empty list is a running relay with no topics; the control path can
     // remove the last root, so the loader must accept what it writes.
@@ -628,7 +660,9 @@ fn resolve(
             token_file: resolve_path(&token_file, base_dir, home)?,
             replay_window_minutes,
             max_message_bytes,
+            native,
         },
+        front,
         project_roots,
         opencode: OpencodeConfig {
             base_url,
@@ -654,6 +688,97 @@ fn resolve(
         config_path,
         unknown_keys,
     })
+}
+
+/// `ntfy.native` or none. A relay-owned child needs a loopback HTTP server,
+/// because it is the same process on the same host and there is no TLS there.
+fn parse_native(
+    ntfy: Option<&Value>,
+    base_dir: &Path,
+    home: Option<&Path>,
+    server: &str,
+) -> Result<Option<NativeConfig>, ConfigError> {
+    let raw = match field(ntfy, "native") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value @ Value::Object(_)) => value,
+        Some(_) => {
+            return Err(ConfigError::new(
+                "config: ntfy.native must be an object or null",
+            ))
+        }
+    };
+    let url = url::Url::parse(server)
+        .map_err(|_| ConfigError::new("config: ntfy.server is not a valid URL"))?;
+    if url.scheme() != "http" || !host_is_loopback(&url) {
+        return Err(ConfigError::new(
+            "config: ntfy.native needs ntfy.server on a loopback http address",
+        ));
+    }
+    reject_unknown_keys(
+        raw.as_object().expect("checked object"),
+        &["binary", "dataDir", "idleMinutes"],
+        "ntfy.native",
+    )?;
+    let default_binary = if cfg!(windows) {
+        "native/ntfy.exe"
+    } else {
+        "native/ntfy"
+    };
+    let binary = match field(Some(raw), "binary") {
+        None => default_binary.to_string(),
+        value => require_string(value, "ntfy.native.binary")?,
+    };
+    let data_dir = match field(Some(raw), "dataDir") {
+        None => "native/data".to_string(),
+        value => require_string(value, "ntfy.native.dataDir")?,
+    };
+    let idle_minutes = match field(Some(raw), "idleMinutes") {
+        None => 35,
+        value => require_integer(value, "ntfy.native.idleMinutes", 0, 1_440)? as u32,
+    };
+    Ok(Some(NativeConfig {
+        binary: resolve_path(&binary, base_dir, home)?,
+        data_dir: resolve_path(&data_dir, base_dir, home)?,
+        idle_minutes,
+    }))
+}
+
+/// `front` or none. The listener faces the private mesh, so the operator picks
+/// the address the mode publishes; validation only rejects a bad address and a
+/// port collision with ntfy itself.
+fn parse_front(value: Option<&Value>, server: &str) -> Result<Option<FrontConfig>, ConfigError> {
+    let raw = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value @ Value::Object(_)) => value,
+        Some(_) => return Err(ConfigError::new("config: front must be an object or null")),
+    };
+    reject_unknown_keys(
+        raw.as_object().expect("checked object"),
+        &["listen", "wakeTimeoutMs"],
+        "front",
+    )?;
+    let listen = require_string(raw.get("listen"), "front.listen")?;
+    let address: std::net::SocketAddr = listen.parse().map_err(|_| {
+        ConfigError::new("config: front.listen must be an address such as [::1]:8810")
+    })?;
+    let upstream = url::Url::parse(server)
+        .map_err(|_| ConfigError::new("config: ntfy.server is not a valid URL"))?;
+    if upstream
+        .port_or_known_default()
+        .is_some_and(|port| port == address.port())
+    {
+        return Err(ConfigError::new(
+            "config: front.listen and ntfy.server share a port",
+        ));
+    }
+    let wake_timeout_ms = match raw.get("wakeTimeoutMs") {
+        None => 20_000,
+        value => require_integer(value, "front.wakeTimeoutMs", 1_000, 120_000)? as u64,
+    };
+    Ok(Some(FrontConfig {
+        listen,
+        wake_timeout_ms,
+    }))
 }
 
 fn require_bool(value: Option<&Value>, name: &str) -> Result<bool, ConfigError> {
@@ -1239,6 +1364,119 @@ mod tests {
         raw["files"] = json!({ "inboxDir": "inbox/files" });
         let config = load_config_from_text(&raw.to_string(), None, &home()).unwrap();
         assert_eq!(config.files.inbox_dir, "inbox/files");
+    }
+
+    #[test]
+    fn native_and_front_are_absent_by_default() {
+        let config = load_config_from_text(&minimal().to_string(), None, &home()).unwrap();
+        assert!(config.ntfy.native.is_none());
+        assert!(config.front.is_none());
+    }
+
+    #[test]
+    fn native_fills_the_default_binary_and_data_folder() {
+        let mut raw = minimal();
+        raw["ntfy"]["server"] = json!("http://127.0.0.1:8811");
+        raw["ntfy"]["native"] = json!({});
+        let config = load_config_from_text(
+            &raw.to_string(),
+            Some(&base().join("ntfy-relay.json")),
+            &home(),
+        )
+        .unwrap();
+        let native = config.ntfy.native.expect("native");
+        let expected = if cfg!(windows) {
+            base().join("native/ntfy.exe")
+        } else {
+            base().join("native/ntfy")
+        };
+        assert_eq!(native.binary, expected);
+        assert_eq!(native.data_dir, base().join("native/data"));
+        assert_eq!(native.idle_minutes, 35);
+    }
+
+    #[test]
+    fn native_paths_resolve_against_the_config_folder() {
+        let mut raw = minimal();
+        raw["ntfy"]["server"] = json!("http://127.0.0.1:8811");
+        raw["ntfy"]["native"] = json!({
+            "binary": "~/ntfy/ntfy",
+            "dataDir": "/var/lib/ntfy",
+            "idleMinutes": 0
+        });
+        let config = load_config_from_text(
+            &raw.to_string(),
+            Some(&base().join("ntfy-relay.json")),
+            &home(),
+        )
+        .unwrap();
+        let native = config.ntfy.native.unwrap();
+        assert_eq!(native.binary, home().join("ntfy/ntfy"));
+        assert_eq!(native.data_dir, PathBuf::from("/var/lib/ntfy"));
+        assert_eq!(native.idle_minutes, 0);
+    }
+
+    #[test]
+    fn native_needs_a_loopback_http_server() {
+        let mut raw = minimal();
+        raw["ntfy"]["server"] = json!("https://ntfy.test");
+        raw["ntfy"]["native"] = json!({});
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("loopback http"), "{error}");
+
+        // Plain HTTP off loopback is refused by the transport rule first.
+        let mut raw = minimal();
+        raw["ntfy"]["server"] = json!("http://203.0.113.10:8811");
+        raw["ntfy"]["native"] = json!({});
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("https"), "{error}");
+    }
+
+    #[test]
+    fn native_and_front_values_are_bounded() {
+        let mut raw = minimal();
+        raw["ntfy"]["server"] = json!("http://127.0.0.1:8811");
+        raw["ntfy"]["native"] = json!({ "idleMinutes": 1441 });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("idleMinutes"), "{error}");
+
+        let mut raw = minimal();
+        raw["front"] = json!({ "listen": "[::1]:8810", "wakeTimeoutMs": 999 });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("wakeTimeoutMs"), "{error}");
+    }
+
+    #[test]
+    fn front_needs_a_native_backend() {
+        let mut raw = minimal();
+        raw["front"] = json!({ "listen": "127.0.0.1:8810" });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("ntfy.native"), "{error}");
+    }
+
+    #[test]
+    fn front_needs_a_parseable_address_that_is_not_the_upstream_port() {
+        let mut raw = minimal();
+        raw["ntfy"]["server"] = json!("http://127.0.0.1:8811");
+        raw["ntfy"]["native"] = json!({});
+        raw["front"] = json!({ "listen": "[::1]:8810" });
+        let config = load_config_from_text(&raw.to_string(), None, &home()).unwrap();
+        let front = config.front.unwrap();
+        assert_eq!(front.listen, "[::1]:8810");
+        assert_eq!(front.wake_timeout_ms, 20_000);
+
+        // The published address is the operator's choice: LAN and VPN modes
+        // need a non-loopback bind.
+        raw["front"] = json!({ "listen": "0.0.0.0:8810" });
+        assert!(load_config_from_text(&raw.to_string(), None, &home()).is_ok());
+
+        raw["front"] = json!({ "listen": "127.0.0.1:8811" });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("share a port"), "{error}");
+
+        raw["front"] = json!({ "listen": "8810" });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("[::1]:8810"), "{error}");
     }
 
     #[test]

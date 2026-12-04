@@ -25,7 +25,7 @@ podman --version
 
 ## 2.2 Initialize the Podman machine
 
-Podman on Windows runs containers in a WSL2 VM. This pulls the VM image, so run it detached with logs:
+Podman on Windows runs containers in a WSL2 VM. The container is a process inside that VM, so `podman machine stop` shuts the VM down and takes the ntfy container with it, and no client can reach ntfy while the machine is down. Keep the machine running whenever the phone must reach the server. This pulls the VM image, so run it detached with logs:
 
 ```powershell
 Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Podman\podman.exe" `

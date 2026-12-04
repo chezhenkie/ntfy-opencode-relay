@@ -403,12 +403,13 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <tr><td><code>no network path detected</code></td><td>no VPN connected, no LAN address</td><td>connect the VPN, or check <code>ipconfig</code>; every path needs an address</td></tr>
 <tr><td>target exited 2 as unavailable</td><td>that VPN is down</td><td>connect it, then rerun with no target to see what is listed</td></tr>
 <tr><td><code>FAIL ... netsh ...</code> exit 4</td><td>shell is not elevated</td><td>rerun from PowerShell started as administrator</td></tr>
+<tr><td><code>Cannot connect to Podman</code> exit 4</td><td>the Podman machine is down</td><td>run <code>podman machine start</code>, then rerun the switch</td></tr>
 <tr><td>the phone cannot connect, health is 200</td><td>phone URL or firewall</td><td>check the URL, then allow inbound TCP 8810 on the private interface</td></tr>
 <tr><td>both <code>tailscale</code> and <code>nord</code> are listed</td><td>both VPNs are up</td><td>disconnect one; the note on the Nord entry says the same</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td><code>baseUrl</code> does not match the phone&#39;s network</td><td>switch to the path the phone is on; links follow <code>baseUrl</code></td></tr>
 <tr><td><code>status</code> exits 3 in vpn mode</td><td>the mesh portproxy entry is absent</td><td>run <code>apply</code> in an elevated shell; nothing else is wrong</td></tr>
 </tbody></table>
-<p>If a switch writes a config and then fails at the health wait, the container is down but the config names the new path. Fix the cause, then run <code>apply</code> again; there is no separate undo step.</p>
+<p>If a switch writes a config and then fails at the health wait, the container is down but the config names the new path. Fix the cause, then run <code>apply</code> again; there is no separate undo step. The switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4.</p>
 <h2><span class="num">9</span>9. Exit codes</h2>
 <div class="rule"></div>
 <p><code>0</code> ok. <code>2</code> invalid config, unknown argument, or unavailable path. <code>3</code> container unhealthy after a switch. <code>4</code> a platform command failed, most often <code>netsh</code> without elevation.</p>

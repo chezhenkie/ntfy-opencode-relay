@@ -257,6 +257,26 @@ Change `ntfy.token` to `{file:~/.config/opencode/ntfy-token.txt}`.
 - There is no OpenCode binary override; the API base URL comes from the service registration or `opencode.baseUrl`.
 - `logging.level` is `debug`, `info`, `warn`, or `error`. `logging.echo` defaults to false because stdout is redirected to a non-rotating file; enable it only for a manual console run.
 
+### 6.2.1 Native backend and front
+
+Both blocks are opt-in; an install that omits them keeps an external ntfy.
+
+```json
+"ntfy": {
+  "server": "http://127.0.0.1:8811",
+  "native": { "binary": "native/ntfy.exe", "dataDir": "native/data", "idleMinutes": 35 }
+},
+"front": { "listen": "100.64.0.10:8810", "wakeTimeoutMs": 20000 }
+```
+
+- `ntfy.native` makes the relay the owner of the ntfy process. It requires `ntfy.server` on a loopback `http` address; that address is the child's listen. `binary` defaults to `native/ntfy.exe` on Windows and `native/ntfy` elsewhere, `dataDir` to `native/data`, and `idleMinutes` to 35 with 0 for never. Relative paths resolve against the config file.
+- At start the relay writes `<dataDir>/server.yml`: the loopback listen, cache and auth database under `dataDir`, deny-all auth, no signup, 1G total and 40M per-file attachments inside the cache database, and the loopback visitor exemption. Attachments stay in the cache database because a separate attachment directory makes ntfy demand a `base-url`, and behind the front ntfy derives links from the forwarded Host header.
+- A missing binary fails the start with `native: <path> is missing; run ntfy-deploy install`. A foreign health answer on the listen address, without the relay's child, is reported as `another ntfy already answers`.
+- `front` adds the phone-facing listener and needs `ntfy.native`. `listen` is any `host:port` the mode publishes; it may not share a port with `ntfy.server`. `wakeTimeoutMs` defaults to 20000.
+- While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, `/v1/health` answers 503 with `{"healthy":false}`, every read answers 503 with `Retry-After: 30` and never wakes, and a write wakes ntfy, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and `auth=` query forms are accepted with a constant-time comparison.
+- Only the relay's publisher and the front wake ntfy. The SSE reader never does: a subscription reconnect while asleep is refused and retried.
+- The process sleeps after `idleMinutes` with no forwarded request and no publish, and stops with the relay.
+
 ### 6.3 Project discovery
 
 - Every 60 seconds and at startup, call `GET /api/project` over HTTP.

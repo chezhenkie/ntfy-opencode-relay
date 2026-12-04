@@ -122,12 +122,13 @@ Rolling back is the same command with the other path, for example `mode tailscal
 | `no network path detected` | no VPN connected, no LAN address | connect the VPN, or check `ipconfig`; every path needs an address |
 | target exited 2 as unavailable | that VPN is down | connect it, then rerun with no target to see what is listed |
 | `FAIL ... netsh ...` exit 4 | shell is not elevated | rerun from PowerShell started as administrator |
+| `Cannot connect to Podman` exit 4 | the Podman machine is down | run `podman machine start`, then rerun the switch |
 | the phone cannot connect, health is 200 | phone URL or firewall | check the URL, then allow inbound TCP 8810 on the private interface |
 | both `tailscale` and `nord` are listed | both VPNs are up | disconnect one; the note on the Nord entry says the same |
 | messages arrive, attachments do not open | `baseUrl` does not match the phone's network | switch to the path the phone is on; links follow `baseUrl` |
 | `status` exits 3 in vpn mode | the mesh portproxy entry is absent | run `apply` in an elevated shell; nothing else is wrong |
 
-If a switch writes a config and then fails at the health wait, the container is down but the config names the new path. Fix the cause, then run `apply` again; there is no separate undo step.
+If a switch writes a config and then fails at the health wait, the container is down but the config names the new path. Fix the cause, then run `apply` again; there is no separate undo step. The switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4.
 
 ## 9. Exit codes
 

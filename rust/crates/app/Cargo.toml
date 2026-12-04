@@ -12,6 +12,7 @@ path = "src/main.rs"
 ntfy-relay-core = { path = "../core" }
 ntfy-relay-control = { path = "../control" }
 ntfy-relay-inbound = { path = "../inbound" }
+ntfy-relay-native = { path = "../native" }
 ntfy-relay-ntfy = { path = "../ntfy" }
 ntfy-relay-opencode = { path = "../opencode" }
 ntfy-relay-outbound = { path = "../outbound" }
@@ -19,7 +20,8 @@ async-trait = "0.1"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+url = "2"
 
 [build-dependencies]
 serde_json = { workspace = true }
