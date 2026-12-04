@@ -1401,7 +1401,7 @@ mod tests {
         raw["ntfy"]["server"] = json!("http://127.0.0.1:8811");
         raw["ntfy"]["native"] = json!({
             "binary": "~/ntfy/ntfy",
-            "dataDir": "/var/lib/ntfy",
+            "dataDir": "data/ntfy",
             "idleMinutes": 0
         });
         let config = load_config_from_text(
@@ -1412,7 +1412,7 @@ mod tests {
         .unwrap();
         let native = config.ntfy.native.unwrap();
         assert_eq!(native.binary, home().join("ntfy/ntfy"));
-        assert_eq!(native.data_dir, PathBuf::from("/var/lib/ntfy"));
+        assert_eq!(native.data_dir, base().join("data/ntfy"));
         assert_eq!(native.idle_minutes, 0);
     }
 
