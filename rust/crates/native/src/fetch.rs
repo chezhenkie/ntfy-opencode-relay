@@ -1,9 +1,10 @@
 //! Install the bundled ntfy binary from the release folder.
 //!
 //! The release carries each upstream archive under `native/` beside the four
-//! executables. Install copies the verified binary into `<root>/native`; a
-//! binary whose checksum matches the pin is never touched again. Nothing is
-//! downloaded here.
+//! executables. Install extracts to a temporary sibling, verifies the bytes,
+//! keeps the outgoing binary as `<binary>.previous`, and only then moves the
+//! verified file into place; a binary whose checksum matches the pin is never
+//! touched again. Nothing is downloaded here.
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -18,6 +19,9 @@ const BUFFER_BYTES: usize = 64 * 1024;
 
 /// The folder inside a release archive that holds the upstream archives.
 pub const RELEASE_DIR: &str = "native";
+
+/// One rollback generation kept beside the placed binary.
+pub const PREVIOUS_SUFFIX: &str = ".previous";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -45,6 +49,11 @@ impl Store {
         self.dir.join(&asset.binary)
     }
 
+    /// The outgoing binary kept by the last replacement.
+    pub fn previous(&self, asset: &Asset) -> PathBuf {
+        previous_path(&self.binary(asset))
+    }
+
     /// True when the binary exists and matches the pinned binary checksum.
     pub fn current(&self, asset: &Asset) -> bool {
         match sha256_file(&self.binary(asset)) {
@@ -68,9 +77,10 @@ impl Store {
         self.install_archive(asset, &archive)
     }
 
-    /// Verifies `archive` against the pin, extracts its binary and verifies the
-    /// extracted bytes. A checksum mismatch leaves the current binary
-    /// untouched; a wrong binary is removed.
+    /// Verifies `archive` against the pin, extracts its binary to a temporary
+    /// sibling, verifies those bytes, then swaps it in. The outgoing binary is
+    /// kept as one `.previous` generation; a checksum mismatch removes only the
+    /// temporary file and leaves the current binary untouched.
     pub fn install_archive(&self, asset: &Asset, archive: &Path) -> Result<Outcome, String> {
         let hash = sha256_file(archive)?;
         if !hash.eq_ignore_ascii_case(&asset.sha256) {
@@ -83,18 +93,54 @@ impl Store {
         fs::create_dir_all(&self.dir)
             .map_err(|error| format!("native: {}: {error}", self.dir.display()))?;
         let binary = self.binary(asset);
-        archive::extract_to(archive, asset.kind, &asset.binary, &binary)?;
-        let binary_hash = sha256_file(&binary)?;
+        let temporary = archive::extract_to_temp(archive, asset.kind, &asset.binary, &binary)?;
+        let binary_hash = match sha256_file(&temporary) {
+            Ok(hash) => hash,
+            Err(error) => {
+                let _ = fs::remove_file(&temporary);
+                return Err(error);
+            }
+        };
         if !binary_hash.eq_ignore_ascii_case(&asset.binary_sha256) {
-            let _ = fs::remove_file(&binary);
+            let _ = fs::remove_file(&temporary);
             return Err(format!(
-                "native: {} binary checksum mismatch: got {binary_hash}, pinned {}",
+                "native: {} binary checksum mismatch: got {binary_hash}, pinned {}; the current binary is unchanged",
                 binary.display(),
                 asset.binary_sha256
             ));
         }
+        let previous = self.previous(asset);
+        let kept = if binary.exists() {
+            let _ = fs::remove_file(&previous);
+            if let Err(error) = fs::rename(&binary, &previous) {
+                let _ = fs::remove_file(&temporary);
+                return Err(format!(
+                    "native: cannot move {} to {}: {error}",
+                    binary.display(),
+                    previous.display()
+                ));
+            }
+            true
+        } else {
+            false
+        };
+        if let Err(error) = archive::commit(&temporary, &binary) {
+            if kept {
+                let _ = fs::rename(&previous, &binary);
+            }
+            return Err(error);
+        }
         Ok(Outcome::Installed)
     }
+}
+
+/// `<binary>.previous`, the one rollback generation beside the placed binary.
+pub fn previous_path(binary: &Path) -> PathBuf {
+    let name = binary
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "ntfy".to_string());
+    binary.with_file_name(format!("{name}{PREVIOUS_SUFFIX}"))
 }
 
 pub fn release_archive(source: &Path, asset: &Asset) -> PathBuf {
@@ -152,18 +198,22 @@ mod tests {
         out.into_inner()
     }
 
-    fn fixture() -> (Vec<u8>, Asset) {
-        let payload = zip_with("pkg/ntfy.exe", b"binary");
+    fn fixture_with(payload: &[u8], file: &str) -> (Vec<u8>, Asset) {
+        let archive = zip_with("pkg/ntfy.exe", payload);
         let asset = Asset {
             os: "windows".to_string(),
             arch: "amd64".to_string(),
-            file: "ntfy_test.zip".to_string(),
-            sha256: hex(&Sha256::digest(&payload)),
-            binary_sha256: hex(&Sha256::digest(b"binary")),
+            file: file.to_string(),
+            sha256: hex(&Sha256::digest(&archive)),
+            binary_sha256: hex(&Sha256::digest(payload)),
             binary: "ntfy.exe".to_string(),
             kind: archive::Kind::Zip,
         };
-        (payload, asset)
+        (archive, asset)
+    }
+
+    fn fixture() -> (Vec<u8>, Asset) {
+        fixture_with(b"binary", "ntfy_test.zip")
     }
 
     /// A release folder with `native/<file>` in it.
@@ -211,17 +261,50 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_binary_is_removed_after_extraction() {
+    fn a_wrong_binary_keeps_the_current_one() {
         let (payload, mut asset) = fixture();
         asset.binary_sha256 =
             "1111111111111111111111111111111111111111111111111111111111111111".to_string();
         let source = release("wrong-binary", &payload, &asset);
         let root = scratch("wrong-binary-root");
+        fs::write(root.join("ntfy.exe"), b"old").unwrap();
         let store = Store::new(root.clone());
         let error = store.install_from_release(&source, &asset).unwrap_err();
         assert!(error.contains("binary checksum mismatch"), "{error}");
-        assert!(!root.join("ntfy.exe").exists());
+        assert_eq!(fs::read(root.join("ntfy.exe")).unwrap(), b"old");
+        assert!(!store.previous(&asset).exists());
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
         let _ = fs::remove_dir_all(&source);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_replacement_keeps_one_previous_generation() {
+        let (first, first_asset) = fixture_with(b"first", "ntfy_first.zip");
+        let (second, second_asset) = fixture_with(b"second", "ntfy_second.zip");
+        let first_source = release("replace-first", &first, &first_asset);
+        let second_source = release("replace-second", &second, &second_asset);
+        let root = scratch("replace-root");
+        let store = Store::new(root.clone());
+
+        store
+            .install_from_release(&first_source, &first_asset)
+            .unwrap();
+        assert_eq!(fs::read(store.binary(&first_asset)).unwrap(), b"first");
+        assert!(!store.previous(&first_asset).exists());
+
+        store
+            .install_from_release(&second_source, &second_asset)
+            .unwrap();
+        assert_eq!(fs::read(store.binary(&second_asset)).unwrap(), b"second");
+        assert_eq!(fs::read(store.previous(&second_asset)).unwrap(), b"first");
+        let _ = fs::remove_dir_all(&first_source);
+        let _ = fs::remove_dir_all(&second_source);
         let _ = fs::remove_dir_all(&root);
     }
 

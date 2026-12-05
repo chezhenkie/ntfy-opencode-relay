@@ -611,12 +611,20 @@ pub fn remove(
 
     if let Some(asset) = native_asset(platform) {
         let binary = paths.root.join(NATIVE_DIR).join(&asset.binary);
-        let label = format!("{NATIVE_DIR}/{}", asset.binary);
-        if binary.exists() {
+        for path in [binary.clone(), fetch::previous_path(&binary)] {
+            if !path.exists() {
+                continue;
+            }
+            let label = format!(
+                "{NATIVE_DIR}/{}",
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            );
             if dry_run {
                 report.push(format!("remove: would delete {label}"));
             } else {
-                match fs::remove_file(&binary) {
+                match fs::remove_file(&path) {
                     Ok(()) => report.push(format!("remove: deleted {label}")),
                     Err(error) => report.push(format!("remove: kept {label}, {error}")),
                 }
@@ -722,11 +730,22 @@ fn install_native_asset(
         Ok(Outcome::Current) => {
             report.push(format!("native: kept {} {}", asset.binary, pin::version()))
         }
-        Ok(Outcome::Installed) => report.push(format!(
-            "native: placed {} {}",
-            asset.binary,
-            pin::version()
-        )),
+        Ok(Outcome::Installed) => {
+            report.push(format!(
+                "native: placed {} {}",
+                asset.binary,
+                pin::version()
+            ));
+            let previous = store.previous(asset);
+            if let Some(name) = previous.file_name() {
+                if previous.is_file() {
+                    report.push(format!(
+                        "native: kept {} as rollback",
+                        name.to_string_lossy()
+                    ));
+                }
+            }
+        }
         Err(error) => {
             return Err(DeployError::Io { detail: error });
         }
@@ -3464,6 +3483,28 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_native_binary_keeps_a_rollback_copy() {
+        let scratch = Scratch::new("native-replace");
+        let (source, root, asset) = native_release(&scratch);
+        let store = Store::new(root.join(NATIVE_DIR));
+        let mut report = InstallReport { lines: Vec::new() };
+        install_native_asset(&store, &source, &asset, false, &mut report).unwrap();
+        fs::write(store.binary(&asset), b"older").unwrap();
+
+        let mut replaced = InstallReport { lines: Vec::new() };
+        install_native_asset(&store, &source, &asset, false, &mut replaced).unwrap();
+        assert_eq!(fs::read(store.binary(&asset)).unwrap(), b"ntfy-binary");
+        assert_eq!(fs::read(store.previous(&asset)).unwrap(), b"older");
+        assert!(
+            replaced
+                .lines
+                .contains(&"native: kept ntfy.exe.previous as rollback".to_string()),
+            "{:?}",
+            replaced.lines
+        );
+    }
+
+    #[test]
     fn a_dry_run_native_step_writes_nothing() {
         let scratch = Scratch::new("native-dry");
         let (source, root, asset) = native_release(&scratch);
@@ -3497,13 +3538,22 @@ mod tests {
         let paths = paths(source, root.clone(), &scratch);
         fs::create_dir_all(root.join(NATIVE_DIR).join("data")).unwrap();
         fs::write(root.join(NATIVE_DIR).join(&asset.binary), b"ntfy").unwrap();
+        fs::write(
+            root.join(NATIVE_DIR).join("ntfy.exe.previous"),
+            b"older ntfy",
+        )
+        .unwrap();
         fs::write(root.join(NATIVE_DIR).join("data").join("auth.db"), b"db").unwrap();
 
         let report = remove(&windows_runner(), Platform::Windows, &paths, false).unwrap();
         assert!(!root.join(NATIVE_DIR).join(&asset.binary).exists());
+        assert!(!root.join(NATIVE_DIR).join("ntfy.exe.previous").exists());
         assert!(root.join(NATIVE_DIR).join("data").join("auth.db").exists());
         assert!(report
             .lines
             .contains(&format!("remove: deleted {NATIVE_DIR}/ntfy.exe")));
+        assert!(report
+            .lines
+            .contains(&format!("remove: deleted {NATIVE_DIR}/ntfy.exe.previous")));
     }
 }

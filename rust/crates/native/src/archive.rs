@@ -33,10 +33,16 @@ impl Kind {
 /// sized limit.
 pub const MAX_MEMBER_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Extracts the first member whose file name equals `member` into `dest`.
-/// Bytes land in a temporary sibling first, so a failed extraction never leaves
-/// a partial binary at the path the relay starts.
-pub fn extract_to(archive: &Path, kind: Kind, member: &str, dest: &Path) -> Result<(), String> {
+/// Extracts the first member whose file name equals `member` into a temporary
+/// sibling of `dest` and returns that path. The caller verifies the bytes and
+/// commits them, so a failed or wrong extraction never touches the path the
+/// relay starts.
+pub fn extract_to_temp(
+    archive: &Path,
+    kind: Kind,
+    member: &str,
+    dest: &Path,
+) -> Result<PathBuf, String> {
     let temporary = temporary_path(dest);
     let result = match kind {
         Kind::Zip => copy_zip_member(archive, member, &temporary),
@@ -50,10 +56,14 @@ pub fn extract_to(archive: &Path, kind: Kind, member: &str, dest: &Path) -> Resu
         let _ = fs::remove_file(&temporary);
         return Err(format!("extract: {}: {error}", temporary.display()));
     }
-    // Windows refuses a rename onto an existing file.
-    let _ = fs::remove_file(dest);
-    fs::rename(&temporary, dest).map_err(|error| {
-        let _ = fs::remove_file(&temporary);
+    Ok(temporary)
+}
+
+/// Renames a verified temporary file onto `dest` and marks it executable on
+/// Unix. The caller has already moved any file at `dest` aside.
+pub fn commit(temporary: &Path, dest: &Path) -> Result<(), String> {
+    fs::rename(temporary, dest).map_err(|error| {
+        let _ = fs::remove_file(temporary);
         format!("extract: rename to {}: {error}", dest.display())
     })?;
     #[cfg(unix)]
@@ -218,7 +228,7 @@ fn extract_memory(archive: &[u8], kind: Kind, member: &str, dest: &Path) -> Resu
     match result {
         Ok(()) => {
             let _ = fs::remove_file(dest);
-            fs::rename(&temporary, dest).map_err(|error| format!("extract: rename: {error}"))
+            commit(&temporary, dest)
         }
         Err(error) => {
             let _ = fs::remove_file(&temporary);
