@@ -106,11 +106,13 @@ impl AuthConfig {
         }
     }
 
-    /// An absolute path is used as written; a relative one sits under the
-    /// install root, which is where install writes it.
+    /// A path with a root component is used as written; a relative one sits
+    /// under the install root, which is where install writes it. On Windows a
+    /// leading separator is a root without a drive, and joining it would move
+    /// the path to the current drive.
     pub fn resolve_path(root: &Path, value: &str) -> PathBuf {
         let path = Path::new(value);
-        if path.is_absolute() {
+        if path.has_root() {
             path.to_path_buf()
         } else {
             root.join(path)

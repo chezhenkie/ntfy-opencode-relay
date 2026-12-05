@@ -105,8 +105,9 @@ impl Drop for ServerChild {
     }
 }
 
-/// Reads `auth-file` from the flat server config the relay writes. A relative
-/// path sits beside the config, which is the folder ntfy runs in.
+/// Reads `auth-file` from the flat server config the relay writes. A path with
+/// a root component is used as written; a relative path sits beside the
+/// config, which is the folder ntfy runs in.
 pub fn auth_file_of(config: &Path, data_dir: &Path) -> Result<PathBuf, AuthError> {
     let text = fs::read_to_string(config)
         .map_err(|error| AuthError::io(format!("native: {}: {error}", config.display())))?;
@@ -119,7 +120,7 @@ pub fn auth_file_of(config: &Path, data_dir: &Path) -> Result<PathBuf, AuthError
             break;
         }
         let path = Path::new(&value);
-        return Ok(if path.is_absolute() {
+        return Ok(if path.has_root() {
             path.to_path_buf()
         } else {
             data_dir.join(path)
@@ -163,19 +164,30 @@ mod tests {
     fn auth_file_is_read_from_the_server_config() {
         let dir = TempDir::new("server-auth-file");
         let config = dir.path().join("server.yml");
-        for (line, expected) in [
-            ("auth-file: '/srv/data/auth.db'\n", "/srv/data/auth.db"),
-            ("auth-file: \"/srv/data/auth.db\"\n", "/srv/data/auth.db"),
-            ("auth-file: /srv/data/auth.db\n", "/srv/data/auth.db"),
-            ("auth-file: '/srv/it''s/auth.db'\n", "/srv/it's/auth.db"),
+        let absolute = dir.path().join("data").join("auth.db");
+        let text = absolute.display().to_string();
+        for line in [
+            format!("auth-file: '{text}'\n"),
+            format!("auth-file: \"{text}\"\n"),
+            format!("auth-file: {text}\n"),
         ] {
-            write(&config, line);
+            write(&config, &line);
             assert_eq!(
                 auth_file_of(&config, dir.path()).unwrap(),
-                PathBuf::from(expected),
+                absolute,
                 "{line}"
             );
         }
+    }
+
+    #[test]
+    fn a_single_quoted_path_is_unescaped() {
+        let dir = TempDir::new("server-auth-quote");
+        let config = dir.path().join("server.yml");
+        let absolute = dir.path().join("it's").join("auth.db");
+        let quoted = absolute.display().to_string().replace('\'', "''");
+        write(&config, &format!("auth-file: '{quoted}'\n"));
+        assert_eq!(auth_file_of(&config, dir.path()).unwrap(), absolute);
     }
 
     #[test]
