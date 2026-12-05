@@ -129,7 +129,7 @@ Protocols:
 | surface | where | direction |
 |---|---|---|
 | REST | ntfy server: `POST /<topic>` to publish, `PUT` for files, `GET /v1/health` | relay to ntfy |
-| REST | OpenCode server: `/api/session/<id>/prompt`, `/api/session/<id>/message`, `/api/session/<id>/permission`, `/api/skill` | relay to OpenCode |
+| REST | OpenCode server: `/api/session/<id>/prompt`, `/api/session/<id>/message`, `/api/session/<id>/permission`, `/api/session/<id>/compact`, `/api/skill` | relay to OpenCode |
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
 | MCP | `ntfy-relay mcp` on stdio, one tool `send_file` | OpenCode calls the relay |
 

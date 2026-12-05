@@ -422,7 +422,7 @@ A command is a known name, matched case-insensitively after trim. Leading-slash 
 
 `/usr/bin/env is missing` is a prompt. `/nope` is a prompt. A command without its required argument gets a usage ack.
 
-Every OpenCode desktop command, with its aliases, answers the unknown-action ack: `/agent`, `/agents`, `/auth`, `/automation`, `/btw`, `/cd`, `/clear`, `/connect`, `/continue`, `/copy`, `/debug`, `/diff`, `/editor`, `/effort`, `/exit`, `/export`, `/fast`, `/find`, `/fork`, `/goal`, `/highlights`, `/init`, `/login`, `/mcp`, `/mcps`, `/model`, `/models`, `/open`, `/pair`, `/plugins`, `/project`, `/projects`, `/q`, `/quit`, `/redo`, `/reload`, `/rename`, `/restart`, `/resume`, `/review`, `/settings`, `/skills`, `/speed`, `/stats`, `/terminal`, `/themes`, `/thinking`, `/timeline`, `/undo`, `/update`, `/usage`, `/variants`, `/web`, and `/worktrees`.
+These OpenCode desktop commands, with their aliases, answer the unknown-action ack: `/agent`, `/agents`, `/auth`, `/automation`, `/btw`, `/cd`, `/clear`, `/connect`, `/continue`, `/copy`, `/debug`, `/diff`, `/editor`, `/effort`, `/exit`, `/export`, `/fast`, `/find`, `/fork`, `/goal`, `/highlights`, `/init`, `/login`, `/mcp`, `/mcps`, `/model`, `/models`, `/open`, `/pair`, `/plugins`, `/project`, `/projects`, `/q`, `/quit`, `/redo`, `/reload`, `/rename`, `/restart`, `/resume`, `/review`, `/settings`, `/skills`, `/speed`, `/stats`, `/terminal`, `/themes`, `/thinking`, `/timeline`, `/undo`, `/update`, `/usage`, `/variants`, `/web`, and `/worktrees`. A user-defined command is not in the list and is delivered as a prompt.
 
 ## 7. Message formats
 
@@ -476,7 +476,9 @@ Unit and integration tests run with `cargo test`. The workspace holds 891 tests 
 - State: corrupt JSON is quarantined; writes are compact.
 - Publish: application timeout aborts a stalled request; ack bodies are clamped to 3400 bytes.
 - Attachments: HTTP, HTTPS-to-HTTP redirect, and more than 3 redirects are rejected.
-- Commands: case-insensitive known names; unknown leading-slash text becomes a prompt.
+- Commands: case-insensitive known names; leading-slash text that is not a command or a desktop-only verb becomes a prompt, and a desktop-only verb answers the unknown-action ack.
+- Skills: known and unknown mentions, the longest id, duplicates, UTF-16 offsets, and no lookup without `@`.
+- Compact: the routed session receives the compaction, no prompt is sent, and the ack names the title.
 - Discovery: changed project IDs refresh without a resubscribe; more than 150 topics keeps the newest 150.
 - SSE: CRLF split across chunk boundaries still produces one event.
 
@@ -497,6 +499,9 @@ Live acceptance:
 11. Relay restart does not re-execute an already processed message.
 12. Reboot with no TUI: first phone message still reaches the session.
 13. Tests pass in CI on Linux and Windows; `cfg(unix)` tests do not run on Windows.
+14. `/compact` steers a compaction on the routed session and acks `compaction queued to <title>`.
+15. `@anikit` on a phone prompt writes the skill chip and body; an unknown id stays text.
+16. A desktop-only command such as `/btw` answers the unknown-action ack and starts no turn.
 
 Acceptance criteria:
 

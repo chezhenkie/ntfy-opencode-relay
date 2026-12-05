@@ -680,7 +680,7 @@ zip 7z tar gz</code></pre>
 <tr><td><code>/answer &lt;text&gt;</code></td><td>Cancel the newest live question form with the text as its reason</td></tr>
 </tbody></table>
 <p><code>/usr/bin/env is missing</code> is a prompt. <code>/nope</code> is a prompt. A command without its required argument gets a usage ack.</p>
-<p>Every OpenCode desktop command, with its aliases, answers the unknown-action ack: <code>/agent</code>, <code>/agents</code>, <code>/auth</code>, <code>/automation</code>, <code>/btw</code>, <code>/cd</code>, <code>/clear</code>, <code>/connect</code>, <code>/continue</code>, <code>/copy</code>, <code>/debug</code>, <code>/diff</code>, <code>/editor</code>, <code>/effort</code>, <code>/exit</code>, <code>/export</code>, <code>/fast</code>, <code>/find</code>, <code>/fork</code>, <code>/goal</code>, <code>/highlights</code>, <code>/init</code>, <code>/login</code>, <code>/mcp</code>, <code>/mcps</code>, <code>/model</code>, <code>/models</code>, <code>/open</code>, <code>/pair</code>, <code>/plugins</code>, <code>/project</code>, <code>/projects</code>, <code>/q</code>, <code>/quit</code>, <code>/redo</code>, <code>/reload</code>, <code>/rename</code>, <code>/restart</code>, <code>/resume</code>, <code>/review</code>, <code>/settings</code>, <code>/skills</code>, <code>/speed</code>, <code>/stats</code>, <code>/terminal</code>, <code>/themes</code>, <code>/thinking</code>, <code>/timeline</code>, <code>/undo</code>, <code>/update</code>, <code>/usage</code>, <code>/variants</code>, <code>/web</code>, and <code>/worktrees</code>.</p>
+<p>These OpenCode desktop commands, with their aliases, answer the unknown-action ack: <code>/agent</code>, <code>/agents</code>, <code>/auth</code>, <code>/automation</code>, <code>/btw</code>, <code>/cd</code>, <code>/clear</code>, <code>/connect</code>, <code>/continue</code>, <code>/copy</code>, <code>/debug</code>, <code>/diff</code>, <code>/editor</code>, <code>/effort</code>, <code>/exit</code>, <code>/export</code>, <code>/fast</code>, <code>/find</code>, <code>/fork</code>, <code>/goal</code>, <code>/highlights</code>, <code>/init</code>, <code>/login</code>, <code>/mcp</code>, <code>/mcps</code>, <code>/model</code>, <code>/models</code>, <code>/open</code>, <code>/pair</code>, <code>/plugins</code>, <code>/project</code>, <code>/projects</code>, <code>/q</code>, <code>/quit</code>, <code>/redo</code>, <code>/reload</code>, <code>/rename</code>, <code>/restart</code>, <code>/resume</code>, <code>/review</code>, <code>/settings</code>, <code>/skills</code>, <code>/speed</code>, <code>/stats</code>, <code>/terminal</code>, <code>/themes</code>, <code>/thinking</code>, <code>/timeline</code>, <code>/undo</code>, <code>/update</code>, <code>/usage</code>, <code>/variants</code>, <code>/web</code>, and <code>/worktrees</code>. A user-defined command is not in the list and is delivered as a prompt.</p>
 <h2><span class="num">7</span>7. Message formats</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Source</th><th>Tag</th><th>Priority</th><th>Title</th><th>Body</th></tr></thead><tbody>
@@ -733,7 +733,9 @@ zip 7z tar gz</code></pre>
 <li>State: corrupt JSON is quarantined; writes are compact.</li>
 <li>Publish: application timeout aborts a stalled request; ack bodies are clamped to 3400 bytes.</li>
 <li>Attachments: HTTP, HTTPS-to-HTTP redirect, and more than 3 redirects are rejected.</li>
-<li>Commands: case-insensitive known names; unknown leading-slash text becomes a prompt.</li>
+<li>Commands: case-insensitive known names; leading-slash text that is not a command or a desktop-only verb becomes a prompt, and a desktop-only verb answers the unknown-action ack.</li>
+<li>Skills: known and unknown mentions, the longest id, duplicates, UTF-16 offsets, and no lookup without <code>@</code>.</li>
+<li>Compact: the routed session receives the compaction, no prompt is sent, and the ack names the title.</li>
 <li>Discovery: changed project IDs refresh without a resubscribe; more than 150 topics keeps the newest 150.</li>
 <li>SSE: CRLF split across chunk boundaries still produces one event.</li>
 </ul>
@@ -753,6 +755,9 @@ zip 7z tar gz</code></pre>
 <li>Relay restart does not re-execute an already processed message.</li>
 <li>Reboot with no TUI: first phone message still reaches the session.</li>
 <li>Tests pass in CI on Linux and Windows; <code>cfg(unix)</code> tests do not run on Windows.</li>
+<li><code>/compact</code> steers a compaction on the routed session and acks <code>compaction queued to &lt;title&gt;</code>.</li>
+<li><code>@anikit</code> on a phone prompt writes the skill chip and body; an unknown id stays text.</li>
+<li>A desktop-only command such as <code>/btw</code> answers the unknown-action ack and starts no turn.</li>
 </ol>
 <p>Acceptance criteria:</p>
 <ul>
