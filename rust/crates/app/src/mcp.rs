@@ -5,15 +5,18 @@
 //! folder name is the topic. The tool calls `outbound::files::send_file`
 //! directly: no daemon, no lock, no state, and a send is never dropped by the
 //! outbound queue. Policy code is shared with the daemon, so the two paths
-//! cannot drift.
+//! cannot drift. The config is re-read on every tool call: a root with a front
+//! publishes through the front, so a send wakes and holds ntfy like a phone
+//! write, and a rotated token reaches a running process without a reload.
 //!
 //! Protocol: newline-delimited JSON-RPC 2.0 on stdin and stdout. Only stdout
 //! carries protocol frames; startup errors go to stderr.
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use ntfy_relay_core::config::load_config;
+use ntfy_relay_core::config::{load_config, Config};
 use ntfy_relay_ntfy::http::{ReqwestTransport, Transport};
 use ntfy_relay_ntfy::publish::{NtfyServer, Publisher};
 use ntfy_relay_outbound::files::{send_file, SendFileInput, SendFileOutcome};
@@ -41,41 +44,25 @@ const INVALID_PARAMS: i64 = -32602;
 pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 struct Server {
-    publisher: Publisher,
-    /// Re-read per tool call so a control root change reaches a running
-    /// session without an MCP or relay restart.
+    transport: Arc<dyn Transport>,
+    /// Re-read per tool call so a control root change, a front and a rotated
+    /// token reach a running session without an MCP or relay restart.
     config_path: PathBuf,
     project_root: PathBuf,
 }
 
-/// Reads the config and token, resolves the project from the process working
-/// directory, and serves until stdin closes.
+/// Checks the config at startup, resolves the project from the process working
+/// directory, and serves until stdin closes. The publish target and the token
+/// are read again on every tool call.
 pub async fn run(config_path: PathBuf) -> Result<(), String> {
-    let config = load_config(&config_path).map_err(|error| error.to_string())?;
-    let server = NtfyServer::parse(&config.ntfy.server)
-        .map_err(|error| format!("config: ntfy.server: {error}"))?;
-    let token = std::fs::read_to_string(&config.ntfy.token_file)
-        .map_err(|error| {
-            format!(
-                "cannot read token file {}: {error}",
-                config.ntfy.token_file.display()
-            )
-        })?
-        .trim()
-        .to_string();
-    if token.len() < 10 {
-        return Err(format!(
-            "token file {} is empty or too short",
-            config.ntfy.token_file.display()
-        ));
-    }
+    load_config(&config_path).map_err(|error| error.to_string())?;
     let project_root = std::env::current_dir().map_err(|error| {
         format!("cannot resolve the project directory from the working directory: {error}")
     })?;
-    let transport: std::sync::Arc<dyn Transport> =
-        std::sync::Arc::new(ReqwestTransport::new().map_err(|error| error.to_string())?);
+    let transport: Arc<dyn Transport> =
+        Arc::new(ReqwestTransport::new().map_err(|error| error.to_string())?);
     let server = Server {
-        publisher: Publisher::new(server, Some(token), transport),
+        transport,
         config_path,
         project_root,
     };
@@ -216,8 +203,8 @@ impl Server {
             .get("message")
             .and_then(Value::as_str)
             .map(str::to_string);
-        let roots = match load_config(&self.config_path) {
-            Ok(config) => config.project_roots,
+        let config = match load_config(&self.config_path) {
+            Ok(config) => config,
             Err(error) => {
                 return Ok(tool_frame(
                     format!("Not sent: relay config could not be read ({error})."),
@@ -225,9 +212,13 @@ impl Server {
                 ));
             }
         };
+        let publisher = match publisher_for(&config, self.transport.clone()) {
+            Ok(publisher) => publisher,
+            Err(error) => return Ok(tool_frame(format!("Not sent: {error}."), true)),
+        };
         let outcome = send_file(
-            &self.publisher,
-            &roots,
+            &publisher,
+            &config.project_roots,
             &self.project_root,
             &SendFileInput { path, message },
         )
@@ -237,6 +228,34 @@ impl Server {
         let is_error = matches!(outcome, SendFileOutcome::Refused(_));
         Ok(tool_frame(outcome.content(), is_error))
     }
+}
+
+/// The publish target for the current config. A front is the phone-facing
+/// listener, so a send is an authenticated write there and the front wakes ntfy
+/// and holds the request; a root without a front keeps the backend address.
+/// The token file is read again here, on every call.
+fn publisher_for(config: &Config, transport: Arc<dyn Transport>) -> Result<Publisher, String> {
+    let raw = match &config.front {
+        Some(front) => format!("http://{}", front.listen),
+        None => config.ntfy.server.clone(),
+    };
+    let server = NtfyServer::parse(&raw).map_err(|error| format!("ntfy target {raw}: {error}"))?;
+    let token = std::fs::read_to_string(&config.ntfy.token_file)
+        .map_err(|error| {
+            format!(
+                "cannot read token file {}: {error}",
+                config.ntfy.token_file.display()
+            )
+        })?
+        .trim()
+        .to_string();
+    if token.len() < 10 {
+        return Err(format!(
+            "token file {} is empty or too short",
+            config.ntfy.token_file.display()
+        ));
+    }
+    Ok(Publisher::new(server, Some(token), transport))
 }
 
 /// Result frame for one tool call; the tool reports refusals as text.
@@ -300,6 +319,136 @@ fn error_response(id: Value, code: i64, message: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bytes::Bytes;
+    use ntfy_relay_ntfy::http::{HttpError, HttpRequest, HttpResponse};
+    use std::fs;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Recorder {
+        requests: Mutex<Vec<HttpRequest>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Transport for Recorder {
+        async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
+            self.requests.lock().unwrap().push(request);
+            Ok(HttpResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: Bytes::new(),
+            })
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ntfy-mcp-unit-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn config_file(
+        dir: &Path,
+        server: &str,
+        token: &Path,
+        root: &Path,
+        front: Option<&str>,
+    ) -> PathBuf {
+        let mut value = json!({
+            "ntfy": { "server": server, "tokenFile": token },
+            "projectRoots": [root],
+        });
+        if let Some(listen) = front {
+            // A front only exists over the relay-owned backend.
+            value["ntfy"]["native"] = json!({});
+            value["front"] = json!({ "listen": listen });
+        }
+        let path = dir.join("config.json");
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn the_front_is_the_publish_target_and_the_backend_is_the_fallback() {
+        let dir = scratch("target");
+        let token = dir.join("token.txt");
+        fs::write(&token, "token-1234567890").unwrap();
+        let root = dir.join("proj");
+        fs::create_dir_all(&root).unwrap();
+        for (listen, expected) in [
+            ("127.0.0.1:8810", "http://127.0.0.1:8810/"),
+            ("[::1]:8810", "http://[::1]:8810/"),
+        ] {
+            let path = config_file(&dir, "http://127.0.0.1:8811", &token, &root, Some(listen));
+            let config = load_config(&path).unwrap();
+            let transport: Arc<dyn Transport> = Arc::new(Recorder::default());
+            let publisher = publisher_for(&config, transport).unwrap();
+            assert_eq!(publisher.server().as_str(), expected);
+        }
+        let path = config_file(&dir, "http://127.0.0.1:8811", &token, &root, None);
+        let config = load_config(&path).unwrap();
+        let transport: Arc<dyn Transport> = Arc::new(Recorder::default());
+        let publisher = publisher_for(&config, transport).unwrap();
+        assert_eq!(publisher.server().as_str(), "http://127.0.0.1:8811/");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_tool_call_uses_the_front_and_rereads_the_token() {
+        let dir = scratch("call");
+        let project = dir.join("mcp-proj");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("note.md"), b"hello").unwrap();
+        let token = dir.join("token.txt");
+        fs::write(&token, "first-token-123456").unwrap();
+        let config_path = config_file(
+            &dir,
+            "http://127.0.0.1:18811",
+            &token,
+            &project,
+            Some("127.0.0.1:18810"),
+        );
+        let recorder = Arc::new(Recorder::default());
+        let transport: Arc<dyn Transport> = recorder.clone();
+        let server = Server {
+            transport,
+            config_path,
+            project_root: project.clone(),
+        };
+        let params = json!({ "name": TOOL_NAME, "arguments": { "path": "note.md" } });
+
+        let reply = server.call_tool(&params).await.unwrap();
+        assert_eq!(reply["isError"], false, "{reply}");
+        {
+            let requests = recorder.requests.lock().unwrap();
+            assert_eq!(requests.len(), 1);
+            assert!(
+                requests[0]
+                    .url
+                    .starts_with("http://127.0.0.1:18810/mcp-proj?"),
+                "{}",
+                requests[0].url
+            );
+            assert_eq!(
+                requests[0].header_value("authorization"),
+                Some("Bearer first-token-123456")
+            );
+        }
+
+        // A rotation while the process runs reaches the next call.
+        fs::write(&token, "second-token-abcdef").unwrap();
+        let reply = server.call_tool(&params).await.unwrap();
+        assert_eq!(reply["isError"], false, "{reply}");
+        let requests = recorder.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[1].header_value("authorization"),
+            Some("Bearer second-token-abcdef")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_handshake_echoes_a_known_revision_and_falls_back_otherwise() {
