@@ -16,6 +16,18 @@ const LOG_LIMIT: u64 = 1024 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_GRACE: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(100);
+/// Probes before a start may claim the port. A listener that is still coming
+/// up can lose the first request; a port that answers an unhealthy body is
+/// not retried.
+const FOREIGN_PROBES: u32 = 3;
+const FOREIGN_RETRY: Duration = Duration::from_millis(50);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Health {
+    Up,
+    Down,
+    Unreachable,
+}
 
 #[derive(Debug, Clone)]
 pub struct Spec {
@@ -111,15 +123,32 @@ impl Child {
     /// unreachable port, an unparsable body or `"healthy":false` is unhealthy.
     /// The field is read, not the text, so a detail string cannot pass.
     pub fn healthy(&self) -> bool {
+        matches!(self.probe(), Health::Up)
+    }
+
+    /// Three answers, because the start guard must tell a listener that is
+    /// briefly unreachable from a port that answered an unhealthy body.
+    fn probe(&self) -> Health {
         let Some(url) = &self.spec.health_url else {
-            return false;
+            return Health::Unreachable;
         };
         match self.client.get(url).send() {
-            Ok(response) if response.status().is_success() => response.text().is_ok_and(|body| {
-                serde_json::from_str::<serde_json::Value>(&body)
-                    .is_ok_and(|value| value.get("healthy") == Some(&serde_json::Value::Bool(true)))
-            }),
-            _ => false,
+            Ok(response) if response.status().is_success() => {
+                match response
+                    .text()
+                    .ok()
+                    .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
+                {
+                    Some(value) if value.get("healthy") == Some(&serde_json::Value::Bool(true)) => {
+                        Health::Up
+                    }
+                    Some(_) => Health::Down,
+                    // A 200 that is not the health document is not an answer.
+                    None => Health::Unreachable,
+                }
+            }
+            Ok(_) => Health::Down,
+            Err(_) => Health::Unreachable,
         }
     }
 
@@ -191,9 +220,22 @@ impl Child {
             .ok_or_else(|| "ntfy: this spec has no health URL".to_string())?;
         if !self.running() {
             // A responder without our child is a foreign ntfy on the same port;
-            // starting ours would fail on the bind, so name the conflict.
-            if self.healthy() {
-                return Err(format!("another ntfy already answers {health_url}"));
+            // starting ours would fail on the bind, so name the conflict. A
+            // just-bound listener can miss the first probe, so an unreachable
+            // port is retried before it counts as free.
+            let mut probe = 0;
+            loop {
+                match self.probe() {
+                    Health::Up => return Err(format!("another ntfy already answers {health_url}")),
+                    Health::Down => break,
+                    Health::Unreachable => {
+                        probe += 1;
+                        if probe >= FOREIGN_PROBES {
+                            break;
+                        }
+                        std::thread::sleep(FOREIGN_RETRY);
+                    }
+                }
             }
             self.start()?;
         }
@@ -422,8 +464,17 @@ mod tests {
             Self::sequence(vec![body])
         }
 
+        /// Closes the first connection without a response, then answers.
+        fn drop_first(body: &'static str) -> Self {
+            Self::with_drop_first(vec![body], true)
+        }
+
         /// Answers each request with the next body; the last body repeats.
         fn sequence(bodies: Vec<&'static str>) -> Self {
+            Self::with_drop_first(bodies, false)
+        }
+
+        fn with_drop_first(bodies: Vec<&'static str>, drop_first: bool) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             listener.set_nonblocking(true).unwrap();
             let port = listener.local_addr().unwrap().port();
@@ -431,11 +482,16 @@ mod tests {
             let flag = stop.clone();
             let bodies = Arc::new(std::sync::Mutex::new(bodies));
             let handle = std::thread::spawn(move || {
+                let mut dropped = false;
                 while !flag.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
                             let mut buffer = [0u8; 1024];
                             let _ = stream.read(&mut buffer);
+                            if drop_first && !dropped {
+                                dropped = true;
+                                continue;
+                            }
                             let body = {
                                 let mut list = bodies.lock().unwrap();
                                 if list.len() > 1 {
@@ -708,6 +764,19 @@ mod tests {
     fn a_foreign_listener_is_named_instead_of_starting_a_second_child() {
         let dir = scratch("foreign");
         let server = HealthServer::start("{\"healthy\":true}");
+        let mut child = Child::new(spec(&dir, sleeper(), server.url())).unwrap();
+        let error = child
+            .ensure_healthy(Duration::from_millis(300))
+            .unwrap_err();
+        assert!(error.contains("already answers"), "{error}");
+        assert!(child.pid().is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lost_first_probe_does_not_start_a_second_child() {
+        let dir = scratch("lost-probe");
+        let server = HealthServer::drop_first("{\"healthy\":true}");
         let mut child = Child::new(spec(&dir, sleeper(), server.url())).unwrap();
         let error = child
             .ensure_healthy(Duration::from_millis(300))

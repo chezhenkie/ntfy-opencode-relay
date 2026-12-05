@@ -456,7 +456,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 
 ## 10. Testing
 
-Unit and integration tests run with `cargo test`. The workspace holds 890 tests at 0.6.15: 151 in `deploy`, 104 in `outbound`, 97 in `inbound`, 140 in `app`, 121 in `core`, 65 in `ntfy`, 59 in `opencode`, 49 in `native`, 35 in `control`, 47 in `auth`, and 22 in `admin`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
+Unit and integration tests run with `cargo test`. The workspace holds 891 tests at 0.6.15: 151 in `deploy`, 104 in `outbound`, 97 in `inbound`, 140 in `app`, 121 in `core`, 65 in `ntfy`, 59 in `opencode`, 50 in `native`, 35 in `control`, 47 in `auth`, and 22 in `admin`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
 
 - Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.
 - Filter: `oc-out`, stale, oversized, empty, attachment-only, duplicate ID.
