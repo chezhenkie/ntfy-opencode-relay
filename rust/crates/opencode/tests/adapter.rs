@@ -12,13 +12,14 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use ntfy_relay_core::adapter::{
     AdapterError, Capability, Delivery as CoreDelivery, FormApi, NewSession, Permission,
-    PermissionApi, PermissionDecision, ProjectEntry, PromptFile, PromptRequest, Session,
-    SessionApi,
+    PermissionApi, PermissionDecision, ProjectEntry, PromptFile, PromptRequest, PromptSkill,
+    Session, SessionApi, Skill,
 };
 use ntfy_relay_opencode::adapter::{clean_title, OpenCodeAdapter};
 use ntfy_relay_opencode::api::{
     Api, ApiError, CreateSession, Delivery, MessagePage, ModelRef, PermissionInfo,
-    PromptFile as ApiPromptFile, ReplyDecision, SessionInfo, SessionTime,
+    PromptFile as ApiPromptFile, PromptSkill as ApiPromptSkill, ReplyDecision, SessionInfo,
+    SessionTime, SkillInfo,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +38,8 @@ struct PromptRecord {
     files: Vec<ApiPromptFile>,
 }
 
+type RecordedSkill = (String, usize, usize, String);
+
 #[derive(Default)]
 struct FakeApi {
     sessions: Mutex<HashMap<String, Vec<SessionInfo>>>,
@@ -49,7 +52,11 @@ struct FakeApi {
     replies: Mutex<Vec<(String, String, ReplyDecision)>>,
     forms: Mutex<Vec<(String, String, String)>>,
     prompts: Mutex<Vec<PromptRecord>>,
+    prompt_skills: Mutex<Vec<Vec<RecordedSkill>>>,
     prompt_failures: Mutex<VecDeque<u16>>,
+    skills: Mutex<Vec<SkillInfo>>,
+    skill_dirs: Mutex<Vec<String>>,
+    compacts: Mutex<Vec<String>>,
 }
 
 impl FakeApi {
@@ -155,6 +162,40 @@ impl Api for FakeApi {
             Some(status) => Err(ApiError::with_status(status, format!("HTTP {status}"))),
             None => Ok(()),
         }
+    }
+
+    async fn prompt_with_skills(
+        &self,
+        session_id: &str,
+        text: &str,
+        delivery: Delivery,
+        files: &[ApiPromptFile],
+        skills: &[ApiPromptSkill<'_>],
+    ) -> Result<(), ApiError> {
+        self.prompt_skills.lock().unwrap().push(
+            skills
+                .iter()
+                .map(|skill| {
+                    (
+                        skill.id.to_string(),
+                        skill.mention.start,
+                        skill.mention.end,
+                        skill.mention.text.to_string(),
+                    )
+                })
+                .collect(),
+        );
+        self.prompt(session_id, text, delivery, files).await
+    }
+
+    async fn skills(&self, directory: &str) -> Result<Vec<SkillInfo>, ApiError> {
+        self.skill_dirs.lock().unwrap().push(directory.to_string());
+        Ok(self.skills.lock().unwrap().clone())
+    }
+
+    async fn compact(&self, session_id: &str) -> Result<(), ApiError> {
+        self.compacts.lock().unwrap().push(session_id.to_string());
+        Ok(())
     }
 
     async fn permissions(&self, session_id: &str) -> Result<Vec<PermissionInfo>, ApiError> {
@@ -447,6 +488,7 @@ async fn prompt_builds_the_node_body_and_does_not_retry_5xx() {
             text: "read this",
             delivery: CoreDelivery::Queue,
             files: &files,
+            skills: &[],
         })
         .await
         .unwrap_err();
@@ -477,6 +519,7 @@ async fn a_connect_failure_is_retried() {
             text: "hello",
             delivery: CoreDelivery::Queue,
             files: &[],
+            skills: &[],
         })
         .await
         .unwrap();
@@ -498,6 +541,7 @@ async fn a_429_is_retried() {
             text: "hello",
             delivery: CoreDelivery::Queue,
             files: &[],
+            skills: &[],
         })
         .await
         .unwrap();
@@ -516,6 +560,7 @@ async fn prompt_does_not_retry_4xx_and_keeps_the_status() {
             text: "hello",
             delivery: CoreDelivery::Steer,
             files: &[],
+            skills: &[],
         })
         .await
         .unwrap_err();
@@ -533,6 +578,7 @@ async fn prompt_without_text_or_files_uses_the_fallback() {
             text: "",
             delivery: CoreDelivery::Queue,
             files: &[],
+            skills: &[],
         })
         .await
         .unwrap();
@@ -540,6 +586,75 @@ async fn prompt_without_text_or_files_uses_the_fallback() {
         api.prompts.lock().unwrap()[0].text,
         "Please inspect the attached file."
     );
+}
+
+#[tokio::test]
+async fn a_skill_mention_reaches_the_prompt_body() {
+    let api = Arc::new(FakeApi::default());
+    let adapter = adapter(api.clone(), true);
+    let skills = [PromptSkill {
+        id: "anikit".to_string(),
+        start: 4,
+        end: 11,
+        text: "@anikit".to_string(),
+    }];
+    adapter
+        .prompt(PromptRequest {
+            session_id: "ses_one",
+            text: "run @anikit now",
+            delivery: CoreDelivery::Queue,
+            files: &[],
+            skills: &skills,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        api.prompt_skills.lock().unwrap()[0],
+        vec![("anikit".to_string(), 4, 11, "@anikit".to_string())]
+    );
+    assert_eq!(api.prompts.lock().unwrap()[0].text, "run @anikit now");
+}
+
+#[tokio::test]
+async fn skills_come_from_the_entry_directory() {
+    let api = Arc::new(FakeApi::default());
+    *api.skills.lock().unwrap() = vec![
+        SkillInfo {
+            id: "anikit".to_string(),
+            name: "anikit".to_string(),
+        },
+        SkillInfo {
+            id: "report".to_string(),
+            name: String::new(),
+        },
+    ];
+    let adapter = adapter(api.clone(), true);
+    let skills = adapter.skills(&entry(&["p1"])).await.unwrap();
+    assert_eq!(
+        skills,
+        vec![
+            Skill {
+                id: "anikit".to_string(),
+                name: "anikit".to_string(),
+            },
+            Skill {
+                id: "report".to_string(),
+                name: "report".to_string(),
+            },
+        ]
+    );
+    assert_eq!(
+        api.skill_dirs.lock().unwrap()[0],
+        "C:\\Users\\example\\projects\\ntfy-proj"
+    );
+}
+
+#[tokio::test]
+async fn compact_forwards_to_the_api() {
+    let api = Arc::new(FakeApi::default());
+    let adapter = adapter(api.clone(), true);
+    adapter.compact("ses_one").await.unwrap();
+    assert_eq!(*api.compacts.lock().unwrap(), vec!["ses_one"]);
 }
 
 #[tokio::test]

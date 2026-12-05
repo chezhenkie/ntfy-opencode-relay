@@ -60,28 +60,68 @@ pub async fn deliver_prompt(
     adapter: &dyn SessionApi,
     request: DeliveryRequest<'_>,
 ) -> Result<Resolved, DeliverError> {
-    let signals = adapter
-        .session_signals(request.entry, ROUTE_SESSION_LIMIT)
-        .await
-        .map_err(DeliverError::Adapter)?;
-    let resolved = resolve(
-        &signals,
+    let resolved = resolve_target(
+        adapter,
+        request.entry,
         request.hints,
-        request.now,
         request.prefer_running,
         request.windows,
+        request.now,
     )
-    .ok_or(DeliverError::NoSession)?;
+    .await?;
+    let skills = if request.text.contains('@') {
+        let available = adapter
+            .skills(request.entry)
+            .await
+            .map_err(DeliverError::Adapter)?;
+        crate::mention::resolve_mentions(request.text, &available)
+    } else {
+        Vec::new()
+    };
     adapter
         .prompt(PromptRequest {
             session_id: &resolved.session.id,
             text: request.text,
             delivery: request.delivery,
             files: request.files,
+            skills: &skills,
         })
         .await
         .map_err(DeliverError::Adapter)?;
     Ok(resolved)
+}
+
+/// Queue a compaction on the resolved session. The server steers it before
+/// the next model call, so the caller persists the target like a prompt.
+pub async fn deliver_compact(
+    adapter: &dyn SessionApi,
+    entry: &ProjectEntry,
+    hints: Hints<'_>,
+    prefer_running: bool,
+    windows: Windows,
+    now: i64,
+) -> Result<Resolved, DeliverError> {
+    let resolved = resolve_target(adapter, entry, hints, prefer_running, windows, now).await?;
+    adapter
+        .compact(&resolved.session.id)
+        .await
+        .map_err(DeliverError::Adapter)?;
+    Ok(resolved)
+}
+
+async fn resolve_target(
+    adapter: &dyn SessionApi,
+    entry: &ProjectEntry,
+    hints: Hints<'_>,
+    prefer_running: bool,
+    windows: Windows,
+    now: i64,
+) -> Result<Resolved, DeliverError> {
+    let signals = adapter
+        .session_signals(entry, ROUTE_SESSION_LIMIT)
+        .await
+        .map_err(DeliverError::Adapter)?;
+    resolve(&signals, hints, now, prefer_running, windows).ok_or(DeliverError::NoSession)
 }
 
 /// Ack suffix and body for a delivered prompt, matching the Node relay.
@@ -96,6 +136,12 @@ pub fn delivery_ack(session: &Session, delivery: Delivery) -> (&'static str, Str
     };
     let title = session_title(&session.id, session.title.as_deref());
     (suffix, format!("{verb} {title}"))
+}
+
+/// Ack for a queued compaction.
+pub fn compact_ack(session: &Session) -> (&'static str, String) {
+    let title = session_title(&session.id, session.title.as_deref());
+    ("compaction", format!("compaction queued to {title}"))
 }
 
 #[cfg(test)]

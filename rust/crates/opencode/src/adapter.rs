@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use ntfy_relay_core::adapter::{
     AdapterError, Capability, Delivery, FormApi, NewSession, Permission, PermissionApi,
     PermissionDecision, ProjectEntry, PromptFile, PromptRequest, Session, SessionApi,
-    SessionSignal,
+    SessionSignal, Skill,
 };
 
 use crate::api::{
@@ -182,9 +182,41 @@ impl SessionApi for OpenCodeAdapter {
             .collect())
     }
 
+    async fn skills(&self, entry: &ProjectEntry) -> Result<Vec<Skill>, AdapterError> {
+        let directory = entry.canonical.to_string_lossy();
+        let skills = self.api.skills(&directory).await.map_err(adapter_error)?;
+        Ok(skills
+            .into_iter()
+            .map(|skill| {
+                let name = if skill.name.is_empty() {
+                    skill.id.clone()
+                } else {
+                    skill.name
+                };
+                Skill { id: skill.id, name }
+            })
+            .collect())
+    }
+
+    async fn compact(&self, session_id: &str) -> Result<(), AdapterError> {
+        self.api.compact(session_id).await.map_err(adapter_error)
+    }
+
     async fn prompt(&self, request: PromptRequest<'_>) -> Result<(), AdapterError> {
         let files = prompt_files(request.files)?;
         let text = prompt_text(request.text, request.files);
+        let skills: Vec<crate::api::PromptSkill<'_>> = request
+            .skills
+            .iter()
+            .map(|skill| crate::api::PromptSkill {
+                id: &skill.id,
+                mention: crate::api::PromptMention {
+                    start: skill.start,
+                    end: skill.end,
+                    text: &skill.text,
+                },
+            })
+            .collect();
         let delivery = match request.delivery {
             Delivery::Queue => crate::api::Delivery::Queue,
             Delivery::Steer => crate::api::Delivery::Steer,
@@ -193,7 +225,7 @@ impl SessionApi for OpenCodeAdapter {
         loop {
             match self
                 .api
-                .prompt(request.session_id, &text, delivery, &files)
+                .prompt_with_skills(request.session_id, &text, delivery, &files, &skills)
                 .await
             {
                 Ok(()) => return Ok(()),

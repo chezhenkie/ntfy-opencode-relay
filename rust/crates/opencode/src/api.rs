@@ -263,6 +263,15 @@ pub struct ProjectTime {
     pub active: i64,
 }
 
+/// One row from `GET /api/skill`. The description, path and body are not
+/// needed to attach a mention; a missing name falls back to the id.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SkillInfo {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SessionInfo {
     pub id: String,
@@ -428,12 +437,36 @@ struct Location<'a> {
     directory: &'a str,
 }
 
+/// `Prompt.Mention`: the typed range of a skill or file chip. Offsets are
+/// UTF-16 units, the form the web composer stores.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PromptMention<'a> {
+    pub start: usize,
+    pub end: usize,
+    pub text: &'a str,
+}
+
+/// `PromptInput.SkillAttachment`: the skill id plus the range it occupies in
+/// the prompt text. The server resolves the id to its name and body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PromptSkill<'a> {
+    pub id: &'a str,
+    pub mention: PromptMention<'a>,
+}
+
+#[derive(Serialize)]
+struct CompactBody {
+    delivery: Delivery,
+}
+
 #[derive(Serialize)]
 struct PromptBody<'a> {
     text: &'a str,
     delivery: Delivery,
     #[serde(skip_serializing_if = "slice_is_empty")]
     files: &'a [PromptFile],
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    skills: &'a [PromptSkill<'a>],
 }
 
 #[derive(Serialize)]
@@ -476,6 +509,30 @@ pub trait Api: Send + Sync {
         delivery: Delivery,
         files: &[PromptFile],
     ) -> Result<(), ApiError>;
+
+    /// Send a prompt with `@skill` attachments. A harness without a skill
+    /// surface keeps the plain body.
+    async fn prompt_with_skills(
+        &self,
+        session_id: &str,
+        text: &str,
+        delivery: Delivery,
+        files: &[PromptFile],
+        _skills: &[PromptSkill<'_>],
+    ) -> Result<(), ApiError> {
+        self.prompt(session_id, text, delivery, files).await
+    }
+
+    /// Skills registered for a project directory.
+    async fn skills(&self, _directory: &str) -> Result<Vec<SkillInfo>, ApiError> {
+        Ok(Vec::new())
+    }
+
+    /// Queue a session compaction. The server steers it before the next model
+    /// call, ahead of queued messages.
+    async fn compact(&self, _session_id: &str) -> Result<(), ApiError> {
+        Err(ApiError::new("compact is not supported"))
+    }
 
     /// Pending permission requests for one session, oldest first is decided by
     /// the caller; the route returns server order.
@@ -593,6 +650,27 @@ impl HttpApi {
     async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, ApiError> {
         self.send(reqwest::Method::POST, path, Some(body)).await
     }
+
+    async fn send_prompt(
+        &self,
+        session_id: &str,
+        text: &str,
+        delivery: Delivery,
+        files: &[PromptFile],
+        skills: &[PromptSkill<'_>],
+    ) -> Result<(), ApiError> {
+        let body = PromptBody {
+            text,
+            delivery,
+            files,
+            skills,
+        };
+        let bytes = serde_json::to_vec(&body)
+            .map_err(|error| ApiError::new(format!("prompt body: {error}")))?;
+        let path = format!("/api/session/{}/prompt", encode_uri_component(session_id));
+        self.post(&path, bytes).await?;
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -654,15 +732,38 @@ impl Api for HttpApi {
         delivery: Delivery,
         files: &[PromptFile],
     ) -> Result<(), ApiError> {
-        let body = PromptBody {
-            text,
-            delivery,
-            files,
-        };
-        let bytes = serde_json::to_vec(&body)
-            .map_err(|error| ApiError::new(format!("prompt body: {error}")))?;
-        let path = format!("/api/session/{}/prompt", encode_uri_component(session_id));
-        self.post(&path, bytes).await?;
+        self.send_prompt(session_id, text, delivery, files, &[])
+            .await
+    }
+
+    async fn prompt_with_skills(
+        &self,
+        session_id: &str,
+        text: &str,
+        delivery: Delivery,
+        files: &[PromptFile],
+        skills: &[PromptSkill<'_>],
+    ) -> Result<(), ApiError> {
+        self.send_prompt(session_id, text, delivery, files, skills)
+            .await
+    }
+
+    async fn skills(&self, directory: &str) -> Result<Vec<SkillInfo>, ApiError> {
+        let path = format!(
+            "/api/skill?location%5Bdirectory%5D={}",
+            encode_uri_component(directory)
+        );
+        let bytes = self.get(&path).await?;
+        decode_skills(&bytes)
+    }
+
+    async fn compact(&self, session_id: &str) -> Result<(), ApiError> {
+        let body = serde_json::to_vec(&CompactBody {
+            delivery: Delivery::Steer,
+        })
+        .map_err(|error| ApiError::new(format!("compact body: {error}")))?;
+        let path = format!("/api/session/{}/compact", encode_uri_component(session_id));
+        self.post(&path, body).await?;
         Ok(())
     }
 
@@ -765,6 +866,24 @@ pub fn decode_projects(bytes: &[u8]) -> Result<Vec<ProjectInfo>, ApiError> {
             })
             .collect(),
         _ => Err(ApiError::new("project list is not an array")),
+    }
+}
+
+pub fn decode_skills(bytes: &[u8]) -> Result<Vec<SkillInfo>, ApiError> {
+    match unwrap_data(parse_payload(bytes)?) {
+        Value::Null => Ok(Vec::new()),
+        Value::Array(items) => items
+            .into_iter()
+            .map(|item| {
+                let mut skill: SkillInfo = serde_json::from_value(item)
+                    .map_err(|error| ApiError::new(format!("skill entry: {error}")))?;
+                if skill.name.is_empty() {
+                    skill.name = skill.id.clone();
+                }
+                Ok(skill)
+            })
+            .collect(),
+        _ => Err(ApiError::new("skill list is not an array")),
     }
 }
 
@@ -1100,6 +1219,7 @@ mod tests {
             text: "queued to note.md",
             delivery: Delivery::Queue,
             files: &files,
+            skills: &[],
         };
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
@@ -1109,11 +1229,58 @@ mod tests {
             text: "hello",
             delivery: Delivery::Steer,
             files: &[],
+            skills: &[],
         };
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
             r#"{"text":"hello","delivery":"steer"}"#
         );
+        let skills = [PromptSkill {
+            id: "anikit",
+            mention: PromptMention {
+                start: 4,
+                end: 11,
+                text: "@anikit",
+            },
+        }];
+        let body = PromptBody {
+            text: "run @anikit now",
+            delivery: Delivery::Queue,
+            files: &[],
+            skills: &skills,
+        };
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            r#"{"text":"run @anikit now","delivery":"queue","skills":[{"id":"anikit","mention":{"start":4,"end":11,"text":"@anikit"}}]}"#
+        );
+    }
+
+    #[test]
+    fn compact_body_steers_before_the_next_model_call() {
+        let body = CompactBody {
+            delivery: Delivery::Steer,
+        };
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            r#"{"delivery":"steer"}"#
+        );
+    }
+
+    #[test]
+    fn skill_lists_unwrap_the_envelope_and_keep_the_id() {
+        let skills = decode_skills(
+            br#"{"location":{"directory":"C:\\projects\\x"},
+                "data":[{"id":"anikit","name":"anikit","description":"gif","autoinvoke":false,
+                         "path":"C:\\skills\\anikit\\SKILL.md","content":""},
+                        {"id":"report"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(skills[0].id, "anikit");
+        assert_eq!(skills[0].name, "anikit");
+        assert_eq!(skills[1].name, "report");
+        assert!(decode_skills(b"").unwrap().is_empty());
+        assert!(decode_skills(br#"{"data":null}"#).unwrap().is_empty());
+        assert!(decode_skills(br#"{"data":{}}"#).is_err());
     }
 
     #[test]

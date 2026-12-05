@@ -358,7 +358,9 @@ The selected session title is used in acks and titles. Fall back to the first 8 
 
 - Default: `POST /api/session/<id>/prompt` with `{"text": "...", "delivery": "queue"}`.
 - `/steer <text>`: same call with `delivery: "steer"`.
+- `/compact`: `POST /api/session/<id>/compact` with `{"delivery": "steer"}` on the routed session; ack `compaction queued to <session title>`.
 - With files: add `files: [{"uri": "file:///C:/...", "name": "<original name>"}]` and append `Attached file: <absolute path>` to the text. Always send a `file://` URI, built from the saved absolute path.
+- `@skill-id`: when the text contains `@`, list the project skills with `GET /api/skill?location[directory]=<entry canonical>`, then add `skills: [{"id": "<id>", "mention": {"start": <n>, "end": <n>, "text": "@<id>"}}]`. The id is matched exactly, the longest id wins, a mention may not follow a word character, and duplicates attach once. Offsets are UTF-16 units into the text, the form the web composer stores; an unknown id stays text, and a failed list fails the delivery with the adapter status.
 - A file-only message carries `Attached file: <absolute path>` as its text.
 - Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.
 - Ack on success with min priority, title `<project> - queued`, body `queued to <session title>` or `steering <session title>`, tags `oc-out`. Ack bodies are capped at 3400 bytes.
@@ -397,7 +399,7 @@ Observed 2026-11-08: the prompt renderer shows the attachment path itself, so th
 
 ### 6.11 Commands
 
-A command is a known name, matched case-insensitively after trim. Any other leading-slash text is delivered as a prompt, not swallowed.
+A command is a known name, matched case-insensitively after trim. Leading-slash text that is not a command or a desktop-only verb is delivered as a prompt, not swallowed. A desktop-only verb answers `unknown action; send /help for the list` and is never sent to the model.
 
 | Command | Action |
 | --- | --- |
@@ -410,6 +412,7 @@ A command is a known name, matched case-insensitively after trim. Any other lead
 | `/to <title fragment>` | Target the single session whose title contains the fragment |
 | `/auto` | Drop the pending target |
 | `/steer <text>` | Prompt with steer delivery |
+| `/compact` | Compact the routed session before its next model call |
 | `/allow` | Approve the only pending permission once; with several, list the codes |
 | `/always` | Approve the only pending permission for the session; with several, list the codes |
 | `/deny` | Reject the only pending permission; with several, list the codes |
@@ -418,6 +421,8 @@ A command is a known name, matched case-insensitively after trim. Any other lead
 | `/answer <text>` | Cancel the newest live question form with the text as its reason |
 
 `/usr/bin/env is missing` is a prompt. `/nope` is a prompt. A command without its required argument gets a usage ack.
+
+Every OpenCode desktop command, with its aliases, answers the unknown-action ack: `/agent`, `/agents`, `/auth`, `/automation`, `/btw`, `/cd`, `/clear`, `/connect`, `/continue`, `/copy`, `/debug`, `/diff`, `/editor`, `/effort`, `/exit`, `/export`, `/fast`, `/find`, `/fork`, `/goal`, `/highlights`, `/init`, `/login`, `/mcp`, `/mcps`, `/model`, `/models`, `/open`, `/pair`, `/plugins`, `/project`, `/projects`, `/q`, `/quit`, `/redo`, `/reload`, `/rename`, `/restart`, `/resume`, `/review`, `/settings`, `/skills`, `/speed`, `/stats`, `/terminal`, `/themes`, `/thinking`, `/timeline`, `/undo`, `/update`, `/usage`, `/variants`, `/web`, and `/worktrees`.
 
 ## 7. Message formats
 

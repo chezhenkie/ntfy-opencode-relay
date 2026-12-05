@@ -50,11 +50,18 @@ Type commands in the message bar the same way as a normal message. A message wit
 | `/to <title fragment>` | send the next message to the single session whose title matches |
 | `/auto` | drop a target set by `/to` or `/new`; routing goes back to automatic |
 | `/steer <text>` | inject text into the running turn instead of queueing a new prompt |
+| `/compact` | compact the routed session before its next model call |
 | `/allow [code]` | allow the only pending permission ask once, or the ask with that code |
 | `/always [code]` | allow it and remember the approval for matching asks |
 | `/deny [code]` | reject the only pending permission ask, or the ask with that code |
 | `/yes` | confirm a held action |
 | `/no` | cancel a held action |
+
+### Skills
+
+Type `@skill-id` in a prompt to attach a registered skill, for example `@anikit`. The relay resolves the id against the skills registered for the project and the desktop shows the same chip; an unknown id stays plain text. A prompt may carry several mentions.
+
+Desktop-only slash commands are not forwarded as prompts. The phone refuses every OpenCode desktop command and its aliases: `/agent`, `/agents`, `/auth`, `/automation`, `/btw`, `/cd`, `/clear`, `/connect`, `/continue`, `/copy`, `/debug`, `/diff`, `/editor`, `/effort`, `/exit`, `/export`, `/fast`, `/find`, `/fork`, `/goal`, `/highlights`, `/init`, `/login`, `/mcp`, `/mcps`, `/model`, `/models`, `/open`, `/pair`, `/plugins`, `/project`, `/projects`, `/q`, `/quit`, `/redo`, `/reload`, `/rename`, `/restart`, `/resume`, `/review`, `/settings`, `/skills`, `/speed`, `/stats`, `/terminal`, `/themes`, `/thinking`, `/timeline`, `/undo`, `/update`, `/usage`, `/variants`, `/web`, and `/worktrees`. They answer `unknown action; send /help for the list`. Text that starts with any other slash, such as a path, is still delivered as a prompt.
 
 Notes:
 

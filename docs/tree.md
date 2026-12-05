@@ -33,7 +33,8 @@ ntfy-proj\
         src\control\                                  table, parse, load, engine
         src\rate.rs                                   prompt rate cap per topic
         src\filter.rs, queue.rs, routing.rs           acceptance, bounded queue, target choice
-        src\prompting.rs, permission.rs, prune.rs     prompt delivery, native replies, inbox retention
+        src\prompting.rs, mention.rs                  prompt delivery, skill mentions
+        src\permission.rs, prune.rs                   native replies, inbox retention
         src\form_reply.rs                             /answer cancel pass-through
         src\session.rs                                title and short-id display
         tests\                                        control table, engine, delivery, permission reply flows

@@ -22,7 +22,9 @@ use ntfy_relay_inbound::control::parse::{parse_native_command, ParsedNative};
 use ntfy_relay_inbound::filter::{should_accept, AcceptOptions};
 use ntfy_relay_inbound::form_reply::{apply_form_reply, FormError};
 use ntfy_relay_inbound::permission::{decision_for_native, reply_to_permission, PermissionError};
-use ntfy_relay_inbound::prompting::{deliver_prompt, delivery_ack, DeliveryRequest};
+use ntfy_relay_inbound::prompting::{
+    compact_ack, deliver_compact, deliver_prompt, delivery_ack, DeliveryRequest,
+};
 use ntfy_relay_inbound::queue::{MessageQueue, QueuedMessage};
 use ntfy_relay_inbound::rate::{PromptRate, PROMPTS_PER_MINUTE};
 use ntfy_relay_inbound::routing::{Hints, Source, Windows};
@@ -371,6 +373,7 @@ impl Relay {
                         .await;
                 }
             }
+            "compact" => self.compact(entry, message_id, now).await,
             "answer" => {
                 match apply_form_reply(
                     self.forms.as_ref(),
@@ -534,6 +537,51 @@ impl Relay {
                 }
             }
             Decision::Prompt => {}
+        }
+    }
+
+    async fn compact(&self, entry: &ProjectEntry, message_id: &str, now: i64) {
+        let target = self.store.target(&entry.topic);
+        let hints = Hints {
+            last: target.last.as_deref(),
+            last_at: target.last_at,
+            pending: target.pending.as_deref(),
+            pending_at: target.pending_at,
+        };
+        match deliver_compact(
+            self.adapter.as_ref(),
+            entry,
+            hints,
+            self.config.routing.prefer_running,
+            Windows::default(),
+            now,
+        )
+        .await
+        {
+            Ok(resolved) => {
+                let at = now_ms();
+                self.store.set_last(&entry.topic, &resolved.session.id, at);
+                if resolved.source == Source::Pending {
+                    self.store.set_pending(&entry.topic, None, at);
+                }
+                let (suffix, body) = compact_ack(&resolved.session);
+                self.ack(entry, suffix, &body, Priority::Min).await;
+                self.logger.info(&format!(
+                    "compacted session={} source={} id={message_id}",
+                    resolved.session.id,
+                    resolved.source.as_str()
+                ));
+            }
+            Err(error) => {
+                self.logger
+                    .error(&format!("compact failed id={message_id}: {error}"));
+                let status = error
+                    .status()
+                    .map(|status| format!("HTTP {status}: "))
+                    .unwrap_or_default();
+                self.publish_error(entry, &format!("{status}{}", clip(&error.message(), 200)))
+                    .await;
+            }
         }
     }
 
@@ -770,6 +818,7 @@ mod tests {
         sessions: Mutex<Vec<Session>>,
         created: Mutex<Option<String>>,
         prompts: Mutex<Vec<PromptRecord>>,
+        compacts: Mutex<Vec<String>>,
         fail_prompt: AtomicBool,
         replies: Mutex<Vec<(String, String, PermissionDecision)>>,
         forms: Mutex<Vec<(String, String, String)>>,
@@ -805,6 +854,11 @@ mod tests {
                 .take(limit)
                 .cloned()
                 .collect())
+        }
+
+        async fn compact(&self, session_id: &str) -> Result<(), AdapterError> {
+            self.compacts.lock().unwrap().push(session_id.to_string());
+            Ok(())
         }
 
         async fn prompt(&self, request: PromptRequest<'_>) -> Result<(), AdapterError> {
@@ -1070,6 +1124,23 @@ mod tests {
 
         let (ids, _) = harness.store.topic_cursor("proj");
         assert_eq!(ids, vec!["m1".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn compact_queues_on_the_routed_session() {
+        let harness = harness("compact");
+        let clock = FixedClock;
+        let mut control = Control::new(builtin_control_table(), harness.adapter.as_ref(), &clock);
+        harness
+            .relay
+            .handle_message(queued("/compact"), &entry(&harness), &mut control)
+            .await;
+
+        assert_eq!(*harness.adapter.compacts.lock().unwrap(), vec!["ses_1"]);
+        assert!(harness.adapter.prompts.lock().unwrap().is_empty());
+        let published = bodies(&harness.transport);
+        assert_eq!(published[0].1, "proj - compaction");
+        assert_eq!(published[0].2, "compaction queued to Fix links");
     }
 
     #[tokio::test]

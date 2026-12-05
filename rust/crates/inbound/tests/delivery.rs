@@ -12,9 +12,11 @@ use std::task::{Context, Poll, Waker};
 use async_trait::async_trait;
 use ntfy_relay_core::adapter::{
     AdapterError, Capability, Delivery, NewSession, ProjectEntry, PromptFile, PromptRequest,
-    Session, SessionApi, SessionSignal,
+    PromptSkill, Session, SessionApi, SessionSignal, Skill,
 };
-use ntfy_relay_inbound::prompting::{deliver_prompt, delivery_ack, DeliverError, DeliveryRequest};
+use ntfy_relay_inbound::prompting::{
+    compact_ack, deliver_compact, deliver_prompt, delivery_ack, DeliverError, DeliveryRequest,
+};
 use ntfy_relay_inbound::routing::{Hints, Source, Windows};
 
 fn block_on<F: Future>(future: F) -> F::Output {
@@ -42,21 +44,39 @@ struct PromptCall {
     text: String,
     delivery: Delivery,
     files: Vec<PromptFile>,
+    skills: Vec<PromptSkill>,
 }
 
 struct FakeAdapter {
     signals: Vec<SessionSignal>,
+    skills: Vec<Skill>,
     prompts: Mutex<Vec<PromptCall>>,
+    compacts: Mutex<Vec<String>>,
     prompt_error: Option<AdapterError>,
+    skill_calls: Mutex<usize>,
 }
 
 impl FakeAdapter {
     fn new(signals: Vec<SessionSignal>) -> Self {
         Self {
             signals,
+            skills: Vec::new(),
             prompts: Mutex::new(Vec::new()),
+            compacts: Mutex::new(Vec::new()),
             prompt_error: None,
+            skill_calls: Mutex::new(0),
         }
+    }
+
+    fn with_skills(mut self, skills: &[(&str, &str)]) -> Self {
+        self.skills = skills
+            .iter()
+            .map(|(id, name)| Skill {
+                id: id.to_string(),
+                name: name.to_string(),
+            })
+            .collect();
+        self
     }
 
     fn with_prompt_error(mut self, error: AdapterError) -> Self {
@@ -66,6 +86,10 @@ impl FakeAdapter {
 
     fn prompts(&self) -> Vec<PromptCall> {
         self.prompts.lock().unwrap().clone()
+    }
+
+    fn skill_calls(&self) -> usize {
+        *self.skill_calls.lock().unwrap()
     }
 }
 
@@ -104,12 +128,23 @@ impl SessionApi for FakeAdapter {
         Ok(self.signals.iter().take(limit).cloned().collect())
     }
 
+    async fn skills(&self, _entry: &ProjectEntry) -> Result<Vec<Skill>, AdapterError> {
+        *self.skill_calls.lock().unwrap() += 1;
+        Ok(self.skills.clone())
+    }
+
+    async fn compact(&self, session_id: &str) -> Result<(), AdapterError> {
+        self.compacts.lock().unwrap().push(session_id.to_string());
+        Ok(())
+    }
+
     async fn prompt(&self, request: PromptRequest<'_>) -> Result<(), AdapterError> {
         self.prompts.lock().unwrap().push(PromptCall {
             session_id: request.session_id.to_string(),
             text: request.text.to_string(),
             delivery: request.delivery,
             files: request.files.to_vec(),
+            skills: request.skills.to_vec(),
         });
         match &self.prompt_error {
             Some(error) => Err(error.clone()),
@@ -248,11 +283,77 @@ fn prompt_sends_text_delivery_and_files_to_the_resolved_session() {
             text: "see".to_string(),
             delivery: Delivery::Steer,
             files: files.to_vec(),
+            skills: Vec::new(),
         }]
     );
     let (suffix, body) = delivery_ack(&resolved.session, Delivery::Steer);
     assert_eq!(suffix, "steering");
     assert_eq!(body, "steering Title ses_one");
+}
+
+#[test]
+fn compact_targets_the_routed_session_without_a_prompt() {
+    let adapter = FakeAdapter::new(vec![signal("ses_one", 1, 0, false)]);
+    let entry = entry();
+    let resolved = block_on(deliver_compact(
+        &adapter,
+        &entry,
+        Hints::default(),
+        true,
+        Windows::default(),
+        10_000,
+    ))
+    .unwrap();
+    assert_eq!(resolved.session.id, "ses_one");
+    assert_eq!(*adapter.compacts.lock().unwrap(), vec!["ses_one"]);
+    assert!(adapter.prompts().is_empty());
+    let (suffix, body) = compact_ack(&resolved.session);
+    assert_eq!(suffix, "compaction");
+    assert_eq!(body, "compaction queued to Title ses_one");
+}
+
+#[test]
+fn a_known_mention_travels_with_the_prompt() {
+    let adapter = FakeAdapter::new(vec![signal("ses_one", 1, 0, false)])
+        .with_skills(&[("anikit", "anikit"), ("qr", "QR")]);
+    let entry = entry();
+    block_on(deliver_prompt(
+        &adapter,
+        request(&entry, Hints::default(), "run @anikit now", Delivery::Queue),
+    ))
+    .unwrap();
+    assert_eq!(
+        adapter.prompts()[0].skills,
+        vec![PromptSkill {
+            id: "anikit".to_string(),
+            start: 4,
+            end: 11,
+            text: "@anikit".to_string(),
+        }]
+    );
+    assert_eq!(adapter.skill_calls(), 1);
+}
+
+#[test]
+fn an_unknown_mention_stays_text_and_a_plain_prompt_lists_no_skills() {
+    let adapter =
+        FakeAdapter::new(vec![signal("ses_one", 1, 0, false)]).with_skills(&[("anikit", "anikit")]);
+    let entry = entry();
+    block_on(deliver_prompt(
+        &adapter,
+        request(&entry, Hints::default(), "mail @nobody", Delivery::Queue),
+    ))
+    .unwrap();
+    assert!(adapter.prompts()[0].skills.is_empty());
+    assert_eq!(adapter.skill_calls(), 1);
+
+    block_on(deliver_prompt(
+        &adapter,
+        request(&entry, Hints::default(), "plain", Delivery::Queue),
+    ))
+    .unwrap();
+    assert!(adapter.prompts()[1].skills.is_empty());
+    assert_eq!(adapter.skill_calls(), 1, "no @ means no skill lookup");
 }
 
 #[test]

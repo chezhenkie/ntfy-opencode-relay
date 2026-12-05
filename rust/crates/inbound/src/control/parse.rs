@@ -32,11 +32,16 @@ pub struct NativeCommand {
     pub help: &'static str,
 }
 
-pub const NATIVE_COMMANDS: [NativeCommand; 5] = [
+pub const NATIVE_COMMANDS: [NativeCommand; 6] = [
     NativeCommand {
         verb: "steer",
         arg: Some("text"),
         help: "/steer <text> - interrupt the running turn",
+    },
+    NativeCommand {
+        verb: "compact",
+        arg: None,
+        help: "/compact - compact the routed session before its next model call",
     },
     NativeCommand {
         verb: "allow",
@@ -61,7 +66,69 @@ pub const NATIVE_COMMANDS: [NativeCommand; 5] = [
     },
 ];
 
-const RESERVED_VERBS: [&str; 7] = ["yes", "no", "steer", "allow", "always", "deny", "answer"];
+const RESERVED_VERBS: [&str; 8] = [
+    "yes", "no", "steer", "compact", "allow", "always", "deny", "answer",
+];
+
+/// Slash commands the desktop clients handle, with their aliases. The phone
+/// answers them with the unknown-action ack instead of sending them as a model
+/// turn. A control-table verb with the same name still wins.
+const DESKTOP_ONLY_VERBS: &[&str] = &[
+    "agent",
+    "agents",
+    "auth",
+    "automation",
+    "btw",
+    "cd",
+    "clear",
+    "connect",
+    "continue",
+    "copy",
+    "debug",
+    "diff",
+    "editor",
+    "effort",
+    "exit",
+    "export",
+    "fast",
+    "find",
+    "fork",
+    "goal",
+    "highlights",
+    "init",
+    "login",
+    "mcp",
+    "mcps",
+    "model",
+    "models",
+    "open",
+    "pair",
+    "plugins",
+    "project",
+    "projects",
+    "q",
+    "quit",
+    "redo",
+    "reload",
+    "rename",
+    "restart",
+    "resume",
+    "review",
+    "settings",
+    "skills",
+    "speed",
+    "stats",
+    "terminal",
+    "themes",
+    "thinking",
+    "timeline",
+    "undo",
+    "update",
+    "usage",
+    "variants",
+    "web",
+    "worktrees",
+];
 
 pub fn parse_control(text: &str, table: &ControlTable) -> Parsed {
     let body = trim_js(text);
@@ -101,13 +168,16 @@ pub fn parse_control(text: &str, table: &ControlTable) -> Parsed {
             };
         }
 
+        let desktop_only = DESKTOP_ONLY_VERBS
+            .iter()
+            .any(|verb| verb.eq_ignore_ascii_case(&key));
         return match table.verb_for_key(&key) {
             Some(canonical) => Parsed::Action {
                 verb: canonical.to_string(),
                 arg,
                 phrase,
             },
-            None if phrase => Parsed::Unknown { phrase },
+            None if phrase || desktop_only => Parsed::Unknown { phrase },
             None => Parsed::Prompt,
         };
     }

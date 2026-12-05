@@ -18,7 +18,8 @@ use ntfy_relay_control::process::pid_alive;
 use ntfy_relay_core::config::Config;
 use ntfy_relay_opencode::api::{
     Api, ApiError, BaseUrl, BasicAuth, CreateSession, Delivery, HttpApi, MessagePage,
-    PermissionInfo, ProjectInfo, PromptFile, ReplyDecision, ServiceRegistration, SessionInfo,
+    PermissionInfo, ProjectInfo, PromptFile, PromptSkill, ReplyDecision, ServiceRegistration,
+    SessionInfo, SkillInfo,
 };
 use ntfy_relay_opencode::event_stream::{EventSource, EventStream};
 
@@ -304,6 +305,33 @@ impl Api for RediscoveringApi {
         files: &[PromptFile],
     ) -> Result<(), ApiError> {
         attempt_write!(self, prompt, session_id, text, delivery, files)
+    }
+
+    async fn prompt_with_skills(
+        &self,
+        session_id: &str,
+        text: &str,
+        delivery: Delivery,
+        files: &[PromptFile],
+        skills: &[PromptSkill<'_>],
+    ) -> Result<(), ApiError> {
+        attempt_write!(
+            self,
+            prompt_with_skills,
+            session_id,
+            text,
+            delivery,
+            files,
+            skills
+        )
+    }
+
+    async fn skills(&self, directory: &str) -> Result<Vec<SkillInfo>, ApiError> {
+        attempt_read!(self, skills, directory)
+    }
+
+    async fn compact(&self, session_id: &str) -> Result<(), ApiError> {
+        attempt_write!(self, compact, session_id)
     }
 
     async fn permissions(&self, session_id: &str) -> Result<Vec<PermissionInfo>, ApiError> {

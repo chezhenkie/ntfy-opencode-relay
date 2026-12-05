@@ -67,7 +67,30 @@ fn prefixes_resolve_the_same_verb_case_insensitively() {
     assert_eq!(parse("/nope"), Parsed::Prompt);
     assert_eq!(parse("/usr/bin/env is missing"), Parsed::Prompt);
     assert_eq!(parse("/steer hi"), Parsed::Prompt);
+    assert_eq!(parse("/compact"), Parsed::Prompt);
     assert_eq!(parse("hello"), Parsed::Prompt);
+    assert_eq!(
+        parse("/btw why did it fail"),
+        Parsed::Unknown { phrase: false }
+    );
+    assert_eq!(parse("/BTW"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/skills"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/agent build"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/rename fix"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/resume"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/worktrees"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/review src"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/init"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/goal pause"), Parsed::Unknown { phrase: false });
+    assert_eq!(parse("/automation"), Parsed::Unknown { phrase: false });
+    assert_eq!(
+        parse("/sessions"),
+        Parsed::Action {
+            verb: "sessions".to_string(),
+            arg: String::new(),
+            phrase: false,
+        }
+    );
     assert_eq!(
         parse("/yes"),
         Parsed::Confirm {
@@ -103,6 +126,9 @@ fn native_commands_stay_outside_the_table() {
     let steer = parse_native_command("/steer  focus on the parser ").expect("native");
     assert_eq!(steer.verb, "steer");
     assert_eq!(steer.arg, "focus on the parser");
+    let compact = parse_native_command("/compact").expect("native");
+    assert_eq!(compact.verb, "compact");
+    assert_eq!(compact.arg, "");
     assert!(parse_native_command("/allow").is_some());
     assert!(parse_native_command("hey relay steer x").is_none());
     assert!(parse_native_command("/new title").is_none());

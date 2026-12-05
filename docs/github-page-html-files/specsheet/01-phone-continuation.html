@@ -622,7 +622,9 @@ zip 7z tar gz</code></pre>
 <ul>
 <li>Default: <code>POST /api/session/&lt;id&gt;/prompt</code> with <code>{&quot;text&quot;: &quot;...&quot;, &quot;delivery&quot;: &quot;queue&quot;}</code>.</li>
 <li><code>/steer &lt;text&gt;</code>: same call with <code>delivery: &quot;steer&quot;</code>.</li>
+<li><code>/compact</code>: <code>POST /api/session/&lt;id&gt;/compact</code> with <code>{&quot;delivery&quot;: &quot;steer&quot;}</code> on the routed session; ack <code>compaction queued to &lt;session title&gt;</code>.</li>
 <li>With files: add <code>files: [{&quot;uri&quot;: &quot;file:///C:/...&quot;, &quot;name&quot;: &quot;&lt;original name&gt;&quot;}]</code> and append <code>Attached file: &lt;absolute path&gt;</code> to the text. Always send a <code>file://</code> URI, built from the saved absolute path.</li>
+<li><code>@skill-id</code>: when the text contains <code>@</code>, list the project skills with <code>GET /api/skill?location[directory]=&lt;entry canonical&gt;</code>, then add <code>skills: [{&quot;id&quot;: &quot;&lt;id&gt;&quot;, &quot;mention&quot;: {&quot;start&quot;: &lt;n&gt;, &quot;end&quot;: &lt;n&gt;, &quot;text&quot;: &quot;@&lt;id&gt;&quot;}}]</code>. The id is matched exactly, the longest id wins, a mention may not follow a word character, and duplicates attach once. Offsets are UTF-16 units into the text, the form the web composer stores; an unknown id stays text, and a failed list fails the delivery with the adapter status.</li>
 <li>A file-only message carries <code>Attached file: &lt;absolute path&gt;</code> as its text.</li>
 <li>Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.</li>
 <li>Ack on success with min priority, title <code>&lt;project&gt; - queued</code>, body <code>queued to &lt;session title&gt;</code> or <code>steering &lt;session title&gt;</code>, tags <code>oc-out</code>. Ack bodies are capped at 3400 bytes.</li>
@@ -658,7 +660,7 @@ zip 7z tar gz</code></pre>
 <li>No pending request: publish an error push.</li>
 </ul>
 <h3>6.11 Commands</h3>
-<p>A command is a known name, matched case-insensitively after trim. Any other leading-slash text is delivered as a prompt, not swallowed.</p>
+<p>A command is a known name, matched case-insensitively after trim. Leading-slash text that is not a command or a desktop-only verb is delivered as a prompt, not swallowed. A desktop-only verb answers <code>unknown action; send /help for the list</code> and is never sent to the model.</p>
 <table><thead><tr><th>Command</th><th>Action</th></tr></thead><tbody>
 <tr><td><code>/help</code></td><td>List commands</td></tr>
 <tr><td><code>/status</code></td><td>Relay status: topics, queue, target, uptime</td></tr>
@@ -669,6 +671,7 @@ zip 7z tar gz</code></pre>
 <tr><td><code>/to &lt;title fragment&gt;</code></td><td>Target the single session whose title contains the fragment</td></tr>
 <tr><td><code>/auto</code></td><td>Drop the pending target</td></tr>
 <tr><td><code>/steer &lt;text&gt;</code></td><td>Prompt with steer delivery</td></tr>
+<tr><td><code>/compact</code></td><td>Compact the routed session before its next model call</td></tr>
 <tr><td><code>/allow</code></td><td>Approve the only pending permission once; with several, list the codes</td></tr>
 <tr><td><code>/always</code></td><td>Approve the only pending permission for the session; with several, list the codes</td></tr>
 <tr><td><code>/deny</code></td><td>Reject the only pending permission; with several, list the codes</td></tr>
@@ -677,6 +680,7 @@ zip 7z tar gz</code></pre>
 <tr><td><code>/answer &lt;text&gt;</code></td><td>Cancel the newest live question form with the text as its reason</td></tr>
 </tbody></table>
 <p><code>/usr/bin/env is missing</code> is a prompt. <code>/nope</code> is a prompt. A command without its required argument gets a usage ack.</p>
+<p>Every OpenCode desktop command, with its aliases, answers the unknown-action ack: <code>/agent</code>, <code>/agents</code>, <code>/auth</code>, <code>/automation</code>, <code>/btw</code>, <code>/cd</code>, <code>/clear</code>, <code>/connect</code>, <code>/continue</code>, <code>/copy</code>, <code>/debug</code>, <code>/diff</code>, <code>/editor</code>, <code>/effort</code>, <code>/exit</code>, <code>/export</code>, <code>/fast</code>, <code>/find</code>, <code>/fork</code>, <code>/goal</code>, <code>/highlights</code>, <code>/init</code>, <code>/login</code>, <code>/mcp</code>, <code>/mcps</code>, <code>/model</code>, <code>/models</code>, <code>/open</code>, <code>/pair</code>, <code>/plugins</code>, <code>/project</code>, <code>/projects</code>, <code>/q</code>, <code>/quit</code>, <code>/redo</code>, <code>/reload</code>, <code>/rename</code>, <code>/restart</code>, <code>/resume</code>, <code>/review</code>, <code>/settings</code>, <code>/skills</code>, <code>/speed</code>, <code>/stats</code>, <code>/terminal</code>, <code>/themes</code>, <code>/thinking</code>, <code>/timeline</code>, <code>/undo</code>, <code>/update</code>, <code>/usage</code>, <code>/variants</code>, <code>/web</code>, and <code>/worktrees</code>.</p>
 <h2><span class="num">7</span>7. Message formats</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Source</th><th>Tag</th><th>Priority</th><th>Title</th><th>Body</th></tr></thead><tbody>

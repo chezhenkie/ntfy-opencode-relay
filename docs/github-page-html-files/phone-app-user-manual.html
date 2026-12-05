@@ -367,12 +367,16 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>/to &lt;title fragment&gt;</code></td><td>send the next message to the single session whose title matches</td></tr>
 <tr><td><code>/auto</code></td><td>drop a target set by <code>/to</code> or <code>/new</code>; routing goes back to automatic</td></tr>
 <tr><td><code>/steer &lt;text&gt;</code></td><td>inject text into the running turn instead of queueing a new prompt</td></tr>
+<tr><td><code>/compact</code></td><td>compact the routed session before its next model call</td></tr>
 <tr><td><code>/allow [code]</code></td><td>allow the only pending permission ask once, or the ask with that code</td></tr>
 <tr><td><code>/always [code]</code></td><td>allow it and remember the approval for matching asks</td></tr>
 <tr><td><code>/deny [code]</code></td><td>reject the only pending permission ask, or the ask with that code</td></tr>
 <tr><td><code>/yes</code></td><td>confirm a held action</td></tr>
 <tr><td><code>/no</code></td><td>cancel a held action</td></tr>
 </tbody></table>
+<h3>Skills</h3>
+<p>Type <code>@skill-id</code> in a prompt to attach a registered skill, for example <code>@anikit</code>. The relay resolves the id against the skills registered for the project and the desktop shows the same chip; an unknown id stays plain text. A prompt may carry several mentions.</p>
+<p>Desktop-only slash commands are not forwarded as prompts. The phone refuses every OpenCode desktop command and its aliases: <code>/agent</code>, <code>/agents</code>, <code>/auth</code>, <code>/automation</code>, <code>/btw</code>, <code>/cd</code>, <code>/clear</code>, <code>/connect</code>, <code>/continue</code>, <code>/copy</code>, <code>/debug</code>, <code>/diff</code>, <code>/editor</code>, <code>/effort</code>, <code>/exit</code>, <code>/export</code>, <code>/fast</code>, <code>/find</code>, <code>/fork</code>, <code>/goal</code>, <code>/highlights</code>, <code>/init</code>, <code>/login</code>, <code>/mcp</code>, <code>/mcps</code>, <code>/model</code>, <code>/models</code>, <code>/open</code>, <code>/pair</code>, <code>/plugins</code>, <code>/project</code>, <code>/projects</code>, <code>/q</code>, <code>/quit</code>, <code>/redo</code>, <code>/reload</code>, <code>/rename</code>, <code>/restart</code>, <code>/resume</code>, <code>/review</code>, <code>/settings</code>, <code>/skills</code>, <code>/speed</code>, <code>/stats</code>, <code>/terminal</code>, <code>/themes</code>, <code>/thinking</code>, <code>/timeline</code>, <code>/undo</code>, <code>/update</code>, <code>/usage</code>, <code>/variants</code>, <code>/web</code>, and <code>/worktrees</code>. They answer <code>unknown action; send /help for the list</code>. Text that starts with any other slash, such as a path, is still delivered as a prompt.</p>
 <p>Notes:</p>
 <ul>
 <li>Normal use needs no command. A message goes to the session you last used on the host. Opening a chat or typing in it both count; the most recent of the two sets the next target.</li>

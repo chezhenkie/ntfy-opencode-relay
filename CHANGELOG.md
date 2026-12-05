@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.3
+
+### Changes
+
+* `@skill-id` in a phone prompt attaches a registered skill to the OpenCode prompt. The relay lists the project skills, matches the longest id, and sends `skills` with the UTF-16 mention range, so the desktop shows the chip; an unknown id stays text.
+* `/compact` works from the phone: it resolves the routed session and posts `{"delivery": "steer"}` to `/api/session/<id>/compact`, then acks `compaction queued to <title>`.
+* Desktop-only slash commands answer the unknown-action ack instead of becoming model turns. The set covers the OpenCode client commands and their aliases plus `/init`, `/review`, `/goal`, and `/automation`; the relay's own verbs still win, and paths such as `/usr/bin/env` remain prompts.
+
 ## 0.7.2
 
 ### Fixes

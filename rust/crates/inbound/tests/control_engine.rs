@@ -488,3 +488,23 @@ fn a_disabled_action_is_not_a_command_except_through_the_phrase() {
         Decision::Unknown { phrase: true }
     );
 }
+
+#[test]
+fn a_desktop_only_verb_is_not_a_prompt() {
+    let adapter = FakeAdapter::new(all_capabilities());
+    let clock = FakeClock::new(0);
+    let mut control = Control::new(builtin_control_table(), &adapter, &clock);
+
+    assert_eq!(
+        control.resolve("/btw why did it fail", "t"),
+        Decision::Unknown { phrase: false }
+    );
+    assert_eq!(
+        control.resolve("/skills", "t"),
+        Decision::Unknown { phrase: false }
+    );
+    assert_eq!(
+        control.resolve("/usr/bin/env is missing", "t"),
+        Decision::Prompt
+    );
+}

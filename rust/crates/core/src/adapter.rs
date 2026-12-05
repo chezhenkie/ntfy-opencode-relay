@@ -120,12 +120,32 @@ pub struct PromptFile {
     pub name: String,
 }
 
+/// A skill registered for a project. The name is the display form; the id is
+/// what an `@` mention carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skill {
+    pub id: String,
+    pub name: String,
+}
+
+/// One `@skill` mention resolved against the project's skill list. `start` and
+/// `end` are UTF-16 offsets into the prompt text, the form the web composer
+/// stores; the TUI converts them to display cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptSkill {
+    pub id: String,
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct PromptRequest<'a> {
     pub session_id: &'a str,
     pub text: &'a str,
     pub delivery: Delivery,
     pub files: &'a [PromptFile],
+    pub skills: &'a [PromptSkill],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,9 +258,23 @@ pub trait SessionApi: Send + Sync {
             .collect())
     }
 
+    /// Registered skills for the entry's project. A harness without a skill
+    /// surface returns an empty list, which leaves an `@name` as plain text.
+    async fn skills(&self, _entry: &ProjectEntry) -> Result<Vec<Skill>, AdapterError> {
+        Ok(Vec::new())
+    }
+
     /// Send one prompt. Retries for transient failures belong to the adapter,
     /// because only it knows whether a repeated call is safe.
     async fn prompt(&self, request: PromptRequest<'_>) -> Result<(), AdapterError>;
+
+    /// Queue a summary of the session history. The harness runs it before the
+    /// next model call; a harness without compaction refuses.
+    async fn compact(&self, _session_id: &str) -> Result<(), AdapterError> {
+        Err(AdapterError::new(
+            "compact is not supported by this harness",
+        ))
+    }
 }
 
 /// Permission replies are native commands, not table actions. They stay a

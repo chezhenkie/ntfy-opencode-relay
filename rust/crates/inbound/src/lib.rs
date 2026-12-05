@@ -8,6 +8,7 @@
 pub mod control;
 pub mod filter;
 pub mod form_reply;
+pub mod mention;
 pub mod permission;
 pub mod prompting;
 pub mod prune;
