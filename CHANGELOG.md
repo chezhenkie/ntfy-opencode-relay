@@ -31,6 +31,11 @@
 * A long title is shortened before encoding, an attachment origin must match host and port, created files are owner-only, and the upload body is written back through `fs::write`.
 * The Windows logon task names only the relay.
 
+### Gate
+
+* 891 workspace tests (890 run plus one ignored Linux fixture); fmt and clippy clean; `v0.6.15` at `a345eed`, workflow run `47503782636`, eight assets.
+* Live install from the Windows archive: the four executables and `native/ntfy.exe` match the archive and the pin; `ntfy-deploy status` exits 0 with `status: ok` and both portproxy rows; smoke 10 of 10; front 2 of 2; Meshnet health 200.
+
 ## 0.6.14
 
 ### Changes
