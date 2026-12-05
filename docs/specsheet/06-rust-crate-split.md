@@ -53,8 +53,10 @@ ntfy     -> core
 native   -> none
 core     -> none
 deploy   -> native
-auth     -> none
+auth     -> native
 ```
+
+`auth` links `native` because a native root starts the pinned server once to create `auth.db`; the binary carries the archive and HTTP code for that one-shot start.
 
 `inbound` does not depend on `opencode`. It calls the `core::adapter::SessionApi` trait; `app` injects the OpenCode implementation. That is the pi/omp seam the spec already requires. `outbound` stays OpenCode-specific because turn text, permission asks, and the question tool are OpenCode event shapes; a generic event trait would leak immediately.
 

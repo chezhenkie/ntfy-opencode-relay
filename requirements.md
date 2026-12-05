@@ -43,7 +43,7 @@ The conditions a host, network and client must meet for the relay to run. Instal
 - Rust stable with rustfmt and clippy, as pinned in `rust\rust-toolchain.toml`; four binaries build from the eleven workspace packages under `rust\`.
 - An `x86_64-pc-windows-gnu` build needs `x86_64-w64-mingw32-windres`; an MSVC build needs `rc.exe` from the Windows SDK. The version comes from `package.json` and the workspace `Cargo.toml`.
 - Node 20 or newer for the `pins`, `tlds`, `links`, `secrets` and `site` checks.
-- The 861 workspace tests run offline. The smoke suite needs a live stack, the configured token and `e2e-smoke-tests\`; cleanup needs `--cache-db` with a local cache file.
+- The 890 workspace tests run offline. The smoke suite needs a live stack, the configured token and `e2e-smoke-tests\`; cleanup needs `--cache-db` with a local cache file.
 - A container engine, network access and the pinned ntfy release to build the image.
 
 ## Repository rules

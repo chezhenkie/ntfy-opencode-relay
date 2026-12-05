@@ -330,7 +330,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The server side alone is one command:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
 <p>Expected output ends with the health line (<code>health: 200</code>, or <code>health: 503 (asleep)</code> on a native front), the portproxy line, and <code>status: ok</code>. Exit 3 means one of the three gates failed: the container is not running, the health body is not <code>&quot;healthy&quot;:true</code>, or the mode&#39;s portproxy or publish rule is missing. Exit 4 means a platform command failed.</p>
-<p>The health check calls <code>ntfy.server</code> from the relay config, which is loopback in the shipped config; <code>NTFY_HEALTH_URL</code> overrides the URL for the relay status report. It proves the server answers, not that the phone route works. Check the route by name with <code>curl.exe -sS https://&lt;private-dns-name&gt;/v1/health</code>.</p>
+<p><code>ntfy-deploy status</code> probes the front listener on a native root and the container target on a container root. The relay&#39;s own health row uses <code>ntfy.server</code> from the relay config, which is loopback in the shipped config; <code>NTFY_HEALTH_URL</code> overrides that URL for the relay status report. Either check proves the server answers, not that the phone route works. Check the route by name with <code>curl.exe -sS https://&lt;private-dns-name&gt;/v1/health</code>.</p>
 <h2><span class="num">2</span>Check one layer</h2>
 <div class="rule"></div>
 <table><thead><tr><th>layer</th><th>check</th><th>expected</th></tr></thead><tbody>

@@ -24,7 +24,7 @@ Consequences:
 
 - The URL loses the port: `https://ntfy.example.ts.net`.
 - WebSockets become `wss://` automatically.
-- `base-url` becomes the HTTPS name, `behind-proxy` becomes true.
+- `base-url` becomes the HTTPS name. A container root also sets `behind-proxy: true`; a native root keeps `behind-proxy: false`, because the front forwards bytes and adds no client header.
 - The VPN-facing portproxy is removed on apply; the loopback bridge remains. `mode` keeps the detected VPN address in `vpn.ip` so apply knows which row it owns.
 - HTTP remains only on loopback between the terminator, the host, and the container.
 
@@ -101,11 +101,11 @@ ntfy-deploy status
 
 `mode tailscale` rewrites `mode`, `baseUrl`, `behindProxy`, and `vpn.ip` (the detected address) in the existing `ntfy-deploy.json` from the detected MagicDNS name and applies it; the other keys keep their values. The file must already exist, because `mode` does not create it.
 
-The auth keys from [section 2.3](windows-podman.md#23-build-context) stay unchanged. The terminator ends TLS, so `baseUrl` must be the HTTPS name; `behindProxy: true` makes ntfy read the `X-Forwarded-For` header the terminator sets. Without it, rate limiting and logs see `127.0.0.1` for every client.
+The auth keys from [section 2.3](windows-podman.md#23-build-context) stay unchanged. The terminator ends TLS, so `baseUrl` must be the HTTPS name. On a container root `behindProxy: true` makes ntfy read the `X-Forwarded-For` header the terminator sets; without it, rate limiting and logs see `127.0.0.1` for every client. A native root keeps `behind-proxy: false`: the terminator reaches `front.listen`, and the front forwards bytes without adding a header, so logs see the front's loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
 
 `ntfy.server` may carry a reverse-proxy path prefix, for example `https://host/notify/`. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use `/<topic>` under the same prefix, which must be preserved.
 
-The container is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. The image and the cache volume are unchanged, and the relay config and token are not touched. A native root rewrites `native/data/server.yml` and restarts only the ntfy child; the relay keeps running. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.
+The container is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. The image and the cache volume are unchanged, and the relay config and token are not touched. A native root rewrites `native/data/server.yml` with the base URL, keeps `behind-proxy: false`, and restarts only the ntfy child; the relay keeps running. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.
 
 ## 5.5 Remove the VPN-facing portproxy
 

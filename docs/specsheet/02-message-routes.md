@@ -23,8 +23,8 @@ Nothing connects the phone to the agent directly. The agent runs inside the Open
 | Name | What it is |
 | --- | --- |
 | Android app | ntfy client on the phone. Publishes to the topic, and holds a live subscription to it. |
-| TLS terminator | HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the container. |
-| ntfy server | The broker. Container on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber. |
+| TLS terminator | HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the relay front on a native root, or to the container. |
+| ntfy server | The broker. On the live native root it is the relay-owned child on `127.0.0.1:8811` behind the front on 8810; the container shape runs it on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber. |
 | Relay | Our code, inbound and outbound. The Rust `app` crate is live; the Node relay was deleted in 0.8.0. |
 | Plugin | Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path. |
 | OpenCode server | Runs sessions. Exposes the local API the relay calls and the event stream the outbound task listens to. |
@@ -39,7 +39,7 @@ INBOUND
 [Android app]
      |  publish text or file, phone token
      v
-[TLS terminator]        HTTPS front door, terminates TLS, forwards to the container
+[TLS terminator]        HTTPS front door, terminates TLS, forwards to the front or the container
      |
      v
 [ntfy server]            broker, keeps history, fans out
@@ -55,11 +55,11 @@ INBOUND
 
 Walk through it:
 
-1. The app publishes over HTTPS with the `phone` token. The request enters through the TLS terminator, which terminates TLS and forwards it to the container.
+1. The app publishes over HTTPS with the `phone` token. The request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container.
 2. The ntfy server stores the message in the topic and fans it out to every subscriber of that topic.
 3. The relay is one of those subscribers. It holds a single subscription for all its project topics, skips messages tagged `oc-out`, skips messages outside the replay window, and skips ids it has already handled.
 4. An attachment is written to `<project>\.ntfy-inbox\<unix>-<name>` and passed to the session as a `file:///` URI.
-5. The relay picks a target session from a live snapshot: a one-shot pending target from `/new` or `/to`, else the previous target inside a 10-minute continuity window, else the session with the newest activity. Activity is the later of `time.viewed` (desktop use) and `time.updated` (any message). A running session breaks a tie, then the previous target, then the id; child sessions are excluded, including when a pending or continuity hint names one. No pin is stored, so no decision outlives the evidence. Free text never creates a session; an explicit control action may.
+5. The relay picks a target session from a live snapshot: a one-shot pending target from `/new` or `/to`, else the previous target inside a 10-minute continuity window while no other non-child session was active after it, else the session with the newest activity. Activity is the later of `time.viewed` (desktop use) and `time.updated` (any message). A running session breaks a tie, then the previous target, then the id; child sessions are excluded, including when a pending or continuity hint names one. No pin is stored, so no decision outlives the evidence. Free text never creates a session; an explicit control action may.
 6. It POSTs the prompt to the local API. The turn starts and the agent works on the phone's text.
 7. Every accepted message gets a short ack published back to the topic. Every failure gets one error push. Both are link-safe.
 

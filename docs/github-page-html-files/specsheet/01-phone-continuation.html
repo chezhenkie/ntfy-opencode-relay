@@ -496,7 +496,7 @@ zip 7z tar gz</code></pre>
 <h3>6.1 Process</h3>
 <ul>
 <li>Process <code>ntfy-relay run</code>, built from <code>rust\crates\app</code>. The Node relay this section originally specified was deleted in 0.8.0.</li>
-<li>Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with <code>open(&#39;wx&#39;)</code>. On <code>EEXIST</code> the relay reads the owner: a live PID exits with code 0, an unreadable lock fails closed, and only a readable lock with a dead PID is removed before one retry.</li>
+<li>Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with <code>open(&#39;wx&#39;)</code>. On <code>EEXIST</code> the relay reads the owner: a live PID exits with code 4 after <code>relay already running with pid &lt;n&gt;</code>, an unreadable lock fails closed, and only a readable lock with a dead PID is removed before one retry.</li>
 <li>Signals abort the SSE stream, wait up to 5 s for each task to stop (a 6 s bound), log the number of dropped queued messages, then release the lock.</li>
 <li>Writes its own log with timestamp, level, message. Default level <code>info</code>, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MB, keep one old file. <code>logging.echo</code> may be enabled for a manual console run.</li>
 <li>Heartbeat every 5 minutes with <code>topics=</code>, <code>lastEventAge=</code>, and <code>queue=</code>. A large age is a warning, not a restart condition.</li>
@@ -542,12 +542,12 @@ zip 7z tar gz</code></pre>
   &quot;server&quot;: &quot;http://127.0.0.1:8811&quot;,
   &quot;native&quot;: { &quot;binary&quot;: &quot;native/ntfy.exe&quot;, &quot;dataDir&quot;: &quot;native/data&quot;, &quot;idleMinutes&quot;: 35 }
 },
-&quot;front&quot;: { &quot;listen&quot;: &quot;100.64.0.10:8810&quot;, &quot;wakeTimeoutMs&quot;: 20000 }</code></pre>
+&quot;front&quot;: { &quot;listen&quot;: &quot;[::1]:8810&quot;, &quot;wakeTimeoutMs&quot;: 20000 }</code></pre>
 <ul>
 <li><code>ntfy.native</code> makes the relay the owner of the ntfy process. It requires <code>ntfy.server</code> on a loopback <code>http</code> address; that address is the child&#39;s listen. <code>binary</code> defaults to <code>native/ntfy.exe</code> on Windows and <code>native/ntfy</code> elsewhere, <code>dataDir</code> to <code>native/data</code>, and <code>idleMinutes</code> to 35 with 0 for never. Relative paths resolve against the config file.</li>
 <li>At start the relay writes <code>&lt;dataDir&gt;/server.yml</code>: the loopback listen, cache and auth database under <code>dataDir</code>, deny-all auth, no signup, the loopback visitor exemption, and, when <code>ntfy-deploy.json</code> names a base URL, <code>base-url</code> plus <code>attachment-cache-dir</code> under <code>dataDir/attachments</code> with the 1G total and 40M per-file limits. ntfy refuses the attachment keys without a base URL, so a root with no deploy config starts without attachments. A change to the deploy base URL re-renders the file and restarts only the child.</li>
 <li>A missing binary fails the start with <code>native: &lt;path&gt; is missing; run ntfy-deploy install</code>. A foreign health answer on the listen address, without the relay&#39;s child, is reported as <code>another ntfy already answers</code>.</li>
-<li><code>front</code> adds the phone-facing listener and needs <code>ntfy.native</code>. <code>listen</code> is any <code>host:port</code> the mode publishes; it may not share a port with <code>ntfy.server</code>. <code>wakeTimeoutMs</code> defaults to 20000.</li>
+<li><code>front</code> adds the phone-facing listener and needs <code>ntfy.native</code>. <code>listen</code> is a loopback <code>host:port</code>: deploy requires loopback, and Windows requires <code>[::1]</code> because its portproxy rule is v4tov6. On Linux <code>127.0.0.1</code> is the usual form. It may not share a port with <code>ntfy.server</code>. <code>wakeTimeoutMs</code> defaults to 20000.</li>
 <li>While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, <code>/v1/health</code> answers 503 with <code>{&quot;healthy&quot;:false}</code>, every read answers 503 with <code>Retry-After: 30</code> and never wakes, and a write wakes ntfy, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and <code>auth=</code> query forms are accepted with a constant-time comparison.</li>
 <li>Only the relay&#39;s publisher and the front wake ntfy. The SSE reader never does: a subscription reconnect while asleep is refused and retried.</li>
 <li>The process sleeps after <code>idleMinutes</code> with no forwarded request and no publish, and stops with the relay.</li>
@@ -610,7 +610,7 @@ zip 7z tar gz</code></pre>
 <li>Fetch the snapshot: <code>/api/session?project=&lt;id&gt;&amp;limit=20&amp;order=desc&amp;archived=false</code> for each project ID, merged, carrying <code>time.updated</code>, <code>time.viewed</code>, and <code>parentID</code>; plus <code>/api/session/active</code> for the running flag.</li>
 <li>Drop child sessions; a subagent is never a target, including when a pending or continuity hint names one.</li>
 <li>If <code>pending</code> is at most 10 minutes old and its id is in the snapshot, use it.</li>
-<li>Else if <code>last</code> is at most 10 minutes old and its id is in the snapshot, use it.</li>
+<li>Else if <code>last</code> is at most 10 minutes old and its id is in the snapshot, use it, but only while no other non-child session was active after <code>lastAt</code>; a newer desktop view or message in another session wins.</li>
 <li>Else use the highest activity, where activity is <code>max(time.viewed, time.updated)</code>. Ties break on running, then <code>last</code>, then id.</li>
 <li>If there is no session, publish an error push and stop. Never create one for free text.</li>
 </ol>
@@ -714,7 +714,7 @@ zip 7z tar gz</code></pre>
 </ul>
 <h2><span class="num">10</span>10. Testing</h2>
 <div class="rule"></div>
-<p>Unit and integration tests run with <code>cargo test</code>. The workspace holds 861 tests at 0.6.14: 150 in <code>deploy</code>, 104 in <code>outbound</code>, 97 in <code>inbound</code>, 138 in <code>app</code>, 108 in <code>core</code>, 62 in <code>ntfy</code>, 56 in <code>opencode</code>, 42 in <code>native</code>, 35 in <code>control</code>, 47 in <code>auth</code>, and 22 in <code>admin</code>. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
+<p>Unit and integration tests run with <code>cargo test</code>. The workspace holds 890 tests at 0.6.15: 151 in <code>deploy</code>, 104 in <code>outbound</code>, 97 in <code>inbound</code>, 140 in <code>app</code>, 121 in <code>core</code>, 65 in <code>ntfy</code>, 59 in <code>opencode</code>, 49 in <code>native</code>, 35 in <code>control</code>, 47 in <code>auth</code>, and 22 in <code>admin</code>. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
 <ul>
 <li>Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.</li>
 <li>Filter: <code>oc-out</code>, stale, oversized, empty, attachment-only, duplicate ID.</li>

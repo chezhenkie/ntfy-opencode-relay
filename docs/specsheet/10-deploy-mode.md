@@ -20,7 +20,7 @@ Each product owns its files. The relay root holds the relay config, token files,
 
 - Windows: the directory holding `ntfy-relay.exe`, by default `%LOCALAPPDATA%\ntfy-relay\` or the path in `NTFY_RELAY_HOME`.
 - Linux: the install directory holding the binary, for example `/opt/ntfy-relay`.
-- Override for staging and tests: `NTFY_RELAY_HOME`. The installer sets it to the install root; resolution is strict, and a missing root fails without a fallback.
+- Override for staging and tests: `NTFY_RELAY_HOME`. A Windows install sets it to the install root; a Linux install leaves it unset and resolves the root as the binary's directory. Resolution is strict, and a missing root fails without a fallback.
 - No file in this root is tracked in git. Tokens are `0600` on Unix. On Windows there is no owner-only mode: the token, configs, and runtime file rely on the root's inherited per-user ACLs, so the root must sit under `%LOCALAPPDATA%`; `install` warns when it does not, and the `status` `acl` row names the root.
 
 Contents:
@@ -128,7 +128,7 @@ Operator steps, not performed by the tool:
 
 - Writes `ntfy-deploy.json` once, with version 1, port 8810, container `ntfy`, image `localhost/ntfy:server`, cache volume `ntfy-cache`, `behindProxy` true only for `tailscale`, and `vpn.ip` from the base URL host in `nord` mode.
 - Refuses with exit 2 when the file exists; creation uses an exclusive open, so a racing second call loses.
-- The base URL is validated before the write: a proxy mode needs HTTPS, a plain HTTP URL needs a loopback or private IPv4 host and the configured port, and `nord` needs an IPv4 host.
+- The base URL is validated before the write: a proxy mode needs HTTPS, a plain HTTP URL needs a loopback or private IPv4 or IPv6 host and the configured port, and `nord` needs an IPv4 host.
 - Prints `config written: <path>` and `next: ntfy-deploy apply`. It never touches the relay or the container.
 
 `ntfy-deploy apply [--config <path>] [--dry-run]`

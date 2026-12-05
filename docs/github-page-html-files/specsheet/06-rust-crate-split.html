@@ -363,7 +363,8 @@ ntfy     -&gt; core
 native   -&gt; none
 core     -&gt; none
 deploy   -&gt; native
-auth     -&gt; none</code></pre>
+auth     -&gt; native</code></pre>
+<p><code>auth</code> links <code>native</code> because a native root starts the pinned server once to create <code>auth.db</code>; the binary carries the archive and HTTP code for that one-shot start.</p>
 <p><code>inbound</code> does not depend on <code>opencode</code>. It calls the <code>core::adapter::SessionApi</code> trait; <code>app</code> injects the OpenCode implementation. That is the pi/omp seam the spec already requires. <code>outbound</code> stays OpenCode-specific because turn text, permission asks, and the question tool are OpenCode event shapes; a generic event trait would leak immediately.</p>
 <p>The <code>ntfy-forwarder</code> plugin and its loopback ingest were removed in 0.7.4. Outbound now has one feed, <code>/api/event</code>, and recovers completed text from <code>GET /api/session/{id}/message</code> after a gap or a start; one seen journal covers event ids and assistant message ids.</p>
 <h2><span class="num">3</span>What each boundary owns</h2>

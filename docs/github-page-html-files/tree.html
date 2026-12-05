@@ -464,7 +464,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
       12-control-path.md              loopback endpoint, topic edits, stop, ntfy-admin
   container\
     Dockerfile                    alpine 3.24.4, non-root, baked server.yml, fetch stage for ntfy
-    server.yml                    ntfy config; base-url and behind-proxy come from ntfy-deploy
+    server.yml                    container config; base-url and behind-proxy come from ntfy-deploy
+                                  (a native root writes its own with behind-proxy off)
     compose.yml                   container definition for the released image
     env.example                   values for compose.yml
     .dockerignore                 excludes hand-downloaded ntfy copies

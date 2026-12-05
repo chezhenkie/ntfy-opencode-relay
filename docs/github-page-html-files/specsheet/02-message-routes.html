@@ -339,8 +339,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <table><thead><tr><th>Name</th><th>What it is</th></tr></thead><tbody>
 <tr><td>Android app</td><td>ntfy client on the phone. Publishes to the topic, and holds a live subscription to it.</td></tr>
-<tr><td>TLS terminator</td><td>HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the container.</td></tr>
-<tr><td>ntfy server</td><td>The broker. Container on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber.</td></tr>
+<tr><td>TLS terminator</td><td>HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the relay front on a native root, or to the container.</td></tr>
+<tr><td>ntfy server</td><td>The broker. On the live native root it is the relay-owned child on <code>127.0.0.1:8811</code> behind the front on 8810; the container shape runs it on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber.</td></tr>
 <tr><td>Relay</td><td>Our code, inbound and outbound. The Rust <code>app</code> crate is live; the Node relay was deleted in 0.8.0.</td></tr>
 <tr><td>Plugin</td><td>Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path.</td></tr>
 <tr><td>OpenCode server</td><td>Runs sessions. Exposes the local API the relay calls and the event stream the outbound task listens to.</td></tr>
@@ -354,7 +354,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 [Android app]
      |  publish text or file, phone token
      v
-[TLS terminator]        HTTPS front door, terminates TLS, forwards to the container
+[TLS terminator]        HTTPS front door, terminates TLS, forwards to the front or the container
      |
      v
 [ntfy server]            broker, keeps history, fans out
@@ -368,11 +368,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 [OpenCode server] ---&gt; [Session]        agent turn starts</code></pre>
 <p>Walk through it:</p>
 <ol>
-<li>The app publishes over HTTPS with the <code>phone</code> token. The request enters through the TLS terminator, which terminates TLS and forwards it to the container.</li>
+<li>The app publishes over HTTPS with the <code>phone</code> token. The request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container.</li>
 <li>The ntfy server stores the message in the topic and fans it out to every subscriber of that topic.</li>
 <li>The relay is one of those subscribers. It holds a single subscription for all its project topics, skips messages tagged <code>oc-out</code>, skips messages outside the replay window, and skips ids it has already handled.</li>
 <li>An attachment is written to <code>&lt;project&gt;\.ntfy-inbox\&lt;unix&gt;-&lt;name&gt;</code> and passed to the session as a <code>file:///</code> URI.</li>
-<li>The relay picks a target session from a live snapshot: a one-shot pending target from <code>/new</code> or <code>/to</code>, else the previous target inside a 10-minute continuity window, else the session with the newest activity. Activity is the later of <code>time.viewed</code> (desktop use) and <code>time.updated</code> (any message). A running session breaks a tie, then the previous target, then the id; child sessions are excluded, including when a pending or continuity hint names one. No pin is stored, so no decision outlives the evidence. Free text never creates a session; an explicit control action may.</li>
+<li>The relay picks a target session from a live snapshot: a one-shot pending target from <code>/new</code> or <code>/to</code>, else the previous target inside a 10-minute continuity window while no other non-child session was active after it, else the session with the newest activity. Activity is the later of <code>time.viewed</code> (desktop use) and <code>time.updated</code> (any message). A running session breaks a tie, then the previous target, then the id; child sessions are excluded, including when a pending or continuity hint names one. No pin is stored, so no decision outlives the evidence. Free text never creates a session; an explicit control action may.</li>
 <li>It POSTs the prompt to the local API. The turn starts and the agent works on the phone&#39;s text.</li>
 <li>Every accepted message gets a short ack published back to the topic. Every failure gets one error push. Both are link-safe.</li>
 </ol>

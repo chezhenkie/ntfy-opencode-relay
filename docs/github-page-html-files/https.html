@@ -336,7 +336,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>The URL loses the port: <code>https://ntfy.example.ts.net</code>.</li>
 <li>WebSockets become <code>wss://</code> automatically.</li>
-<li><code>base-url</code> becomes the HTTPS name, <code>behind-proxy</code> becomes true.</li>
+<li><code>base-url</code> becomes the HTTPS name. A container root also sets <code>behind-proxy: true</code>; a native root keeps <code>behind-proxy: false</code>, because the front forwards bytes and adds no client header.</li>
 <li>The VPN-facing portproxy is removed on apply; the loopback bridge remains. <code>mode</code> keeps the detected VPN address in <code>vpn.ip</code> so apply knows which row it owns.</li>
 <li>HTTP remains only on loopback between the terminator, the host, and the container.</li>
 </ul>
@@ -383,9 +383,9 @@ netsh interface portproxy show all</code></pre>
 <pre><code class="language-powershell">ntfy-deploy mode tailscale
 ntfy-deploy status</code></pre>
 <p><code>mode tailscale</code> rewrites <code>mode</code>, <code>baseUrl</code>, <code>behindProxy</code>, and <code>vpn.ip</code> (the detected address) in the existing <code>ntfy-deploy.json</code> from the detected MagicDNS name and applies it; the other keys keep their values. The file must already exist, because <code>mode</code> does not create it.</p>
-<p>The auth keys from <a href="windows-podman.html#23-build-context">section 2.3</a> stay unchanged. The terminator ends TLS, so <code>baseUrl</code> must be the HTTPS name; <code>behindProxy: true</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets. Without it, rate limiting and logs see <code>127.0.0.1</code> for every client.</p>
+<p>The auth keys from <a href="windows-podman.html#23-build-context">section 2.3</a> stay unchanged. The terminator ends TLS, so <code>baseUrl</code> must be the HTTPS name. On a container root <code>behindProxy: true</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets; without it, rate limiting and logs see <code>127.0.0.1</code> for every client. A native root keeps <code>behind-proxy: false</code>: the terminator reaches <code>front.listen</code>, and the front forwards bytes without adding a header, so logs see the front&#39;s loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.</p>
 <p><code>ntfy.server</code> may carry a reverse-proxy path prefix, for example <code>https://host/notify/</code>. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use <code>/&lt;topic&gt;</code> under the same prefix, which must be preserved.</p>
-<p>The container is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. The image and the cache volume are unchanged, and the relay config and token are not touched. A native root rewrites <code>native/data/server.yml</code> and restarts only the ntfy child; the relay keeps running. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.</p>
+<p>The container is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. The image and the cache volume are unchanged, and the relay config and token are not touched. A native root rewrites <code>native/data/server.yml</code> with the base URL, keeps <code>behind-proxy: false</code>, and restarts only the ntfy child; the relay keeps running. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.</p>
 <h2><span class="num">5</span>5.5 Remove the VPN-facing portproxy</h2>
 <div class="rule"></div>
 <p>Procedure, elevated, after the HTTPS checks pass:</p>

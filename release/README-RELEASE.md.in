@@ -1,9 +1,11 @@
 # ntfy relay @VERSION@
 
 Self-hosted ntfy @NTFY_VERSION@ for OpenCode: one Rust relay on the host, one
-ntfy container, one token. The relay publishes turn text, permission asks, and
-question forms to the phone, accepts prompts and native replies, and serves one
-MCP file tool.
+token, and the pinned ntfy server. A fresh install runs ntfy as a relay-owned
+child behind the relay's front; the container shape is supported for a host that
+already has one. The relay publishes turn text, permission asks, and question
+forms to the phone, accepts prompts and native replies, and serves one MCP file
+tool.
 
 ## Changes
 
@@ -65,9 +67,10 @@ On a host without systemd, such as Alpine, the installer writes no unit and no
 a warning that no autostart and no watchdog were installed, and still starts
 the relay. A host whose `systemctl` answers but whose user manager is not
 running takes the same path, reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)`, and still starts the relay. The
-last line reads `result: installed, without autostart`. The token file is
-copied from the host that runs the container, because `ntfy-auth` drives
-`podman exec` there.
+last line reads `result: installed, without autostart`. On a container root the
+token file is copied from the host that runs the container, because `ntfy-auth`
+drives `podman exec` there; a native root runs the pinned binary locally and
+writes the token on the relay host.
 
 Then run `ntfy-auth` from the relay root, which is not on `PATH` by default:
 
@@ -79,8 +82,8 @@ Then run `ntfy-auth` from the relay root, which is not on `PATH` by default:
 ```
 
 The proxy mode serves `https://<your name>` through a TLS terminator on 443 to the
-container's loopback port; the LAN mode serves plain HTTP on 8810; the phone subscribes to the project folders as
-topics. See `docs/specsheet/10-deploy-mode.md` and `docs/operations.md`.
+front on a native root or the container's loopback port; the LAN mode serves plain HTTP on 8810; the phone
+subscribes to the project folders as topics. See `docs/specsheet/10-deploy-mode.md` and `docs/operations.md`.
 
 ## Phone
 
@@ -94,5 +97,5 @@ reason, and the assistant reads it and asks again when it needs more.
 
 The release workflow built the four binaries for the three targets and the
 image from the tagged tree, and ran the workspace tests. The smoke suite,
-`e2e-smoke-tests/smoke.mjs`, runs eight checks against the live server. The
+`e2e-smoke-tests/smoke.mjs`, runs ten checks against the live server. The
 manual is published as HTML from the repository's `docs/` tree.

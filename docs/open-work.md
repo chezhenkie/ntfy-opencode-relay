@@ -105,7 +105,7 @@ The migration shipped, but some reference sections still describe the deleted No
 
 Not a doc defect: the device-side round for a new phone subscription has no dated record. The host `200`/`403` check at operations 7.2 is the only evidence.
 
-Status 2026-11-25: closed. Section 5 is titled as the outbound contract with the patch text marked historical; section 8 lists the Rust portability rules; section 10 and the phase table carry the 0.6.14 counts; section 13 carries the current risks; section 7 keeps the XDG example as a labelled earlier layout.
+Status 2026-11-25: closed. Section 5 is titled as the outbound contract with the patch text marked historical; section 8 lists the Rust portability rules; section 10 and the phase table carry the 0.6.15 counts; section 13 carries the current risks; section 7 keeps the XDG example as a labelled earlier layout.
 
 ## 10.15 Control path and user CLI
 

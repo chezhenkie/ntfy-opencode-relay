@@ -2,7 +2,7 @@
 
 Status: 2026-12-05. This replaces the front parts of the deleted `edge-crate-plan.md`. The backend is native ntfy; the container, Podman machine, Docker backend, deploy and milestone sections are gone.
 
-Built so far: `rust/crates/native` holds the pin (`ntfy-pin.json`), the archive and binary verification, the install-from-release path, the child supervisor, the server-config renderer, the front listener and the idle clock. Each release archive carries the upstream archive under `native/`; `ntfy-deploy install` places the binary. `ntfy-relay` starts the child when `ntfy.native` is present, proxies through the front when `front` is present, wakes on a publish, and stops the child after `idleMinutes`. `ntfy-auth` takes a `native` backend that runs the pinned binary with `NTFY_CONFIG_FILE`, starts the server once when `auth.db` is missing, and writes the token on the relay host. The install template that enables native is not built.
+Built so far: `rust/crates/native` holds the pin (`ntfy-pin.json`), the archive and binary verification, the install-from-release path, the child supervisor, the server-config renderer, the front listener and the idle clock. Each release archive carries the upstream archive under `native/`; `ntfy-deploy install` places the binary. `ntfy-relay` starts the child when `ntfy.native` is present, proxies through the front when `front` is present, wakes on a publish, and stops the child after `idleMinutes`. `ntfy-auth` takes a `native` backend that runs the pinned binary with `NTFY_CONFIG_FILE`, starts the server once when `auth.db` is missing, and writes the token on the relay host. The install template that enables native is built in 0.6.14: `install.rs:60-73` writes the native relay and auth configs, `:254-267` is the `--migrate-native` entry, and `:317-330` keeps an existing config or writes the default.
 
 ## Shape
 
@@ -17,7 +17,7 @@ Built so far: `rust/crates/native` holds the pin (`ntfy-pin.json`), the archive 
 - No extra logon tasks: the bridge is the startup task on this host, the relay standalone; ntfy is always a child.
 - OpenCode stays a bridge child for now.
 - Security: ntfy runs as the user; accepted on the private mesh. The container credential boundary is given up; a lost phone means rotating the phone-related tokens.
-- Migration from the live container: stop it, install native ntfy, recreate auth, update the token, remove the image, volume and machine. Not built.
+- Migration from the live container: stop it, install native ntfy, recreate auth, update the token, remove the image, volume and machine. Built in 0.6.14 as `install --migrate-native` (`install.rs:254-267` and `:317-330`); the live root moved on 2026-12-05 and the old image, volume and machine are removed.
 
 ## Transport
 

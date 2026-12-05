@@ -213,7 +213,7 @@ Change `ntfy.token` to `{file:~/.config/opencode/ntfy-token.txt}`.
 ### 6.1 Process
 
 - Process `ntfy-relay run`, built from `rust\crates\app`. The Node relay this section originally specified was deleted in 0.8.0.
-- Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with `open('wx')`. On `EEXIST` the relay reads the owner: a live PID exits with code 0, an unreadable lock fails closed, and only a readable lock with a dead PID is removed before one retry.
+- Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with `open('wx')`. On `EEXIST` the relay reads the owner: a live PID exits with code 4 after `relay already running with pid <n>`, an unreadable lock fails closed, and only a readable lock with a dead PID is removed before one retry.
 - Signals abort the SSE stream, wait up to 5 s for each task to stop (a 6 s bound), log the number of dropped queued messages, then release the lock.
 - Writes its own log with timestamp, level, message. Default level `info`, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MB, keep one old file. `logging.echo` may be enabled for a manual console run.
 - Heartbeat every 5 minutes with `topics=`, `lastEventAge=`, and `queue=`. A large age is a warning, not a restart condition.
@@ -266,13 +266,13 @@ Both blocks are opt-in; an install that omits them keeps an external ntfy.
   "server": "http://127.0.0.1:8811",
   "native": { "binary": "native/ntfy.exe", "dataDir": "native/data", "idleMinutes": 35 }
 },
-"front": { "listen": "100.64.0.10:8810", "wakeTimeoutMs": 20000 }
+"front": { "listen": "[::1]:8810", "wakeTimeoutMs": 20000 }
 ```
 
 - `ntfy.native` makes the relay the owner of the ntfy process. It requires `ntfy.server` on a loopback `http` address; that address is the child's listen. `binary` defaults to `native/ntfy.exe` on Windows and `native/ntfy` elsewhere, `dataDir` to `native/data`, and `idleMinutes` to 35 with 0 for never. Relative paths resolve against the config file.
 - At start the relay writes `<dataDir>/server.yml`: the loopback listen, cache and auth database under `dataDir`, deny-all auth, no signup, the loopback visitor exemption, and, when `ntfy-deploy.json` names a base URL, `base-url` plus `attachment-cache-dir` under `dataDir/attachments` with the 1G total and 40M per-file limits. ntfy refuses the attachment keys without a base URL, so a root with no deploy config starts without attachments. A change to the deploy base URL re-renders the file and restarts only the child.
 - A missing binary fails the start with `native: <path> is missing; run ntfy-deploy install`. A foreign health answer on the listen address, without the relay's child, is reported as `another ntfy already answers`.
-- `front` adds the phone-facing listener and needs `ntfy.native`. `listen` is any `host:port` the mode publishes; it may not share a port with `ntfy.server`. `wakeTimeoutMs` defaults to 20000.
+- `front` adds the phone-facing listener and needs `ntfy.native`. `listen` is a loopback `host:port`: deploy requires loopback, and Windows requires `[::1]` because its portproxy rule is v4tov6. On Linux `127.0.0.1` is the usual form. It may not share a port with `ntfy.server`. `wakeTimeoutMs` defaults to 20000.
 - While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, `/v1/health` answers 503 with `{"healthy":false}`, every read answers 503 with `Retry-After: 30` and never wakes, and a write wakes ntfy, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and `auth=` query forms are accepted with a constant-time comparison.
 - Only the relay's publisher and the front wake ntfy. The SSE reader never does: a subscription reconnect while asleep is refused and retried.
 - The process sleeps after `idleMinutes` with no forwarded request and no publish, and stops with the relay.
@@ -342,7 +342,7 @@ For each message:
 3. Fetch the snapshot: `/api/session?project=<id>&limit=20&order=desc&archived=false` for each project ID, merged, carrying `time.updated`, `time.viewed`, and `parentID`; plus `/api/session/active` for the running flag.
 4. Drop child sessions; a subagent is never a target, including when a pending or continuity hint names one.
 5. If `pending` is at most 10 minutes old and its id is in the snapshot, use it.
-6. Else if `last` is at most 10 minutes old and its id is in the snapshot, use it.
+6. Else if `last` is at most 10 minutes old and its id is in the snapshot, use it, but only while no other non-child session was active after `lastAt`; a newer desktop view or message in another session wins.
 7. Else use the highest activity, where activity is `max(time.viewed, time.updated)`. Ties break on running, then `last`, then id.
 8. If there is no session, publish an error push and stop. Never create one for free text.
 
@@ -456,7 +456,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 
 ## 10. Testing
 
-Unit and integration tests run with `cargo test`. The workspace holds 861 tests at 0.6.14: 150 in `deploy`, 104 in `outbound`, 97 in `inbound`, 138 in `app`, 108 in `core`, 62 in `ntfy`, 56 in `opencode`, 42 in `native`, 35 in `control`, 47 in `auth`, and 22 in `admin`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
+Unit and integration tests run with `cargo test`. The workspace holds 890 tests at 0.6.15: 151 in `deploy`, 104 in `outbound`, 97 in `inbound`, 140 in `app`, 121 in `core`, 65 in `ntfy`, 59 in `opencode`, 49 in `native`, 35 in `control`, 47 in `auth`, and 22 in `admin`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
 
 - Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.
 - Filter: `oc-out`, stale, oversized, empty, attachment-only, duplicate ID.

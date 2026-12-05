@@ -36,7 +36,7 @@ A native backend:
   "version": 1,
   "native": {
     "binary": "native/ntfy.exe",
-    "config": "native/server.yml"
+    "config": "native/data/server.yml"
   },
   "user": "phone",
   "topic": "*",
