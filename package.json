@@ -1,6 +1,6 @@
 {
   "name": "ntfy-opencode-relay",
-  "version": "0.6.17",
+  "version": "0.7.0",
   "private": true,
   "description": "Self-hosted ntfy transport for OpenCode: Rust relay and MCP file tool",
   "license": "MIT",
