@@ -16,6 +16,7 @@ Phone-side manual for this relay. Host setup, tokens, and relay internals are in
 2. Server URL: `https://ntfy.example.ts.net` (your own host name).
 3. Do not add a user. Authentication is a custom header:
    - Settings -> Advanced -> Custom headers -> add
+   - server URL: the same URL used in step 2
    - name: `Authorization`
    - value: `Bearer <token>`
 4. Save, then open the subscription. Publish a short message to test. It should appear in the topic immediately. A message published from the phone appears even when the relay is not serving the topic, so this test proves the server and token only.
