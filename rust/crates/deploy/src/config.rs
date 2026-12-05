@@ -247,6 +247,22 @@ impl DeployConfig {
             .and_then(|vpn| Ipv4Addr::from_str(&vpn.ip).ok())
     }
 
+    /// The LAN listener address: the base URL host in `lan` mode when it is a
+    /// private IPv4 address the v4tov6 rule can bind. A host name, IPv6 host,
+    /// or public address adds no row.
+    pub fn lan_ip(&self) -> Option<Ipv4Addr> {
+        if self.mode != Mode::Lan {
+            return None;
+        }
+        let ip = self.base_url().ok()?.host().parse::<Ipv4Addr>().ok()?;
+        if ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+            return None;
+        }
+        let octets = ip.octets();
+        let shared = octets[0] == 100 && (64..=127).contains(&octets[1]);
+        (ip.is_private() || shared).then_some(ip)
+    }
+
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.version != 1 {
             return Err(ConfigError::new(format!(
@@ -459,6 +475,23 @@ mod tests {
         assert_eq!(config.base_url().unwrap().host(), "100.64.0.10");
         assert_eq!(config.vpn_ip(), Some(Ipv4Addr::new(100, 64, 0, 10)));
         assert!(!config.behind_proxy);
+    }
+
+    #[test]
+    fn lan_ip_is_the_private_base_url_host_only_in_lan_mode() {
+        let lan = DeployConfig::parse_text(&example("lan", "http://192.168.1.20:8810")).unwrap();
+        assert_eq!(lan.lan_ip(), Some(Ipv4Addr::new(192, 168, 1, 20)));
+        let mesh = DeployConfig::parse_text(&example("lan", "http://100.64.0.10:8810")).unwrap();
+        assert_eq!(mesh.lan_ip(), Some(Ipv4Addr::new(100, 64, 0, 10)));
+        let vpn = DeployConfig::parse_text(&example("vpn", "http://100.64.0.10:8810")).unwrap();
+        assert_eq!(vpn.lan_ip(), None);
+        let named =
+            DeployConfig::parse_text(&example("lan", "https://ntfy.example.internal")).unwrap();
+        assert_eq!(named.lan_ip(), None);
+        let local = DeployConfig::parse_text(&example("lan", "http://127.0.0.1:8810")).unwrap();
+        assert_eq!(local.lan_ip(), None);
+        let public = DeployConfig::parse_text(&example("lan", "https://203.0.113.5:8810")).unwrap();
+        assert_eq!(public.lan_ip(), None);
     }
 
     #[test]

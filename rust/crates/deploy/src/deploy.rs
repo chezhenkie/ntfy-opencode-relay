@@ -3,7 +3,7 @@
 //! The container is replaced only when it is missing, unhealthy, or was
 //! started with different arguments. The Windows loopback bridge is ensured
 //! before the health wait because the relay and the terminator use it; the VPN
-//! listener is reconciled after health.
+//! or LAN listener is reconciled after health.
 
 use std::fmt;
 use std::io::{Read, Write};
@@ -455,7 +455,26 @@ impl Deployer {
     }
 
     pub fn apply(&self, config: &DeployConfig, dry_run: bool) -> Result<Report, DeployError> {
-        let plan = Plan::new(config, self.platform, self.backend)?;
+        self.apply_after(config, None, dry_run)
+    }
+
+    /// Applies a config that replaced `previous`. The rows the previous config
+    /// managed and the new one does not are removed, so a mode switch drops a
+    /// VPN or LAN listener that no longer belongs to the route.
+    pub fn apply_after(
+        &self,
+        config: &DeployConfig,
+        previous: Option<&DeployConfig>,
+        dry_run: bool,
+    ) -> Result<Report, DeployError> {
+        let mut plan = Plan::new(config, self.platform, self.backend)?;
+        if let Some(previous) = previous {
+            for address in managed_addresses(previous) {
+                if !plan.managed.contains(&address) {
+                    plan.managed.push(address);
+                }
+            }
+        }
         if dry_run {
             return Ok(Report {
                 summary: plan.summary(),
@@ -1337,6 +1356,56 @@ Address         Port        Address         Port
         assert!(report.commands.iter().any(
             |line| line.contains("delete v4tov6") && line.contains("listenaddress=100.64.0.10")
         ));
+    }
+
+    #[test]
+    fn lan_adds_the_base_url_listener() {
+        let config = config("lan", "http://192.168.1.20:8810");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show(SHOW_BOTH);
+        set_route(
+            &runner,
+            "127.0.0.1\n192.168.1.20\n",
+            "127.0.0.1\n192.168.1.20\n",
+        );
+        let probe = Arc::new(FakeProbe::always(200));
+        let deployer = native_deployer(runner, probe, Platform::Windows, native_backend());
+        let report = deployer.apply(&config, false).unwrap();
+        assert!(
+            report
+                .commands
+                .iter()
+                .any(|line| line.contains("add v4tov6")
+                    && line.contains("listenaddress=192.168.1.20"))
+        );
+        assert!(report.commands.iter().any(
+            |line| line.contains("delete v4tov6") && line.contains("listenaddress=100.64.0.10")
+        ));
+    }
+
+    #[test]
+    fn a_mode_switch_removes_the_previous_lan_listener() {
+        let previous = config("lan", "http://192.168.1.20:8810");
+        let next = config("vpn", "http://100.64.0.10:8810");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show("127.0.0.1 8810 ::1 8810\n192.168.1.20 8810 ::1 8810\n");
+        set_route(
+            &runner,
+            "127.0.0.1\n100.64.0.10\n192.168.1.20\n",
+            "127.0.0.1\n100.64.0.10\n192.168.1.20\n",
+        );
+        let probe = Arc::new(FakeProbe::always(200));
+        let deployer = native_deployer(runner, probe, Platform::Windows, native_backend());
+        let report = deployer.apply_after(&next, Some(&previous), false).unwrap();
+        assert!(report
+            .commands
+            .iter()
+            .any(|line| line.contains("delete v4tov6")
+                && line.contains("listenaddress=192.168.1.20")));
+        assert!(report
+            .commands
+            .iter()
+            .any(|line| line.contains("add v4tov6") && line.contains("listenaddress=100.64.0.10")));
     }
 
     #[test]

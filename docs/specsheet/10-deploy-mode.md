@@ -62,6 +62,7 @@ Contents:
 - `baseUrl`: no path, no trailing slash. `https` for `proxy`; `http` allowed only for `vpn` and `lan`.
 - `behindProxy`: true only for `proxy`, where a TLS terminator sits in front of ntfy.
 - `vpn.ip`: required in `vpn` mode; the Windows portproxy listens on it.
+- `baseUrl` in `lan` mode names the LAN listener on Windows when its host is a private IPv4 address. A host name or IPv6 host adds no row; only the loopback bridge remains.
 - Credentials are never copied into this JSON.
 
 ## Runtime shape
@@ -110,11 +111,11 @@ A mode switch is never started by the relay. The relay validates the request and
 | `behindProxy` | true | false | false |
 | container publish | Windows VM `8810:8080`, Linux loopback | all interfaces | all interfaces |
 | native front | `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux, in every mode | same | same |
-| Windows portproxy | loopback only | loopback plus VPN IP | loopback only |
+| Windows portproxy | loopback only | loopback plus VPN IP | loopback plus the LAN IP |
 | ingress | TLS terminator on 443 | VPN client | LAN |
 | phone URL | https name | http VPN IP | http host |
 
-The portproxy rows are the same in both shapes; only the connect target differs. A container root forwards to the VM's `::1:<port>`, a native root to `front.listen`.
+The portproxy rows are the same in both shapes; only the connect target differs. A container root forwards to the VM's `::1:<port>`, a native root to `front.listen`. The LAN row listens on the base URL host when it is a private IPv4 address; a host name or IPv6 host adds no row.
 
 Operator steps, not performed by the tool:
 
@@ -137,7 +138,7 @@ Operator steps, not performed by the tool:
 2. Read the runtime shape from `ntfy-relay.json` in the install root.
 3. Container shape: compute the environment and the portproxy set for the mode, stop and remove the container, then run it with the image, cache volume, publish rule, hardening, a 10 MiB log cap, and the env pair. Native shape: no container step; the relay already owns ntfy and the front.
 4. Ensure the Windows loopback bridge, then wait for `/v1/health`. The container needs 200 with `"healthy":true`. The native front answers 200 with `"healthy":true` while ntfy is up and 503 with `"healthy":false` while it is asleep; both settle the wait, and apply reports the asleep state. A plain 503 has no health body and does not settle it.
-5. Apply the remaining portproxy changes last: add or remove the VPN entry. On a Windows native root, probe the sockets listening on the deploy port after the reconcile; a managed row whose address is on the host but has no listener is deleted and added again and reported as `portproxy: re-added <row>`. A listener still missing after the re-add is exit 3.
+5. Apply the remaining portproxy changes last: add or remove the VPN or LAN entry. On a Windows native root, probe the sockets listening on the deploy port after the reconcile; a managed row whose address is on the host but has no listener is deleted and added again and reported as `portproxy: re-added <row>`. A listener still missing after the re-add is exit 3.
 6. Print the resulting state. A native run prints `backend: native`, the front, `route: applied`, and the health line; a container run prints the container state as before.
 
 `--dry-run` prints every command and makes no change. A native dry run lists the health target, the portproxy rows, and the listener repair.
@@ -149,6 +150,7 @@ The portproxy target is the container's `::1:<port>` or the native `front.listen
 - Print mode, base URL, platform, backend, and health, plus the container or the front and the active portproxy or listener.
 - A container root is ok only when the container runs, loopback health is 200 with `"healthy":true`, and the rules the mode requires are present.
 - A native root is ok when the front answers with a health body of either state and the rules are present; it prints `health: 503 (asleep)` while the relay holds ntfy down. No podman command runs.
+- On Windows the required rows are the loopback bridge plus the VPN address in `vpn` mode or the base URL host in `lan` mode. A row for an address outside the mode is not required; `mode` deletes the previous mode's row when it applies the new config.
 - On a Windows native root, status also probes the sockets listening on the deploy port and the IPv4 addresses on the host. A row with no listener prints `portproxy: <row> rule only, no listener`; an expected address the host does not have prints `portproxy: <row> address absent`; a row missing from the table prints `portproxy: <row> rule missing`. Any of the three makes the route unhealthy with exit 3.
 - Exit codes: `0` ok, `2` invalid config or shape, `3` unhealthy, `4` platform command failed.
 
@@ -160,6 +162,7 @@ The portproxy target is the container's `::1:<port>` or the native `front.listen
 - The choices are `tailscale` (proxy, `https://<MagicDNS name>`), `nord` (vpn, `http://<address>:<port>`, preferring a `100.64/10` Meshnet address and noting a tunnel-only address), and `lan` (lan, `http://<default-interface address>:<port>`).
 - A path that cannot be reached from both ends is still offered when its address exists, with a note: Tailscale and Meshnet share `100.64/10`, so only one should be active.
 - The tool writes `ntfy-deploy.json` with the chosen mode, base URL, `behindProxy`, and `vpn.ip`, proves the exact text parses and validates, then runs the same apply path. `--dry-run` prints the document and the plan and writes nothing. On a native root the apply path keeps the relay and its child untouched and reconciles the route to the front.
+- The apply covers the switch: addresses the previous config owned and the new one does not are deleted, so `mode` removes the mesh or LAN row before it adds the row the new mode needs.
 - It prints the resulting phone server URL. On Windows the portproxy step needs an elevated shell; a platform failure is exit `4` and the tool says so.
 - The relay is not a party: no relay config is written, nothing is restarted, the token is unchanged.
 
@@ -213,8 +216,8 @@ Windows:
 
 - Keep the loopback bridge `127.0.0.1:8810 -> [::1]:8810` in every mode.
 - `vpn`: add `<vpn.ip>:8810 -> [::1]:8810`.
-- `proxy`: remove the VPN entry.
-- `lan`: loopback only.
+- `proxy`: remove the VPN or LAN entry.
+- `lan`: add `<base URL host>:8810 -> [::1]:8810` when the host is a private IPv4 address; otherwise the loopback bridge is the only row.
 - The connect target is the VM's `::1` for a container and `front.listen` for a native root; both are IPv6 loopback in the shipped config.
 - `netsh` requires elevation. A failure is reported as exit `4`; the tool does not silently skip the rule.
 - A VPN reconnect or an `iphlpsvc` restart can leave a portproxy row without its listener. `status` probes the socket on a native root and `apply` deletes and adds the stale row.
@@ -240,7 +243,8 @@ Linux:
 
 - Config parse, required fields, unknown mode, unknown field.
 - URL rules: https any host, http only on a loopback, VPN, or LAN IP literal, no path, no trailing slash, and an HTTP port equal to `port`.
-- Portproxy mapping: proxy removes the VPN entry, VPN adds it, LAN leaves the loopback entry only.
+- Portproxy mapping: proxy removes the VPN entry, VPN adds it, LAN adds the base URL host and removes a stale VPN entry, and a LAN host name or IPv6 host adds no row.
+- Mode switching: the apply of the new config deletes a LAN row the previous config owned, so `mode` does not leave a listener behind.
 - Container argument construction: image, name, volume, publish, hardening, log cap, env pair per mode.
 - `init`: one write per path, refusal when the file exists, validation before the write.
 - Dry-run emits commands and changes nothing.
@@ -284,6 +288,7 @@ First next session, before the crate. One shot, no fallback. Executed 2026-11-14
 ## Acceptance
 
 - `apply` switches proxy to VPN and back, changing only the container env and the Windows VPN portproxy.
+- LAN mode on Windows adds a listener row on the base URL host, and a switch away from LAN deletes it.
 - `mode tailscale|nord|lan` writes the config, reaches health 200, and prints the phone URL in one command; an unavailable target exits 2 and writes nothing.
 - The relay pid is unchanged through both switches.
 - Health is 200 on the loopback and on the mode URL from the phone.

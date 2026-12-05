@@ -328,7 +328,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <table><thead><tr><th></th><th>proxy (Tailscale)</th><th>vpn (Nord Meshnet)</th><th>lan</th></tr></thead><tbody>
 <tr><td>server URL</td><td><code>https://&lt;name&gt;</code></td><td><code>http://&lt;private ip&gt;:8810</code></td><td><code>http://&lt;lan ip&gt;:8810</code></td></tr>
 <tr><td>TLS terminator</td><td>required</td><td>not used</td><td>not used</td></tr>
-<tr><td>Windows portproxy</td><td>loopback</td><td>loopback plus the mesh address</td><td>loopback</td></tr>
+<tr><td>Windows portproxy</td><td>loopback</td><td>loopback plus the mesh address</td><td>loopback plus the LAN address</td></tr>
 <tr><td>phone network</td><td>tailnet</td><td>Meshnet</td><td>same LAN</td></tr>
 </tbody></table>
 <p>A switch does not rebuild the image, restart the relay, change the token, or edit the relay config. On a container root the container is replaced, which takes a few seconds; the cache volume and all messages survive. On a native root nothing is replaced: the relay keeps its ntfy child and the front on 8810, and only the Windows portproxy and the base URL change. The relay&#39;s own server address stays on the backend port in both shapes.</p>
@@ -346,7 +346,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <p><strong>Tailscale.</strong> Tailscale is connected and the TLS terminator still serves 443 to loopback. The tool reads the node&#39;s MagicDNS name and IPv4 from <code>tailscale status --json</code>. The phone uses the HTTPS name, so the certificate must cover it.</p>
 <p><strong>Nord Meshnet.</strong> NordVPN is connected with Meshnet enabled, and the host has a <code>100.64.x.x</code> mesh address on the Nord interface. The <code>10.5.x</code> address is the tunnel endpoint and is not reachable from the phone; the tool prefers the mesh address and prints a note when it finds only the tunnel one. The phone must be on Nord Meshnet too, from the same account.</p>
-<p><strong>Local network.</strong> The host and the phone share a LAN and the host address is private. There is no TLS on this path; the phone uses plain HTTP inside the network.</p>
+<p><strong>Local network.</strong> The host and the phone share a LAN and the host address is private. There is no TLS on this path; the phone uses plain HTTP inside the network. On Windows the tool adds <code>192.168.x.x:8810 -&gt; ::1:8810</code> beside the loopback bridge, so the phone reaches the front or the container through the host address. A host name or IPv6 <code>baseUrl</code> host adds no row; use the LAN IPv4 address.</p>
 <h2><span class="num">4</span>4. Switch with the menu</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode</code></pre>
@@ -396,8 +396,8 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <h2><span class="num">7</span>7. Check and roll back</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
-<p><code>status</code> prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with <code>&quot;healthy&quot;:false</code> as a healthy route. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints <code>portproxy: &lt;row&gt; rule only, no listener</code>, an expected address the host does not have prints <code>portproxy: &lt;row&gt; address absent</code>, and a row missing from the table prints <code>portproxy: &lt;row&gt; rule missing</code>. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.</p>
-<p>Rolling back is the same command with the other path, for example <code>mode tailscale</code> after a Nord session. Going back to proxy removes the mesh portproxy entry. The relay pid and the token do not change.</p>
+<p><code>status</code> prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with <code>&quot;healthy&quot;:false</code> as a healthy route. On Windows the required rows are the loopback bridge plus the mesh address in vpn mode or the LAN address in lan mode. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints <code>portproxy: &lt;row&gt; rule only, no listener</code>, an expected address the host does not have prints <code>portproxy: &lt;row&gt; address absent</code>, and a row missing from the table prints <code>portproxy: &lt;row&gt; rule missing</code>. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.</p>
+<p>Rolling back is the same command with the other path, for example <code>mode tailscale</code> after a Nord session. Going back to proxy removes the mesh or LAN portproxy entry, because the apply of the new config also deletes the addresses the previous config owned. The relay pid and the token do not change.</p>
 <h2><span class="num">8</span>8. When it fails</h2>
 <div class="rule"></div>
 <table><thead><tr><th>symptom</th><th>cause</th><th>fix</th></tr></thead><tbody>
@@ -410,6 +410,8 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <tr><td>both <code>tailscale</code> and <code>nord</code> are listed</td><td>both VPNs are up</td><td>disconnect one; the note on the Nord entry says the same</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td><code>baseUrl</code> does not match the phone&#39;s network</td><td>switch to the path the phone is on; links follow <code>baseUrl</code></td></tr>
 <tr><td><code>status</code> exits 3 in vpn mode</td><td>the mesh portproxy entry is absent, or a VPN reconnect left the row without its listener</td><td>run <code>apply</code> in an elevated shell; it adds the entry or deletes and adds the stale row</td></tr>
+<tr><td><code>status</code> exits 3 in lan mode</td><td>the LAN portproxy row is absent while the base URL names this host&#39;s LAN IPv4 address</td><td>run <code>apply</code> in an elevated shell; it adds the row</td></tr>
+<tr><td>the phone cannot connect in lan mode</td><td>the base URL is a host name or another machine&#39;s address, so the tool adds no LAN row</td><td>set the base URL to this host&#39;s LAN IPv4 address with <code>mode lan</code></td></tr>
 <tr><td><code>portproxy: ... rule only, no listener</code></td><td>a VPN reconnect or an <code>iphlpsvc</code> restart left the row behind</td><td>run <code>apply</code> in an elevated shell; <code>status</code> returns to 0</td></tr>
 </tbody></table>
 <p>If a switch writes a config and then fails at the health wait, the server is down but the config names the new path. Fix the cause, then run <code>apply</code> again; there is no separate undo step. A container switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4. A native switch runs no podman command; it fails only on the portproxy or the front.</p>

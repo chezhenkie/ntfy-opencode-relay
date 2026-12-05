@@ -108,6 +108,35 @@ pub struct NativeTools {
     pub idle_minutes: u32,
 }
 
+/// The deploy mode from `ntfy-deploy.json`, when the file is readable. Proxy
+/// is the one mode that routes through Tailscale Serve; vpn and lan use their
+/// own listeners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeployMode {
+    Proxy,
+    Vpn,
+    Lan,
+}
+
+impl DeployMode {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "proxy" => Some(Self::Proxy),
+            "vpn" => Some(Self::Vpn),
+            "lan" => Some(Self::Lan),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Proxy => "proxy",
+            Self::Vpn => "vpn",
+            Self::Lan => "lan",
+        }
+    }
+}
+
 /// Local paths and the URL the checks read. `NTFY_PODMAN_BIN`,
 /// `NTFY_TAILSCALE_BIN`, and `NTFY_HEALTH_URL` override the defaults, as the
 /// startup check does.
@@ -134,6 +163,9 @@ pub struct Tools {
     /// assembled.
     pub front_bound: bool,
     pub native: Option<NativeTools>,
+    /// The mode in `ntfy-deploy.json`; none when the file or its mode cannot
+    /// be read, which keeps the container-shaped checks.
+    pub deploy_mode: Option<DeployMode>,
 }
 
 impl Tools {
@@ -177,8 +209,18 @@ impl Tools {
             front,
             front_bound: front.is_some_and(front_is_bound),
             native,
+            deploy_mode: deploy_mode_at(config.config_path.as_deref()),
         }
     }
+}
+
+/// The deploy mode from the file beside the relay config. A missing file, a
+/// parse failure, or an unknown mode reads as none.
+fn deploy_mode_at(config_path: Option<&Path>) -> Option<DeployMode> {
+    let path = config_path?.parent()?.join("ntfy-deploy.json");
+    let text = fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    DeployMode::parse(value.get("mode")?.as_str()?)
 }
 
 fn front_is_bound(front: SocketAddr) -> bool {
@@ -531,12 +573,22 @@ pub fn gather(
     rows.push(front_row(tools));
 
     let proxy = format!("proxy http://127.0.0.1:{}", tools.port);
-    match runner.run(&tools.tailscale, &["serve", "status"]) {
-        Ok(text) if serve_has_proxy(&text, tools.port) => {
-            rows.push(Row::pass("tailscale-serve", proxy))
+    match tools.deploy_mode {
+        // Tailscale Serve carries proxy mode only; on a VPN or LAN host the
+        // absence of a serve rule is not a fault.
+        Some(mode @ (DeployMode::Vpn | DeployMode::Lan)) => {
+            rows.push(Row::skip(
+                "tailscale-serve",
+                format!("{} mode", mode.as_str()),
+            ));
         }
-        Ok(_) => rows.push(Row::fail("tailscale-serve", proxy)),
-        Err(error) => rows.push(Row::fail("tailscale-serve", error)),
+        _ => match runner.run(&tools.tailscale, &["serve", "status"]) {
+            Ok(text) if serve_has_proxy(&text, tools.port) => {
+                rows.push(Row::pass("tailscale-serve", proxy))
+            }
+            Ok(_) => rows.push(Row::fail("tailscale-serve", proxy)),
+            Err(error) => rows.push(Row::fail("tailscale-serve", error)),
+        },
     }
 
     let rule = format!("127.0.0.1 {} ::1 {}", tools.port, tools.port);
@@ -792,6 +844,7 @@ Address         Port        Address         Port
             front: None,
             front_bound: false,
             native: None,
+            deploy_mode: None,
         }
     }
 
@@ -909,6 +962,61 @@ Address         Port        Address         Port
         );
         assert_eq!(row(&rows, "tailscale-serve").verdict, Verdict::Pass);
         assert_eq!(row(&rows, "loopback-portproxy").verdict, Verdict::Pass);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_vpn_or_lan_mode_skips_the_tailscale_row() {
+        for mode in [DeployMode::Vpn, DeployMode::Lan] {
+            let dir = empty_dir("deploy-mode");
+            let mut tools = tools(vec![dir.path().to_path_buf()]);
+            tools.deploy_mode = Some(mode);
+            let rows = gather(
+                Platform::Windows,
+                &tools,
+                &FakeRunner::new().set("netsh interface portproxy show v4tov6", SHOW),
+                Health::Answer {
+                    status: 200,
+                    healthy: true,
+                },
+            );
+            let row = row(&rows, "tailscale-serve");
+            assert_eq!(row.verdict, Verdict::Skip);
+            assert_eq!(row.detail, format!("{} mode", mode.as_str()));
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_proxy_mode_still_fails_without_a_serve_rule() {
+        let dir = empty_dir("proxy-mode");
+        let mut tools = tools(vec![dir.path().to_path_buf()]);
+        tools.deploy_mode = Some(DeployMode::Proxy);
+        let rows = gather(
+            Platform::Windows,
+            &tools,
+            &FakeRunner::new()
+                .set("tailscale serve status", "")
+                .set("netsh interface portproxy show v4tov6", SHOW),
+            Health::Answer {
+                status: 200,
+                healthy: true,
+            },
+        );
+        assert_eq!(row(&rows, "tailscale-serve").verdict, Verdict::Fail);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_deploy_mode_is_read_beside_the_relay_config() {
+        let dir = empty_dir("deploy-file");
+        let relay_config = dir.join("ntfy-relay.json");
+        assert_eq!(deploy_mode_at(Some(&relay_config)), None);
+        fs::write(dir.join("ntfy-deploy.json"), r#"{"mode":"vpn"}"#).unwrap();
+        assert_eq!(deploy_mode_at(Some(&relay_config)), Some(DeployMode::Vpn));
+        fs::write(dir.join("ntfy-deploy.json"), r#"{"mode":"mesh"}"#).unwrap();
+        assert_eq!(deploy_mode_at(Some(&relay_config)), None);
+        assert_eq!(deploy_mode_at(None), None);
         let _ = fs::remove_dir_all(dir);
     }
 

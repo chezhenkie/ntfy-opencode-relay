@@ -10,7 +10,7 @@ A fresh root is native: the relay owns ntfy as a child, writes `native\data\serv
 & "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status
 ```
 
-The report is read-only: the config, lock, state, and last log line, then twelve rows: `podman-binary`, `podman-machine`, `container-present`, `container-health`, `native`, `front`, `tailscale-serve`, `loopback-portproxy`, `relay-root-clean`, `https-health`, `elevated`, and `acl`, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or `ntfy-deploy install` from a release folder. On a native root the four container rows read `SKIP native shape`, `native` names the pinned binary and its idle window, `front` connects to the configured listener, and the Tailscale and portproxy rows use the front port 8810. `https-health` against a front that is holding ntfy asleep prints `PASS ... asleep`, not a fault; a sleeping front is the designed state and the subscription reconnects when a publish wakes ntfy.
+The report is read-only: the config, lock, state, and last log line, then twelve rows: `podman-binary`, `podman-machine`, `container-present`, `container-health`, `native`, `front`, `tailscale-serve`, `loopback-portproxy`, `relay-root-clean`, `https-health`, `elevated`, and `acl`, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or `ntfy-deploy install` from a release folder. On a native root the four container rows read `SKIP native shape`, `native` names the pinned binary and its idle window, `front` connects to the configured listener, and the Tailscale and portproxy rows use the front port 8810. The `tailscale-serve` row reads the deploy mode from `ntfy-deploy.json`; in `vpn` or `lan` mode it reads `SKIP tailscale-serve <mode> mode`, because Tailscale Serve carries proxy mode only. `https-health` against a front that is holding ntfy asleep prints `PASS ... asleep`, not a fault; a sleeping front is the designed state and the subscription reconnects when a publish wakes ntfy.
 
 The server side alone is one command:
 
@@ -29,6 +29,7 @@ Expected output ends with the health line (`health: 200`, or `health: 503 (aslee
 | private network | `Get-Service Tailscale` | `Running` |
 | TLS route | `& "$env:ProgramFiles\Tailscale\tailscale.exe" serve status` | `proxy http://127.0.0.1:8810` |
 | loopback bridge | `netsh interface portproxy show v4tov6` | `127.0.0.1 8810 ::1 8810` |
+| LAN route | `netsh interface portproxy show v4tov6` | `192.168.x.x 8810 ::1 8810` in lan mode |
 | Podman machine | `podman machine list --format '{{.Name}} running={{.Running}}'` | `running=true` |
 | container | `podman ps -a --filter 'name=^ntfy$' --format '{{.Names}} {{.Status}}'` | `Up ... (healthy)` |
 | relay | `& "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status` | `lock ... alive`, a log line within 12 minutes, and the platform rows |

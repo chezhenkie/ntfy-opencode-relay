@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+### Changes
+
+* `lan` mode on Windows adds a portproxy row on the base URL host when it is a private IPv4 address, so a phone on the same network reaches the front or the container through the host. A host name, IPv6 host, or loopback base URL adds no row, and the loopback bridge remains in every mode.
+* `ntfy-deploy mode` applies the new config together with the previous one, so a switch deletes the LAN or VPN row the old mode owned instead of leaving the listener behind.
+* `ntfy-relay status` reads the deploy mode from `ntfy-deploy.json` and prints `SKIP tailscale-serve vpn mode` or `SKIP tailscale-serve lan mode`, so a Nord or LAN host no longer shows a failed Tailscale Serve row.
+
 ## 0.7.0
 
 ### Changes

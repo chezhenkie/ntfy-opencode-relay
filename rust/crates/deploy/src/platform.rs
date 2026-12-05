@@ -102,8 +102,9 @@ pub fn container_target(config: &DeployConfig) -> SocketAddr {
 }
 
 /// Portproxy rules that must exist for the mode, forwarding to `target`. The
-/// loopback bridge stays in every mode; only `vpn` adds the VPN listener. The
-/// front and the container both listen on the deploy port.
+/// loopback bridge stays in every mode; `vpn` adds the VPN listener and `lan`
+/// adds the base URL host, so a phone on either network reaches the server.
+/// The front and the container both listen on the deploy port.
 pub fn expected_portproxy(config: &DeployConfig, target: SocketAddr) -> Vec<PortproxyEntry> {
     let mut entries = vec![PortproxyEntry {
         listen_address: LOOPBACK_ADDRESS.to_string(),
@@ -111,25 +112,32 @@ pub fn expected_portproxy(config: &DeployConfig, target: SocketAddr) -> Vec<Port
         connect_address: target.ip().to_string(),
         connect_port: target.port(),
     }];
-    if config.mode == Mode::Vpn {
-        if let Some(vpn) = config.vpn_ip() {
-            entries.push(PortproxyEntry {
-                listen_address: vpn.to_string(),
-                listen_port: config.port,
-                connect_address: target.ip().to_string(),
-                connect_port: target.port(),
-            });
-        }
+    let extra = if config.mode == Mode::Vpn {
+        config.vpn_ip().map(|ip| ip.to_string())
+    } else {
+        config.lan_ip().map(|ip| ip.to_string())
+    };
+    if let Some(address) = extra {
+        entries.push(PortproxyEntry {
+            listen_address: address,
+            listen_port: config.port,
+            connect_address: target.ip().to_string(),
+            connect_port: target.port(),
+        });
     }
     entries
 }
 
-/// Listen addresses this tool owns. A stale VPN listener is removed even when
-/// the config no longer names it.
+/// Listen addresses this config owns: the loopback bridge, a stored VPN
+/// address, and the current LAN host. A mode switch also passes the previous
+/// config, so a row only that config owned is removed.
 pub fn managed_addresses(config: &DeployConfig) -> Vec<String> {
     let mut addresses = vec![LOOPBACK_ADDRESS.to_string()];
     if let Some(vpn) = config.vpn_ip() {
         addresses.push(vpn.to_string());
+    }
+    if let Some(lan) = config.lan_ip() {
+        addresses.push(lan.to_string());
     }
     addresses
 }
@@ -433,7 +441,19 @@ Address         Port        Address         Port
         assert_eq!(expected[1].listen_address, "100.64.0.10");
 
         let lan = config("lan", "http://192.168.1.20:8810");
+        let expected = rules(&lan);
+        assert_eq!(expected.len(), 2);
+        assert_eq!(expected[1].listen_address, "192.168.1.20");
+    }
+
+    #[test]
+    fn a_lan_base_url_host_name_adds_no_row() {
+        let lan = config("lan", "https://ntfy.example.internal");
         assert_eq!(rules(&lan).len(), 1);
+        assert_eq!(
+            managed_addresses(&lan),
+            vec!["127.0.0.1".to_string(), "100.64.0.10".to_string()]
+        );
     }
 
     #[test]
@@ -478,7 +498,7 @@ Address         Port        Address         Port
     }
 
     #[test]
-    fn lan_keeps_only_the_loopback_entry() {
+    fn lan_swaps_the_vpn_entry_for_the_lan_entry() {
         let lan = config("lan", "http://192.168.1.20:8810");
         let commands = portproxy_commands(
             &parse_portproxy_show(SHOW),
@@ -486,8 +506,38 @@ Address         Port        Address         Port
             &managed_addresses(&lan),
             lan.port,
         );
-        assert_eq!(commands.len(), 1);
+        assert_eq!(commands.len(), 2);
         assert_eq!(commands[0].args[2], "delete");
+        assert!(commands[0]
+            .args
+            .contains(&"listenaddress=100.64.0.10".to_string()));
+        assert_eq!(commands[1].args[2], "add");
+        assert!(commands[1]
+            .args
+            .contains(&"listenaddress=192.168.1.20".to_string()));
+    }
+
+    #[test]
+    fn a_previous_lan_entry_is_removed_outside_lan_mode() {
+        let current = "127.0.0.1 8810 ::1 8810\n192.168.1.20 8810 ::1 8810\n";
+        let vpn = config("vpn", "http://100.64.0.10:8810");
+        let mut managed = managed_addresses(&vpn);
+        managed.push("192.168.1.20".to_string());
+        let commands = portproxy_commands(
+            &parse_portproxy_show(current),
+            &rules(&vpn),
+            &managed,
+            vpn.port,
+        );
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].args[2], "delete");
+        assert!(commands[0]
+            .args
+            .contains(&"listenaddress=192.168.1.20".to_string()));
+        assert_eq!(commands[1].args[2], "add");
+        assert!(commands[1]
+            .args
+            .contains(&"listenaddress=100.64.0.10".to_string()));
     }
 
     #[test]

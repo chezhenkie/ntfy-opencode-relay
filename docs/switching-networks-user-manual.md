@@ -10,7 +10,7 @@ How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local ne
 |---|---|---|---|
 | server URL | `https://<name>` | `http://<private ip>:8810` | `http://<lan ip>:8810` |
 | TLS terminator | required | not used | not used |
-| Windows portproxy | loopback | loopback plus the mesh address | loopback |
+| Windows portproxy | loopback | loopback plus the mesh address | loopback plus the LAN address |
 | phone network | tailnet | Meshnet | same LAN |
 
 A switch does not rebuild the image, restart the relay, change the token, or edit the relay config. On a container root the container is replaced, which takes a few seconds; the cache volume and all messages survive. On a native root nothing is replaced: the relay keeps its ntfy child and the front on 8810, and only the Windows portproxy and the base URL change. The relay's own server address stays on the backend port in both shapes.
@@ -31,7 +31,7 @@ The commands below run from the repository root, or from the install directory w
 
 **Nord Meshnet.** NordVPN is connected with Meshnet enabled, and the host has a `100.64.x.x` mesh address on the Nord interface. The `10.5.x` address is the tunnel endpoint and is not reachable from the phone; the tool prefers the mesh address and prints a note when it finds only the tunnel one. The phone must be on Nord Meshnet too, from the same account.
 
-**Local network.** The host and the phone share a LAN and the host address is private. There is no TLS on this path; the phone uses plain HTTP inside the network.
+**Local network.** The host and the phone share a LAN and the host address is private. There is no TLS on this path; the phone uses plain HTTP inside the network. On Windows the tool adds `192.168.x.x:8810 -> ::1:8810` beside the loopback bridge, so the phone reaches the front or the container through the host address. A host name or IPv6 `baseUrl` host adds no row; use the LAN IPv4 address.
 
 ## 4. Switch with the menu
 
@@ -112,9 +112,9 @@ On the Tailscale path the app reconnects over `wss://`; on the other two it uses
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints `portproxy: <row> rule only, no listener`, an expected address the host does not have prints `portproxy: <row> address absent`, and a row missing from the table prints `portproxy: <row> rule missing`. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
+`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. On Windows the required rows are the loopback bridge plus the mesh address in vpn mode or the LAN address in lan mode. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints `portproxy: <row> rule only, no listener`, an expected address the host does not have prints `portproxy: <row> address absent`, and a row missing from the table prints `portproxy: <row> rule missing`. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
 
-Rolling back is the same command with the other path, for example `mode tailscale` after a Nord session. Going back to proxy removes the mesh portproxy entry. The relay pid and the token do not change.
+Rolling back is the same command with the other path, for example `mode tailscale` after a Nord session. Going back to proxy removes the mesh or LAN portproxy entry, because the apply of the new config also deletes the addresses the previous config owned. The relay pid and the token do not change.
 
 ## 8. When it fails
 
@@ -129,6 +129,8 @@ Rolling back is the same command with the other path, for example `mode tailscal
 | both `tailscale` and `nord` are listed | both VPNs are up | disconnect one; the note on the Nord entry says the same |
 | messages arrive, attachments do not open | `baseUrl` does not match the phone's network | switch to the path the phone is on; links follow `baseUrl` |
 | `status` exits 3 in vpn mode | the mesh portproxy entry is absent, or a VPN reconnect left the row without its listener | run `apply` in an elevated shell; it adds the entry or deletes and adds the stale row |
+| `status` exits 3 in lan mode | the LAN portproxy row is absent while the base URL names this host's LAN IPv4 address | run `apply` in an elevated shell; it adds the row |
+| the phone cannot connect in lan mode | the base URL is a host name or another machine's address, so the tool adds no LAN row | set the base URL to this host's LAN IPv4 address with `mode lan` |
 | `portproxy: ... rule only, no listener` | a VPN reconnect or an `iphlpsvc` restart left the row behind | run `apply` in an elevated shell; `status` returns to 0 |
 
 If a switch writes a config and then fails at the health wait, the server is down but the config names the new path. Fix the cause, then run `apply` again; there is no separate undo step. A container switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4. A native switch runs no podman command; it fails only on the portproxy or the front.

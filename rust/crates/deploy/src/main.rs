@@ -381,7 +381,7 @@ fn run_mode(
     if dry_run {
         println!("config: {}", path.display());
         println!("{}", next.to_json().unwrap_or_default());
-        match deployer.apply(&next, true) {
+        match deployer.apply_after(&next, Some(current), true) {
             Ok(report) => {
                 print_report(&report);
                 0
@@ -397,7 +397,7 @@ fn run_mode(
             return 2;
         }
         println!("config written: {}", path.display());
-        match deployer.apply(&next, false) {
+        match deployer.apply_after(&next, Some(current), false) {
             Ok(report) => {
                 print_report(&report);
                 println!("phone server URL: {}", choice.base_url);

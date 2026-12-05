@@ -131,6 +131,8 @@ Message bodies are stored in clear text: the native ntfy cache <root>/native/dat
 
 `lan` mode on Windows creates only the loopback portproxy row, so a phone on the same LAN reaches nothing: the native front binds `[::1]:8810` and a container publishes inside the WSL VM. Add the `baseUrl` host as a second listener row for LAN, include it in `managed_addresses` so a mode switch removes it, and cover the row in the mode table, the tests and the switching manual. Decided 2026-12-05 to do this after the native route and mode work.
 
+Status 2026-12-05: done in 0.7.1. `expected_portproxy` adds the base URL host as a LAN row when it is a private IPv4 address, `managed_addresses` owns that address, and `mode` hands the previous config to the apply so a switch deletes the row the old mode owned. A host name, IPv6 host, or loopback base URL adds no row. `ntfy-relay status` reads the deploy mode beside the relay config and prints `SKIP tailscale-serve <mode> mode` in vpn and lan mode. Tests cover the LAN row, the host-name case, the switch removal and the mode-aware row.
+
 ## 10.20 Windows VPN portproxy listener repair (0.7.0)
 
 Observed 2026-12-05 after a reboot: Meshnet connected after `iphlpsvc` had started, so `netsh interface portproxy show v4tov6` held `<mesh address>:8810 -> ::1:8810` but nothing listened on `<mesh address>:8810`. `ntfy-deploy status` exited 0 with `status: ok` because it compares only the netsh rows, and `apply` leaves a matching row alone. Deleting and re-adding the row in an elevated shell restored the listener and Meshnet health returned 200. A Meshnet reconnect can produce the same stale row.
