@@ -28,11 +28,28 @@ pub const RETRY_AFTER_SECONDS: u32 = 30;
 pub const MAX_CONNECTIONS: usize = 256;
 
 /// The idle clock shared by the front and the owner. A forwarded request
-/// touches it; the owner stops ntfy when it has been quiet for its TTL.
+/// touches it; the owner stops ntfy when it has been quiet for its TTL. An open
+/// tunnel holds it at zero, so a live SSE or WebSocket connection never sleeps
+/// the backend under itself.
 #[derive(Debug)]
 pub struct Activity {
     epoch: Instant,
     last: AtomicU64,
+    open: AtomicU64,
+}
+
+/// One open tunnel. Dropping it ends the quiet hold and restarts the idle
+/// window.
+#[derive(Debug)]
+pub struct TunnelGuard<'a> {
+    activity: &'a Activity,
+}
+
+impl Drop for TunnelGuard<'_> {
+    fn drop(&mut self) {
+        self.activity.open.fetch_sub(1, Ordering::Relaxed);
+        self.activity.touch();
+    }
 }
 
 impl Activity {
@@ -40,6 +57,7 @@ impl Activity {
         Arc::new(Self {
             epoch: Instant::now(),
             last: AtomicU64::new(0),
+            open: AtomicU64::new(0),
         })
     }
 
@@ -48,7 +66,15 @@ impl Activity {
             .store(self.epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
     }
 
+    pub fn tunnel(&self) -> TunnelGuard<'_> {
+        self.open.fetch_add(1, Ordering::Relaxed);
+        TunnelGuard { activity: self }
+    }
+
     pub fn quiet(&self) -> Duration {
+        if self.open.load(Ordering::Relaxed) > 0 {
+            return Duration::ZERO;
+        }
         let last = self.last.load(Ordering::Relaxed);
         let now = self.epoch.elapsed().as_millis() as u64;
         Duration::from_millis(now.saturating_sub(last))
@@ -207,6 +233,9 @@ impl Front {
                 }
             };
         let mut upstream = upstream;
+        // The hold spans the whole tunnel, including a stream that stays open
+        // for hours; the idle window starts when it closes.
+        let _open = self.activity.tunnel();
         if upstream.write_all(&buffered).await.is_err() {
             return;
         }
@@ -654,6 +683,22 @@ mod tests {
         addr
     }
 
+    /// An upstream that never answers and closes when the client does.
+    async fn sink_upstream() -> SocketAddr {
+        let listener = TestListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 4096];
+                    while matches!(stream.read(&mut buffer).await, Ok(read) if read > 0) {}
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        addr
+    }
+
     /// An upstream that answers after a delay, so a tunnel stays open long
     /// enough to hold a permit.
     async fn slow_upstream(delay: Duration) -> SocketAddr {
@@ -789,6 +834,43 @@ mod tests {
         .await;
         waker.await.unwrap();
         assert!(response.contains("503"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn an_open_tunnel_holds_the_idle_clock_at_zero() {
+        let target = sink_upstream().await;
+        let activity = Activity::new();
+        let (wake_tx, _rx) = mpsc::channel(4);
+        let front = Arc::new(Front::new(
+            "127.0.0.1:0".parse().unwrap(),
+            target,
+            None,
+            wake_tx,
+            Arc::new(AtomicBool::new(true)),
+            Duration::from_millis(500),
+            activity.clone(),
+        ));
+        let (addr, _shutdown) = start(front).await;
+
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        client
+            .write_all(&head("GET", "/proj/sse", ""))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        // A closed clock would have grown past 150 ms by now.
+        assert!(activity.quiet().is_zero(), "{:?}", activity.quiet());
+
+        drop(client);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while activity.quiet() < Duration::from_millis(50) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            activity.quiet() >= Duration::from_millis(50),
+            "{:?}",
+            activity.quiet()
+        );
     }
 
     #[tokio::test]
