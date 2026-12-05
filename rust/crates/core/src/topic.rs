@@ -116,8 +116,14 @@ fn resolve(path: &Path) -> PathBuf {
 /// outbound both read it, so two folders with the same basename cannot both
 /// route or publish to that topic.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Owner {
+    path: PathBuf,
+    key: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TopicOwners {
-    owners: BTreeMap<String, PathBuf>,
+    owners: BTreeMap<String, Owner>,
 }
 
 impl TopicOwners {
@@ -126,18 +132,20 @@ impl TopicOwners {
     }
 
     pub fn insert(&mut self, topic: &str, canonical: PathBuf) {
-        self.owners.insert(topic.to_string(), canonical);
+        let key = canonical_key(&resolve(&canonical));
+        self.owners
+            .insert(topic.to_string(), Owner { path: canonical, key });
     }
 
     pub fn owner(&self, topic: &str) -> Option<&Path> {
-        self.owners.get(topic).map(PathBuf::as_path)
+        self.owners.get(topic).map(|owner| owner.path.as_path())
     }
 
     /// True only for the canonical that won the topic. An empty map owns
     /// nothing, so a caller with no discovery result fails closed.
     pub fn owns(&self, topic: &str, canonical: &Path) -> bool {
-        match self.owner(topic) {
-            Some(owner) => canonical_key(&resolve(owner)) == canonical_key(&resolve(canonical)),
+        match self.owners.get(topic) {
+            Some(owner) => owner.key == canonical_key(&resolve(canonical)),
             None => false,
         }
     }
@@ -320,6 +328,17 @@ mod tests {
         assert!(!owners.owns("proj", Path::new(r"D:\two\proj")));
         assert!(!owners.owns("other", Path::new(r"C:\one\proj")));
         assert_eq!(owners.owner("proj"), Some(Path::new(r"C:\one\proj")));
+    }
+
+    #[test]
+    fn the_owner_key_is_resolved_once_at_insert() {
+        let mut owners = TopicOwners::new();
+        owners.insert("proj", PathBuf::from("/home/me/ocdev/../ocdev/proj"));
+        assert!(owners.owns("proj", Path::new("/home/me/ocdev/proj")));
+        assert_eq!(
+            owners.owner("proj"),
+            Some(Path::new("/home/me/ocdev/../ocdev/proj"))
+        );
     }
 
     #[test]
