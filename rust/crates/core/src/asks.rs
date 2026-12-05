@@ -249,7 +249,7 @@ impl AskStore {
     pub fn resolve_at(&self, token: Option<&str>, topic: &str, now: i64) -> Resolve {
         let mut inner = self.lock();
         prune_tombstones(&mut inner.tombstones, now);
-        let same_topic = |held: &str| topic.is_empty() || held.is_empty() || held == topic;
+        let same_topic = |held: &str| held.is_empty() || held == topic;
         let available = |asks: Vec<&Ask>| {
             let mut newest: Vec<Ask> = asks.into_iter().cloned().collect();
             newest.sort_by(|left, right| {
@@ -570,6 +570,17 @@ mod tests {
             }
             other => panic!("expected the legacy record, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_empty_caller_topic_does_not_match_a_named_topic() {
+        let store = AskStore::open(temp_path("empty-caller-topic"), 0).0;
+        let registered = store
+            .register("per_1", "ses_1", "proj", "One", 100)
+            .unwrap();
+        assert_eq!(store.resolve(Some(&registered.code), ""), Resolve::Empty);
+        assert_eq!(store.resolve(None, ""), Resolve::Empty);
+        assert!(matches!(store.resolve(None, "proj"), Resolve::Found(_)));
     }
 
     #[test]
