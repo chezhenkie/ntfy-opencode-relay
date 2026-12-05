@@ -378,6 +378,10 @@ mod job {
         }
     }
 
+    // A kernel handle is not tied to the thread that created it; the child is
+    // moved to the supervisor thread together with its job.
+    unsafe impl Send for Job {}
+
     impl Drop for Job {
         fn drop(&mut self) {
             unsafe {
