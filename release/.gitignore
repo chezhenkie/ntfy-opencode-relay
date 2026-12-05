@@ -1,0 +1,8 @@
+*.apk
+*.zip
+*.tar
+*.tar.gz
+SHA256SUMS
+compose.yml
+env.example
+README-RELEASE.md
