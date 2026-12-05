@@ -10,7 +10,9 @@
 
 ### Gate
 
-* Pending.
+* 904 workspace tests on Linux (903 run plus one ignored fixture) and the two Windows-only ensure probe tests; fmt and clippy clean. `v0.7.0` at `c697375`, workflow run `47512557118`, eight assets.
+* Live install from the Windows archive: the four executables match the archive hashes, `ntfy-deploy status` exits 0, smoke 10 of 10, front 2 of 2, Meshnet health 200.
+* Reconnect proof: NordLynx was disabled, `iphlpsvc` restarted without the mesh address, and the adapter re-enabled. With the address gone, `status` exited 3 with `address absent`. With the address back and the row still present, `status` exited 3 with `rule only, no listener`; `apply` printed `portproxy: re-added <row>` and returned 0; the listener returned and `status` exited 0 at Meshnet health 200.
 
 ## 0.6.17
 

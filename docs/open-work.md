@@ -145,4 +145,6 @@ Planned for 0.7.0:
 
 Files: `rust/crates/deploy/src/platform.rs`, `status.rs`, `deploy.rs`; `docs/specsheet/10-deploy-mode.md`, `docs/operations.md`, `docs/switching-networks-user-manual.md`.
 
+Status 2026-12-05: done, released in 0.7.0. `status` probes the sockets on the deploy port on a Windows native root and reports `rule only, no listener`, `address absent`, or `rule missing`; any of them exits 3. `apply` deletes and adds a stale row after the reconcile and prints `portproxy: re-added <row>`. Tests cover the three row states, the wildcard socket, the re-add, the no-op and the dry run. The live proof after a NordLynx disconnect and reconnect saw `address absent` while the address was gone and `rule only, no listener` once it returned; `apply` re-added the row and the listener returned with status 0 and Meshnet health 200.
+
 Done when a stale row cannot pass `status`, `apply` repairs it, the live proof runs after a real reconnect, and `v0.7.0` is published and installed.
