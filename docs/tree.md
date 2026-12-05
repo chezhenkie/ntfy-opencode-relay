@@ -7,7 +7,6 @@ ntfy-proj\
   requirements.md                 host, network and client requirements
   AGENT-NOTES-NTFY.md             accepted decision record: standalone and bridge-managed shapes
   relay-front-plan.md             native server and relay-front design record
-  android-app-fork.md             Android profile work plan
   LICENSE                         MIT
   package.json                    type module, Node >= 20, tlds/links/secrets scripts
   rust\                           Rust workspace root

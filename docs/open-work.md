@@ -121,7 +121,7 @@ The relay becomes the resident front on `[::1]:8810` and the container moves to 
 
 ## 10.17 Phone server profiles
 
-The Android client stores the server URL in every subscription, and the default server only applies to new subscriptions. A VPN address change therefore forces each topic to be removed and re-added; with tens of topics the switch is impractical. Candidate: an upstream PR to `binwiederhier/ntfy-android` adding named server profiles plus a switch that re-binds all active subscriptions to the selected profile, keeping topic names, notification settings and read state; a fork only if upstream declines. The open account-sync PRs #157, #196 and #197 touch the same subscription storage, so coordinate before opening the PR. A stable DNS name updated by `mode` is the alternative without an app change. Plan: `android-app-fork.md` at the project root. Status 2026-12-04: planned; implementation starting; no upstream issue or patch yet.
+The Android client stores the server URL in every subscription, and the default server only applies to new subscriptions. A VPN address change therefore forces each topic to be removed and re-added; with tens of topics the switch is impractical. Candidate: an upstream PR to `binwiederhier/ntfy-android` adding named server profiles plus a switch that re-binds all active subscriptions to the selected profile, keeping topic names, notification settings and read state; a fork only if upstream declines. The open account-sync PRs #157, #196 and #197 touch the same subscription storage, so coordinate before opening the PR. A stable DNS name updated by `mode` is the alternative without an app change. Status 2026-12-05: deferred; the plan file was removed.
 
 ## 10.18 Message storage at rest
 
