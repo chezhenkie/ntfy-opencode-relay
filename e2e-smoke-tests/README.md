@@ -77,4 +77,13 @@ node e2e-smoke-tests\front.mjs --wake --asleep-timeout 180000
 
 The first form needs ntfy awake and runs the upgrade and attachment checks. The wake form needs the backend asleep first: set `ntfy.native.idleMinutes` to 1 in `ntfy-relay.json`, restart the relay, let the idle window pass, then run it and restore the value. The run leaves its messages and the uploaded file in the `e2e-front` topic and the native attachment folder; they expire with the 72 h cache.
 
+Each run adds a 16 MiB file to the visitor's attachment total, which defaults to 100M. After a few runs the upload is refused with `41301 attachment too large, or bandwidth limit reached`. Clear the topic's rows and files by running the smoke suite against it with the native cache paths; cleanup removes the old front files too, and a following front run passes:
+
+```powershell
+node e2e-smoke-tests\smoke.mjs --topic e2e-front `
+  --cache-db "$env:LOCALAPPDATA\ntfy-relay\native\data\cache.db" `
+  --attachment-dir "$env:LOCALAPPDATA\ntfy-relay\native\data\attachments"
+node e2e-smoke-tests\front.mjs
+```
+
 `--size-mb` changes the attachment size up to the server's 40 MiB limit. `--timeout` bounds each request, and `--asleep-timeout` bounds the wait for the sleep.

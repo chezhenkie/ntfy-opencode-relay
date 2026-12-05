@@ -8,6 +8,14 @@
 * `ntfy-deploy mode` applies the new config together with the previous one, so a switch deletes the LAN or VPN row the old mode owned instead of leaving the listener behind.
 * `ntfy-relay status` reads the deploy mode from `ntfy-deploy.json` and prints `SKIP tailscale-serve vpn mode` or `SKIP tailscale-serve lan mode`, so a Nord or LAN host no longer shows a failed Tailscale Serve row.
 
+### Gate
+
+* 912 workspace tests on Linux (911 run plus one ignored fixture) and the two Windows-only ensure probe tests; fmt and clippy clean. `v0.7.1` at `e8504f4`, workflow run `47514654694`, eight assets.
+* Downloaded assets pass `SHA256SUMS` and `verify-release.sh`; the archive still carries ntfy 2.38.2 under `native/`.
+* Live install from the Windows archive: the four executables are hash-equal to it and `native/ntfy.exe` is kept; `ntfy-relay status` exits 0 with `SKIP tailscale-serve vpn mode` and every other row PASS, `ntfy-deploy status` exits 0 at health 200, smoke 10 of 10, front 2 of 2.
+* The first front run failed the 16 MiB upload with `41301` because six earlier runs had left 16 MiB files under the default 100M visitor attachment total. The smoke cleanup on the `e2e-front` topic removed 21 messages and 7 attachments, and the rerun passed; the e2e README records the cleanup.
+* A LAN dry run on the live root planned `192.168.2.2:8810 -> ::1:8810` beside the loopback row and wrote nothing.
+
 ## 0.7.0
 
 ### Changes
