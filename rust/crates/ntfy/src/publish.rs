@@ -16,8 +16,8 @@ use serde::Serialize;
 use url::form_urlencoded;
 
 use crate::header::{
-    header_text, normalize_tags, sanitize_title, truncate_utf8, Priority, MAX_MESSAGE_BYTES,
-    MAX_TITLE_BYTES,
+    header_text_bounded, normalize_tags, sanitize_title, truncate_utf8, Priority,
+    MAX_MESSAGE_BYTES, MAX_TITLE_BYTES,
 };
 use crate::http::{transport_allowed, HttpError, HttpRequest, Method, Transport};
 
@@ -186,9 +186,9 @@ pub fn header_request(
     if let Some(token) = token {
         request = request.header("Authorization", format!("Bearer {token}"));
     }
-    let title = header_text(message.title);
+    let title = header_text_bounded(message.title, MAX_TITLE_BYTES);
     request = request
-        .header("Title", truncate_utf8(&title, MAX_TITLE_BYTES))
+        .header("Title", title)
         .header("Priority", message.priority.as_name());
     let tags = normalize_tags(message.tags).join(",");
     if !tags.is_empty() {
@@ -518,6 +518,27 @@ mod tests {
             MAX_TITLE_BYTES
         );
         assert_eq!(request.body.len(), MAX_MESSAGE_BYTES);
+    }
+
+    #[test]
+    fn a_long_unicode_title_is_one_valid_encoded_word() {
+        let server = NtfyServer::parse("https://ntfy.test").unwrap();
+        let title = "\u{e9}".repeat(600);
+        let request = header_request(
+            &server,
+            None,
+            &HeaderText {
+                topic: "ntfy-proj",
+                title: &title,
+                message: "m",
+                priority: Priority::Default,
+                tags: &[],
+            },
+        );
+        let value = request.header_value("Title").unwrap();
+        assert!(value.len() <= MAX_TITLE_BYTES, "{}", value.len());
+        assert!(value.starts_with("=?UTF-8?B?"));
+        assert!(value.ends_with("?="));
     }
 
     #[test]

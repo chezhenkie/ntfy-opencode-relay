@@ -103,9 +103,7 @@ pub fn sanitize_title(text: &str) -> String {
     trim_js(&replaced).to_string()
 }
 
-/// Builds one HTTP header value: newlines collapse to spaces, empty becomes
-/// `-`, and non-ASCII is RFC 2047 base64. `headerText` in the relay.
-pub fn header_text(value: &str) -> String {
+fn collapse_breaks(value: &str) -> String {
     let mut collapsed = String::with_capacity(value.len());
     let mut in_break = false;
     for c in value.chars() {
@@ -119,6 +117,13 @@ pub fn header_text(value: &str) -> String {
             in_break = false;
         }
     }
+    collapsed
+}
+
+/// Builds one HTTP header value: newlines collapse to spaces, empty becomes
+/// `-`, and non-ASCII is RFC 2047 base64. `headerText` in the relay.
+pub fn header_text(value: &str) -> String {
+    let collapsed = collapse_breaks(value);
     let text = trim_js(&collapsed);
     if text.is_empty() {
         return "-".to_string();
@@ -127,6 +132,33 @@ pub fn header_text(value: &str) -> String {
         return text.to_string();
     }
     format!("=?UTF-8?B?{}?=", STANDARD.encode(text.as_bytes()))
+}
+
+/// As [`header_text`], but the result never exceeds `max_bytes`. An encoded
+/// word is shortened at a character boundary before encoding, so the closing
+/// `?=` is never cut.
+pub fn header_text_bounded(value: &str, max_bytes: usize) -> String {
+    let collapsed = collapse_breaks(value);
+    let text = trim_js(&collapsed);
+    if text.is_empty() {
+        return "-".to_string();
+    }
+    if text.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return truncate_utf8(text, max_bytes).to_string();
+    }
+    let prefix = "=?UTF-8?B?";
+    let suffix = "?=";
+    let overhead = prefix.len() + suffix.len();
+    let max_groups = max_bytes.saturating_sub(overhead) / 4;
+    let max_source = max_groups * 3;
+    let mut end = 0;
+    for (index, ch) in text.char_indices() {
+        if index + ch.len_utf8() > max_source {
+            break;
+        }
+        end = index + ch.len_utf8();
+    }
+    format!("{prefix}{}?=", STANDARD.encode(&text.as_bytes()[..end]))
 }
 
 /// Drops tags that would break the comma-separated header. Order is kept.
@@ -178,6 +210,21 @@ mod tests {
         assert_eq!(header_text("a\r\nb\nc"), "a b c");
         assert_eq!(header_text(""), "-");
         assert_eq!(header_text("Caf\u{e9}"), "=?UTF-8?B?Q2Fmw6k=?=");
+    }
+
+    #[test]
+    fn a_bounded_encoded_word_keeps_its_delimiters() {
+        let title = "\u{e9}".repeat(600);
+        let encoded = header_text_bounded(&title, MAX_TITLE_BYTES);
+        assert!(encoded.len() <= MAX_TITLE_BYTES, "{}", encoded.len());
+        assert!(encoded.starts_with("=?UTF-8?B?"));
+        assert!(encoded.ends_with("?="));
+        let body = &encoded["=?UTF-8?B?".len()..encoded.len() - 2];
+        let bytes = STANDARD.decode(body).unwrap();
+        let decoded = String::from_utf8(bytes).unwrap();
+        assert!(!decoded.is_empty());
+        assert!(title.starts_with(&decoded));
+        assert_eq!(header_text_bounded("short", MAX_TITLE_BYTES), "short");
     }
 
     #[test]
