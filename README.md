@@ -22,7 +22,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 
 | element | how many | what it does |
 |---|---|---|
-| ntfy container | one | stores messages for 72 h and pushes them to the phone |
+| ntfy server | one | stores messages for 72 h and pushes them to the phone; the relay owns it as a native child, or it runs as a container |
 | relay | one daemon, plus one `mcp` process per open project | the only publisher and the only token holder; reads the phone topic, prompts OpenCode, sends each turn |
 | phone | one Android app | the F-Droid ntfy client; reads pushes, sends text, files and commands |
 | OpenCode | one host | runs the sessions; holds no ntfy token |
@@ -35,7 +35,7 @@ Four binaries ship for each platform. Only `ntfy-relay` stays running; the other
 
 | binary | what it does |
 |---|---|
-| `ntfy-deploy` | installs the stack into its root, creates or updates the container, and switches the network mode |
+| `ntfy-deploy` | installs the stack into its root, places the pinned ntfy binary, writes the configs, and switches the network mode; the container shape also creates or updates the container |
 | `ntfy-auth` | creates the `phone` user, the wildcard row and the token file |
 | `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and plans a mode |
 
@@ -61,7 +61,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 
 ## *requirements*
 
-- A host for the ntfy server: Podman or Docker on Windows or Linux, or the native binary on Linux under systemd. The `ntfy-deploy` helper drives Podman; a Docker host runs the container commands itself
+- A host for the ntfy server: the pinned native binary (the install default) or a container under Podman or Docker. `ntfy-deploy install` places the native binary and starts the relay; the container shape keeps its own compose or `apply` step
 - A private network from phone to host, and TLS on 443. The certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported. The LAN mode is the exception: it serves plain HTTP on 8810 inside the local network
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
@@ -69,7 +69,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 
 ## *install*
 
-Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md).
+Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the native install default, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md).
 
 After the install, check the path:
 

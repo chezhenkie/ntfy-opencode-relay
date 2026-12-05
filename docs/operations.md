@@ -105,7 +105,7 @@ auth-file: /var/cache/ntfy/auth.db
 auth-default-access: deny-all
 ```
 
-`auth.db` lives on the `ntfy-cache` volume, so users and tokens survive container replacement. Anonymous read and write are denied. `/v1/health` stays anonymous for the container healthcheck and for uptime checks.
+`auth.db` lives on the `ntfy-cache` volume in a container root, and in `<root>/native/data` on a native root; either way users and tokens survive a binary or container replacement. Anonymous read and write are denied. `/v1/health` stays anonymous for the healthcheck and for uptime checks.
 
 An ACL row is one entry in `auth.db`: a user, a topic pattern, and a permission. `rw` allows publish and subscribe, `read` subscribes only, `write` publishes only, `deny` blocks both; `*` or `everyone` is the anonymous principal, left with nothing under `deny-all`.
 

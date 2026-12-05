@@ -375,7 +375,7 @@ curl.exe -sS -H &quot;Authorization: Bearer $token&quot; -d &quot;message&quot; 
 <p><code>server.yml</code> sets:</p>
 <pre><code class="language-yaml">auth-file: /var/cache/ntfy/auth.db
 auth-default-access: deny-all</code></pre>
-<p><code>auth.db</code> lives on the <code>ntfy-cache</code> volume, so users and tokens survive container replacement. Anonymous read and write are denied. <code>/v1/health</code> stays anonymous for the container healthcheck and for uptime checks.</p>
+<p><code>auth.db</code> lives on the <code>ntfy-cache</code> volume in a container root, and in <code>&lt;root&gt;/native/data</code> on a native root; either way users and tokens survive a binary or container replacement. Anonymous read and write are denied. <code>/v1/health</code> stays anonymous for the healthcheck and for uptime checks.</p>
 <p>An ACL row is one entry in <code>auth.db</code>: a user, a topic pattern, and a permission. <code>rw</code> allows publish and subscribe, <code>read</code> subscribes only, <code>write</code> publishes only, <code>deny</code> blocks both; <code>*</code> or <code>everyone</code> is the anonymous principal, left with nothing under <code>deny-all</code>.</p>
 <p>The bootstrap is <code>ntfy-auth</code>, which runs the server CLI through <code>podman exec</code>, or the pinned native binary directly on a native root. Place <code>ntfy-auth.json</code> in the relay root, then:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-auth.exe&quot; apply

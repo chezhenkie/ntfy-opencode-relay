@@ -70,7 +70,7 @@ In bridge mode, routing ownership is closed: the bridge decides, the relay execu
 
 ## Current state
 
-The managed shape is implemented and released in 0.6.14; the live install is standalone and still relies on the Podman restart policy for the container. The front, the 8811 publish, the bridge controller, the OpenCode child start, the standalone power module and the TTL setting are not built. The bridge's definition loader and relay observe path are not built either. The relation above is the target; the current container still publishes 8810 and the relay has no front. Source: `relay-front-plan.md`, the bridge decision record, relay specsheet 00 and 08, and open work 10.6.
+The managed shape is implemented and released in 0.6.14. The live root is standalone and native: the relay owns ntfy on 8811 and runs the front on 8810, so the container restart policy no longer carries the live path. The bridge controller, the OpenCode child start, the standalone power module and the native route and mode commands are not built. The relation above is the target; the container shape remains supported. Source: `relay-front-plan.md`, the bridge decision record, relay specsheet 00 and 08, and open work 10.6.
 
 ## Open
 
