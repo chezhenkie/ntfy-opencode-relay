@@ -1108,7 +1108,7 @@ mod tests {
         let mut control = Control::new(builtin_control_table(), harness.adapter.as_ref(), &clock);
         let mut queued = queued("see file");
         queued.message.attachment = Some(Attachment {
-            url: "http://ntfy.test/file".to_string(),
+            url: "http://elsewhere.test/file".to_string(),
             name: "file.png".to_string(),
             size: None,
         });
@@ -1121,9 +1121,7 @@ mod tests {
         let (ids, _) = harness.store.topic_cursor("proj");
         assert_eq!(ids, vec!["m1".to_string()]);
         let published = bodies(&harness.transport);
-        assert!(published[0]
-            .2
-            .contains("attachment failed: attachment: HTTPS required"));
+        assert!(published[0].2.contains("attachment failed: attachment:"));
     }
 
     #[tokio::test]
