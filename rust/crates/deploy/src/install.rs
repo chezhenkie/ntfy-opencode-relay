@@ -665,10 +665,7 @@ fn native_asset(platform: Platform) -> Option<&'static Asset> {
         Platform::Windows => "windows",
         Platform::Linux => "linux",
     };
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        _ => "amd64",
-    };
+    let arch = pin::arch_label(std::env::consts::ARCH)?;
     pin::for_platform(os, arch)
 }
 

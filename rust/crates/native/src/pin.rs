@@ -57,12 +57,24 @@ pub fn for_platform(os: &str, arch: &str) -> Option<&'static Asset> {
         .find(|asset| asset.os == os && asset.arch == arch)
 }
 
+/// The pin's label for a Rust target architecture. The pin uses the upstream
+/// release names, which are the ones inside the archives.
+pub fn arch_label(arch: &str) -> Option<&'static str> {
+    match arch {
+        "x86_64" => Some("amd64"),
+        "aarch64" | "arm64" => Some("arm64"),
+        _ => None,
+    }
+}
+
 /// The asset for the running target. An unsupported target is a hard error:
 /// there is no fallback archive and no build-from-source path.
 pub fn current() -> Result<&'static Asset, String> {
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
-    for_platform(os, arch)
+    let label = arch_label(arch)
+        .ok_or_else(|| format!("native ntfy: no {} asset for {os}/{arch}", version()))?;
+    for_platform(os, label)
         .ok_or_else(|| format!("native ntfy: no {} asset for {os}/{arch}", version()))
 }
 
@@ -84,6 +96,24 @@ mod tests {
         );
         assert_eq!(for_platform("linux", "arm64"), None);
         assert_eq!(for_platform("darwin", "aarch64"), None);
+    }
+
+    #[test]
+    fn the_pin_labels_map_the_rust_architectures() {
+        assert_eq!(arch_label("x86_64"), Some("amd64"));
+        assert_eq!(arch_label("aarch64"), Some("arm64"));
+        assert_eq!(arch_label("arm64"), Some("arm64"));
+        assert_eq!(arch_label("riscv64"), None);
+        // The running target resolves to the same row by label as by name.
+        let asset = current().unwrap();
+        assert_eq!(asset.os, std::env::consts::OS);
+        assert_eq!(
+            Some(asset.arch.as_str()),
+            arch_label(std::env::consts::ARCH),
+            "{}",
+            asset.arch
+        );
+        assert_eq!(for_platform(&asset.os, &asset.arch), Some(asset));
     }
 
     #[test]
