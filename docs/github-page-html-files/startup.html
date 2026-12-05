@@ -321,7 +321,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>Startup, stop and restart</h1>
   </header>
   <main>
-<p>The stack is three layers: the host services and route, the ntfy container, and the relay. Check them in that order, because a failure in one hides the next. Commands run at the repository root in PowerShell 5.1 on Windows; Ubuntu commands are at the end.</p>
+<p>The stack is three layers: the host services and route, the ntfy server, and the relay. Check them in that order, because a failure in one hides the next. Commands run at the repository root in PowerShell 5.1 on Windows; Ubuntu commands are at the end.</p>
+<p>A fresh root is native: the relay owns ntfy as a child, writes <code>native\data\server.yml</code>, starts it on <code>127.0.0.1:8811</code> and runs the front on <code>[::1]:8810</code> on Windows or <code>127.0.0.1:8810</code> on Linux. There is no container or machine step. The <code>podman</code> commands below describe a container root, which keeps its config until <code>ntfy-deploy install --migrate-native</code> moves it.</p>
 <h2><span class="num">1</span>Check everything</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-relay.exe&quot; status</code></pre>

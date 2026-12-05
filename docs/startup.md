@@ -1,6 +1,8 @@
 # Startup, stop and restart
 
-The stack is three layers: the host services and route, the ntfy container, and the relay. Check them in that order, because a failure in one hides the next. Commands run at the repository root in PowerShell 5.1 on Windows; Ubuntu commands are at the end.
+The stack is three layers: the host services and route, the ntfy server, and the relay. Check them in that order, because a failure in one hides the next. Commands run at the repository root in PowerShell 5.1 on Windows; Ubuntu commands are at the end.
+
+A fresh root is native: the relay owns ntfy as a child, writes `native\data\server.yml`, starts it on `127.0.0.1:8811` and runs the front on `[::1]:8810` on Windows or `127.0.0.1:8810` on Linux. There is no container or machine step. The `podman` commands below describe a container root, which keeps its config until `ntfy-deploy install --migrate-native` moves it.
 
 ## Check everything
 

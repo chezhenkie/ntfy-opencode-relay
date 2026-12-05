@@ -358,6 +358,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   &quot;tokenLabel&quot;: &quot;owner&quot;,
   &quot;tokenFile&quot;: &quot;ntfy-token.txt&quot;
 }</code></pre>
+<p><code>ntfy-deploy install</code> writes the native shape on a fresh root, and <code>install --migrate-native</code> moves an existing container file to it. Spec 10 carries the installer rules.</p>
 <ul>
 <li>Strict JSON: unknown fields, another version, and a missing field fail with exit 2.</li>
 <li>Exactly one of <code>container</code> and <code>native</code> is required; both or neither is exit 2.</li>

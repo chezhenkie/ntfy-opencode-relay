@@ -13,7 +13,7 @@ use ntfy_relay_deploy::platform::Platform;
 use ntfy_relay_deploy::status::{self, StatusReport};
 use ntfy_relay_deploy::SystemRunner;
 
-const USAGE: &str = "usage: ntfy-deploy apply [--config <path>] [--dry-run]\n       ntfy-deploy status [--config <path>]\n       ntfy-deploy mode [tailscale|nord|lan] [--config <path>] [--dry-run]\n       ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url> [--config <path>]\n       ntfy-deploy install [--no-autostart] [--dry-run]\n       ntfy-deploy remove [--dry-run]";
+const USAGE: &str = "usage: ntfy-deploy apply [--config <path>] [--dry-run]\n       ntfy-deploy status [--config <path>]\n       ntfy-deploy mode [tailscale|nord|lan] [--config <path>] [--dry-run]\n       ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url> [--config <path>]\n       ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]\n       ntfy-deploy remove [--dry-run]";
 const CONFIG_FILE: &str = "ntfy-deploy.json";
 
 fn main() {
@@ -217,10 +217,12 @@ fn dispatch_init(args: &[String]) -> i32 {
 fn dispatch_install(command: &str, args: &[String]) -> i32 {
     let mut dry_run = false;
     let mut managed = false;
+    let mut migrate = false;
     for arg in args {
         match arg.as_str() {
             "--dry-run" => dry_run = true,
             "--no-autostart" if command == "install" => managed = true,
+            "--migrate-native" if command == "install" => migrate = true,
             other => {
                 eprintln!("unknown argument: {other}");
                 eprintln!("{USAGE}");
@@ -236,9 +238,12 @@ fn dispatch_install(command: &str, args: &[String]) -> i32 {
             return 2;
         }
     };
-    let outcome = match (command, managed) {
-        ("install", false) => install::install(&SystemRunner, platform, &paths, dry_run),
-        ("install", true) => install::install_managed(&SystemRunner, platform, &paths, dry_run),
+    let outcome = match command {
+        "install" if migrate => {
+            install::install_migrating(&SystemRunner, platform, &paths, managed, dry_run)
+        }
+        "install" if managed => install::install_managed(&SystemRunner, platform, &paths, dry_run),
+        "install" => install::install(&SystemRunner, platform, &paths, dry_run),
         _ => install::remove(&SystemRunner, platform, &paths, dry_run),
     };
     match outcome {

@@ -11,6 +11,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use serde_json::{json, Map, Value};
+
 use ntfy_relay_native::fetch::{self, Outcome, Store};
 use ntfy_relay_native::pin::{self, Asset};
 
@@ -45,9 +47,45 @@ pub const BINARIES: [&str; 4] = ["ntfy-relay", "ntfy-deploy", "ntfy-auth", "ntfy
 /// canonical one. Each number is reused once the file it named is free.
 const MAX_PREVIOUS: u32 = 9;
 
-const RELAY_CONFIG_TEXT: &str = "{\n  \"ntfy\": {\n    \"server\": \"http://127.0.0.1:8810\"\n  },\n  \"projectRoots\": [],\n  \"outbound\": {\n    \"enabled\": true\n  }\n}\n";
-const AUTH_CONFIG_TEXT: &str = "{\n  \"version\": 1,\n  \"container\": \"ntfy\",\n  \"user\": \"phone\",\n  \"topic\": \"*\",\n  \"permission\": \"rw\",\n  \"tokenLabel\": \"owner\",\n  \"tokenFile\": \"ntfy-token.txt\"\n}\n";
+/// The native backend listens here; the relay's own client uses it directly.
+const NATIVE_SERVER_PORT: u16 = 8811;
+/// The front is the phone-facing port and keeps the address the container
+/// published.
+const FRONT_PORT: u16 = 8810;
+
 const MANAGED_MARKER_TEXT: &str = "{\"version\":1,\"mode\":\"managed\",\"by\":\"bridge\"}\n";
+
+/// The default relay config names the relay-owned ntfy child and the front.
+/// Ports split once: ntfy on the backend port, the front on the published one.
+fn relay_config_text(platform: Platform) -> String {
+    format!(
+        "{{\n  \"ntfy\": {{\n    \"server\": \"http://127.0.0.1:{NATIVE_SERVER_PORT}\",\n    \"native\": {{\n      \"binary\": \"{}\",\n      \"dataDir\": \"native/data\",\n      \"idleMinutes\": 35\n    }}\n  }},\n  \"front\": {{\n    \"listen\": \"{}\"\n  }},\n  \"projectRoots\": [],\n  \"outbound\": {{\n    \"enabled\": true\n  }}\n}}\n",
+        native_binary_path(platform),
+        front_listen(platform)
+    )
+}
+
+fn auth_config_text(platform: Platform) -> String {
+    format!(
+        "{{\n  \"version\": 1,\n  \"native\": {{\n    \"binary\": \"{}\",\n    \"config\": \"native/data/server.yml\"\n  }},\n  \"user\": \"phone\",\n  \"topic\": \"*\",\n  \"permission\": \"rw\",\n  \"tokenLabel\": \"owner\",\n  \"tokenFile\": \"ntfy-token.txt\"\n}}\n",
+        native_binary_path(platform)
+    )
+}
+
+/// The native binary sits under `native/` beside its data and server config.
+fn native_binary_path(platform: Platform) -> String {
+    format!("{NATIVE_DIR}/{}", binary_name(platform, "ntfy"))
+}
+
+/// Windows keeps the IPv6 loopback the container published through `wslrelay`;
+/// Linux binds IPv4 loopback, which a local terminator reaches.
+fn front_listen(platform: Platform) -> String {
+    let host = match platform {
+        Platform::Windows => "[::1]",
+        Platform::Linux => "127.0.0.1",
+    };
+    format!("{host}:{FRONT_PORT}")
+}
 
 /// The two deployment shapes of one install root. Standalone keeps the relay
 /// autostart; managed removes it and leaves start and stop to the bridge, with
@@ -181,7 +219,14 @@ pub fn install(
     paths: &InstallPaths,
     dry_run: bool,
 ) -> Result<InstallReport, DeployError> {
-    install_shape(runner, platform, paths, InstallShape::Standalone, dry_run)
+    install_shape(
+        runner,
+        platform,
+        paths,
+        InstallShape::Standalone,
+        false,
+        dry_run,
+    )
 }
 
 /// Managed install (`--no-autostart`): place the images and missing configs,
@@ -193,7 +238,32 @@ pub fn install_managed(
     paths: &InstallPaths,
     dry_run: bool,
 ) -> Result<InstallReport, DeployError> {
-    install_shape(runner, platform, paths, InstallShape::Managed, dry_run)
+    install_shape(
+        runner,
+        platform,
+        paths,
+        InstallShape::Managed,
+        false,
+        dry_run,
+    )
+}
+
+/// `install --migrate-native`: rewrite an existing container root to the
+/// native shape, keeping every other key, then run the normal install. A
+/// missing config gets the same native default as a fresh install.
+pub fn install_migrating(
+    runner: &dyn CommandRunner,
+    platform: Platform,
+    paths: &InstallPaths,
+    managed: bool,
+    dry_run: bool,
+) -> Result<InstallReport, DeployError> {
+    let shape = if managed {
+        InstallShape::Managed
+    } else {
+        InstallShape::Standalone
+    };
+    install_shape(runner, platform, paths, shape, true, dry_run)
 }
 
 fn install_shape(
@@ -201,6 +271,7 @@ fn install_shape(
     platform: Platform,
     paths: &InstallPaths,
     shape: InstallShape,
+    migrate: bool,
     dry_run: bool,
 ) -> Result<InstallReport, DeployError> {
     let mut report = InstallReport { lines: Vec::new() };
@@ -243,23 +314,20 @@ fn install_shape(
         report.push(format!("install: placed {name}, previous {kept}"));
     }
 
-    for (name, text) in [
-        (RELAY_CONFIG, RELAY_CONFIG_TEXT),
-        (AUTH_CONFIG, AUTH_CONFIG_TEXT),
-    ] {
-        let path = paths.root.join(name);
-        if path.exists() {
-            report.push(format!("config: kept {name}"));
-            continue;
+    if migrate {
+        migrate_configs(paths, platform, dry_run, &mut report)?;
+    } else {
+        for (name, text) in [
+            (RELAY_CONFIG, relay_config_text(platform)),
+            (AUTH_CONFIG, auth_config_text(platform)),
+        ] {
+            let path = paths.root.join(name);
+            if path.exists() {
+                report.push(format!("config: kept {name}"));
+                continue;
+            }
+            write_default_config(&path, &text, name, dry_run, &mut report)?;
         }
-        if dry_run {
-            report.push(format!("config: would write {name}"));
-            continue;
-        }
-        fs::write(&path, text).map_err(|error| DeployError::Io {
-            detail: format!("config: cannot write {}: {error}", path.display()),
-        })?;
-        report.push(format!("config: written {name}"));
     }
 
     write_bridge_definitions(paths, platform, dry_run, &mut report)?;
@@ -322,6 +390,143 @@ fn install_shape(
         .to_string(),
     );
     Ok(report)
+}
+
+fn write_default_config(
+    path: &Path,
+    text: &str,
+    name: &str,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    if dry_run {
+        report.push(format!("config: would write {name}"));
+        return Ok(());
+    }
+    fs::write(path, text).map_err(|error| DeployError::Io {
+        detail: format!("config: cannot write {}: {error}", path.display()),
+    })?;
+    report.push(format!("config: written {name}"));
+    Ok(())
+}
+
+/// The explicit container-to-native move. Both files keep every key the
+/// operator or an earlier install wrote; only the backend keys change.
+fn migrate_configs(
+    paths: &InstallPaths,
+    platform: Platform,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    migrate_relay_config(paths, platform, dry_run, report)?;
+    migrate_auth_config(paths, platform, dry_run, report)
+}
+
+fn migrate_relay_config(
+    paths: &InstallPaths,
+    platform: Platform,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    let path = paths.root.join(RELAY_CONFIG);
+    if !path.exists() {
+        let text = relay_config_text(platform);
+        return write_default_config(&path, &text, RELAY_CONFIG, dry_run, report);
+    }
+    let mut root = read_config_object(&path, RELAY_CONFIG)?;
+    let ntfy = root
+        .get_mut("ntfy")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| DeployError::Io {
+            detail: format!("config: {} has no ntfy object", path.display()),
+        })?;
+    if ntfy.contains_key("native") {
+        report.push(format!("config: kept {RELAY_CONFIG}"));
+        return Ok(());
+    }
+    ntfy.insert(
+        "server".to_string(),
+        json!(format!("http://127.0.0.1:{NATIVE_SERVER_PORT}")),
+    );
+    ntfy.insert(
+        "native".to_string(),
+        json!({
+            "binary": native_binary_path(platform),
+            "dataDir": "native/data",
+            "idleMinutes": 35,
+        }),
+    );
+    if !root.contains_key("front") {
+        root.insert(
+            "front".to_string(),
+            json!({ "listen": front_listen(platform) }),
+        );
+    }
+    if dry_run {
+        report.push(format!("config: would migrate {RELAY_CONFIG}"));
+        return Ok(());
+    }
+    write_json_file(&path, &Value::Object(root))?;
+    report.push(format!("config: migrated {RELAY_CONFIG}"));
+    Ok(())
+}
+
+fn migrate_auth_config(
+    paths: &InstallPaths,
+    platform: Platform,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    let path = paths.root.join(AUTH_CONFIG);
+    if !path.exists() {
+        let text = auth_config_text(platform);
+        return write_default_config(&path, &text, AUTH_CONFIG, dry_run, report);
+    }
+    let mut root = read_config_object(&path, AUTH_CONFIG)?;
+    if root.contains_key("native") {
+        report.push(format!("config: kept {AUTH_CONFIG}"));
+        return Ok(());
+    }
+    root.remove("container");
+    root.insert(
+        "native".to_string(),
+        json!({
+            "binary": native_binary_path(platform),
+            "config": "native/data/server.yml",
+        }),
+    );
+    if dry_run {
+        report.push(format!("config: would migrate {AUTH_CONFIG}"));
+        return Ok(());
+    }
+    write_json_file(&path, &Value::Object(root))?;
+    report.push(format!("config: migrated {AUTH_CONFIG}"));
+    Ok(())
+}
+
+fn read_config_object(path: &Path, name: &str) -> Result<Map<String, Value>, DeployError> {
+    let text = fs::read_to_string(path).map_err(|error| DeployError::Io {
+        detail: format!("config: cannot read {}: {error}", path.display()),
+    })?;
+    match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(map)) => Ok(map),
+        Ok(_) => Err(DeployError::Io {
+            detail: format!("config: {name} must be a JSON object"),
+        }),
+        Err(error) => Err(DeployError::Io {
+            detail: format!("config: {name} is not valid JSON: {error}"),
+        }),
+    }
+}
+
+fn write_json_file(path: &Path, value: &Value) -> Result<(), DeployError> {
+    let mut text = serde_json::to_string_pretty(value).map_err(|error| DeployError::Io {
+        detail: format!("config: cannot render {}: {error}", path.display()),
+    })?;
+    text.push('\n');
+    fs::write(path, text).map_err(|error| DeployError::Io {
+        detail: format!("config: cannot write {}: {error}", path.display()),
+    })
 }
 
 pub fn remove(
@@ -1907,14 +2112,218 @@ mod tests {
         assert_eq!(value["user"], "phone");
         assert_eq!(value["topic"], "*");
         assert_eq!(value["permission"], "rw");
+        assert!(value.get("container").is_none());
+        assert_eq!(value["native"]["binary"], "native/ntfy.exe");
+    }
+
+    fn write_container_configs(root: &Path) {
+        let relay = serde_json::json!({
+            "enabled": true,
+            "ntfy": {
+                "server": "http://127.0.0.1:8810",
+                "tokenFile": "ntfy-token.txt",
+                "replayWindowMinutes": 60,
+                "maxMessageBytes": 16384
+            },
+            "projectRoots": ["C:\\Users\\user\\ocdev"],
+            "outbound": { "enabled": true }
+        });
+        fs::write(root.join(RELAY_CONFIG), relay.to_string()).unwrap();
+        fs::write(
+            root.join(AUTH_CONFIG),
+            r#"{"version":1,"container":"ntfy","user":"phone","topic":"*","permission":"rw","tokenLabel":"owner","tokenFile":"ntfy-token.txt"}"#,
+        )
+        .unwrap();
     }
 
     #[test]
-    fn the_default_relay_config_parses_and_serves_no_topics() {
-        let value: serde_json::Value = serde_json::from_str(RELAY_CONFIG_TEXT).unwrap();
-        assert_eq!(value["ntfy"]["server"], "http://127.0.0.1:8810");
+    fn the_migration_moves_a_container_root_to_native_and_keeps_its_keys() {
+        let scratch = Scratch::new("migrate");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        write_container_configs(&root);
+        let runner = windows_runner();
+        let report = install_migrating(
+            &runner,
+            Platform::Windows,
+            &paths(source.clone(), root.clone(), &scratch),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(report
+            .lines
+            .contains(&"config: migrated ntfy-relay.json".to_string()));
+        assert!(report
+            .lines
+            .contains(&"config: migrated ntfy-auth.json".to_string()));
+
+        let relay: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(RELAY_CONFIG)).unwrap()).unwrap();
+        assert_eq!(relay["ntfy"]["server"], "http://127.0.0.1:8811");
+        assert_eq!(relay["ntfy"]["native"]["binary"], "native/ntfy.exe");
+        assert_eq!(relay["ntfy"]["native"]["dataDir"], "native/data");
+        assert_eq!(relay["ntfy"]["tokenFile"], "ntfy-token.txt");
+        assert_eq!(relay["ntfy"]["maxMessageBytes"], 16384);
+        assert_eq!(relay["front"]["listen"], "[::1]:8810");
+        assert_eq!(
+            relay["projectRoots"],
+            serde_json::json!(["C:\\Users\\user\\ocdev"])
+        );
+        assert_eq!(relay["outbound"]["enabled"], true);
+
+        let auth: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(AUTH_CONFIG)).unwrap()).unwrap();
+        assert!(auth.get("container").is_none());
+        assert_eq!(auth["native"]["binary"], "native/ntfy.exe");
+        assert_eq!(auth["native"]["config"], "native/data/server.yml");
+        assert_eq!(auth["user"], "phone");
+        assert_eq!(auth["tokenLabel"], "owner");
+        assert_eq!(auth["tokenFile"], "ntfy-token.txt");
+
+        let again = install_migrating(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(again
+            .lines
+            .contains(&"config: kept ntfy-relay.json".to_string()));
+        assert!(again
+            .lines
+            .contains(&"config: kept ntfy-auth.json".to_string()));
+    }
+
+    #[test]
+    fn a_dry_run_migration_writes_nothing() {
+        let scratch = Scratch::new("migrate-dry");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        write_container_configs(&root);
+        let relay_before = fs::read(root.join(RELAY_CONFIG)).unwrap();
+        let auth_before = fs::read(root.join(AUTH_CONFIG)).unwrap();
+        let report = install_migrating(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+            true,
+        )
+        .unwrap();
+        assert!(report
+            .lines
+            .contains(&"config: would migrate ntfy-relay.json".to_string()));
+        assert!(report
+            .lines
+            .contains(&"config: would migrate ntfy-auth.json".to_string()));
+        assert_eq!(fs::read(root.join(RELAY_CONFIG)).unwrap(), relay_before);
+        assert_eq!(fs::read(root.join(AUTH_CONFIG)).unwrap(), auth_before);
+    }
+
+    #[test]
+    fn a_malformed_config_stops_the_migration() {
+        let scratch = Scratch::new("migrate-bad");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(RELAY_CONFIG), b"not json").unwrap();
+        let error = install_migrating(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("not valid JSON"), "{error}");
+        assert_eq!(fs::read(root.join(RELAY_CONFIG)).unwrap(), b"not json");
+    }
+
+    #[test]
+    fn the_default_config_loads_in_the_relay() {
+        for platform in [Platform::Windows, Platform::Linux] {
+            let text = relay_config_text(platform);
+            let config = ntfy_relay_core::config::load_config_from_text(
+                &text,
+                Some(Path::new("config/ntfy-relay.json")),
+                Path::new("/home/user"),
+            )
+            .unwrap();
+            assert_eq!(config.ntfy.server, "http://127.0.0.1:8811");
+            let native = config.ntfy.native.expect("native");
+            assert_eq!(native.data_dir, Path::new("config").join("native/data"));
+            assert_eq!(native.idle_minutes, 35);
+            assert_eq!(config.front.expect("front").listen, front_listen(platform));
+        }
+    }
+
+    #[test]
+    fn a_migrated_live_config_loads_in_the_relay() {
+        let scratch = Scratch::new("migrate-load");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        write_container_configs(&root);
+        install_migrating(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+            false,
+        )
+        .unwrap();
+        let text = fs::read_to_string(root.join(RELAY_CONFIG)).unwrap();
+        let config = ntfy_relay_core::config::load_config_from_text(
+            &text,
+            Some(&root.join(RELAY_CONFIG)),
+            scratch.path(),
+        )
+        .unwrap();
+        assert_eq!(config.ntfy.server, "http://127.0.0.1:8811");
+        assert_eq!(
+            config.ntfy.native.expect("native").binary,
+            root.join("native/ntfy.exe")
+        );
+        assert_eq!(config.front.expect("front").listen, "[::1]:8810");
+        assert_eq!(config.project_roots.len(), 1);
+    }
+
+    #[test]
+    fn the_default_relay_config_is_native_and_serves_no_topics() {
+        let value: serde_json::Value =
+            serde_json::from_str(&relay_config_text(Platform::Windows)).unwrap();
+        assert_eq!(value["ntfy"]["server"], "http://127.0.0.1:8811");
+        assert_eq!(value["ntfy"]["native"]["binary"], "native/ntfy.exe");
+        assert_eq!(value["ntfy"]["native"]["dataDir"], "native/data");
+        assert_eq!(value["ntfy"]["native"]["idleMinutes"], 35);
+        assert_eq!(value["front"]["listen"], "[::1]:8810");
         assert_eq!(value["projectRoots"], serde_json::json!([]));
         assert_eq!(value["outbound"]["enabled"], true);
+
+        let linux: serde_json::Value =
+            serde_json::from_str(&relay_config_text(Platform::Linux)).unwrap();
+        assert_eq!(linux["ntfy"]["native"]["binary"], "native/ntfy");
+        assert_eq!(linux["front"]["listen"], "127.0.0.1:8810");
+    }
+
+    #[test]
+    fn the_default_auth_config_names_the_native_binary() {
+        for (platform, binary) in [
+            (Platform::Windows, "native/ntfy.exe"),
+            (Platform::Linux, "native/ntfy"),
+        ] {
+            let value: serde_json::Value =
+                serde_json::from_str(&auth_config_text(platform)).unwrap();
+            assert!(value.get("container").is_none());
+            assert_eq!(value["native"]["binary"], binary);
+            assert_eq!(value["native"]["config"], "native/data/server.yml");
+            assert_eq!(value["user"], "phone");
+            assert_eq!(value["topic"], "*");
+            assert_eq!(value["permission"], "rw");
+            assert_eq!(value["tokenFile"], "ntfy-token.txt");
+        }
     }
 
     #[test]

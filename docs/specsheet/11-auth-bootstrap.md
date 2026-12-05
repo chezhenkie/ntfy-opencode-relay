@@ -46,6 +46,8 @@ A native backend:
 }
 ```
 
+`ntfy-deploy install` writes the native shape on a fresh root, and `install --migrate-native` moves an existing container file to it. Spec 10 carries the installer rules.
+
 - Strict JSON: unknown fields, another version, and a missing field fail with exit 2.
 - Exactly one of `container` and `native` is required; both or neither is exit 2.
 - `container`: the running container name, 1 to 64 characters of letters, digits, dot, dash, or underscore. The first character must be alphanumeric.
