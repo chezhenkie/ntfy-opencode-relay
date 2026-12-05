@@ -1019,7 +1019,7 @@ impl Worker {
             }
         };
         self.ask_attempts.remove(request_id);
-        if let Some(evicted) = registered.evicted {
+        for evicted in registered.evicted {
             self.log.warn(&format!(
                 "permission ask removed code={} reason=evicted",
                 evicted.code

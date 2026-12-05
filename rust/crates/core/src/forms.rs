@@ -32,6 +32,11 @@ pub const FORM_VERSION: u32 = 1;
 pub const MAX_FORMS: usize = 64;
 /// Hard read cap; a larger file is quarantined instead of parsed.
 pub const MAX_FORM_BYTES: usize = 512 * 1024;
+pub const FORM_TITLE_MAX_BYTES: usize = 1024;
+pub const FIELD_TITLE_MAX_BYTES: usize = 512;
+pub const OPTION_MAX_BYTES: usize = 256;
+/// Visible fields kept per form; a longer form is cut at the push.
+pub const MAX_FIELDS: usize = 16;
 /// A form answered on the desktop is remembered this long for a phone ack.
 pub const TOMBSTONE_TTL_MS: i64 = 15 * 60 * 1000;
 pub const MAX_TOMBSTONES: usize = 16;
@@ -84,8 +89,8 @@ struct FormFile {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Registered {
     pub code: String,
-    /// The record dropped to stay within `MAX_FORMS`.
-    pub evicted: Option<FormRecord>,
+    /// Records dropped to stay within `MAX_FORMS` or `MAX_FORM_BYTES`, oldest first.
+    pub evicted: Vec<FormRecord>,
 }
 
 #[derive(Debug)]
@@ -192,6 +197,7 @@ impl FormStore {
     /// unchanged so the next tick retries the same deterministic code. An
     /// existing record keeps its code and refreshes its push time.
     pub fn register(&self, mut record: FormRecord) -> Result<Registered, RegisterError> {
+        clamp_record(&mut record);
         let mut inner = self.lock();
         let mut next = inner.forms.clone();
         if let Some(index) = next.iter().position(|form| form.form == record.form) {
@@ -199,28 +205,22 @@ impl FormStore {
             if record.pushed <= next[index].pushed {
                 return Ok(Registered {
                     code,
-                    evicted: None,
+                    evicted: Vec::new(),
                 });
             }
             record.code = code.clone();
             next[index] = record;
             sort_forms(&mut next);
+            let evicted = trim_to_caps(&mut next, MAX_FORMS, MAX_FORM_BYTES)?;
             persist(&self.path, &next).map_err(RegisterError::Io)?;
             inner.forms = next;
-            return Ok(Registered {
-                code,
-                evicted: None,
-            });
+            return Ok(Registered { code, evicted });
         }
         let code = allocate_code(&next, &inner.tombstones, &record.form)?;
         record.code = code.clone();
         next.push(record);
         sort_forms(&mut next);
-        let evicted = if next.len() > MAX_FORMS {
-            Some(next.remove(0))
-        } else {
-            None
-        };
+        let evicted = trim_to_caps(&mut next, MAX_FORMS, MAX_FORM_BYTES)?;
         persist(&self.path, &next).map_err(RegisterError::Io)?;
         inner.forms = next;
         Ok(Registered { code, evicted })
@@ -437,21 +437,68 @@ fn tombstone_form(tombstone: &Tombstone) -> FormRecord {
     }
 }
 
+/// Applies the per-record budgets so one form cannot dominate the file.
+fn clamp_record(record: &mut FormRecord) {
+    record.title = crate::text::clamp_bytes(&record.title, FORM_TITLE_MAX_BYTES);
+    record.fields.truncate(MAX_FIELDS);
+    for field in &mut record.fields {
+        field.title = crate::text::clamp_bytes(&field.title, FIELD_TITLE_MAX_BYTES);
+        for option in &mut field.options {
+            option.label = crate::text::clamp_bytes(&option.label, OPTION_MAX_BYTES);
+            option.value = crate::text::clamp_bytes(&option.value, OPTION_MAX_BYTES);
+        }
+    }
+}
+
+/// Drops the oldest records until the count and the encoded size fit. The
+/// caller persists only after this returns, so the file never exceeds the
+/// reader's cap.
+fn trim_to_caps(
+    forms: &mut Vec<FormRecord>,
+    max_count: usize,
+    max_bytes: usize,
+) -> Result<Vec<FormRecord>, RegisterError> {
+    let mut evicted = Vec::new();
+    while forms.len() > max_count {
+        evicted.push(forms.remove(0));
+    }
+    loop {
+        if forms.is_empty() {
+            break;
+        }
+        let size = encoded(forms).map_err(RegisterError::Io)?.len();
+        if size <= max_bytes {
+            break;
+        }
+        if forms.len() == 1 {
+            return Err(RegisterError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("form registry would exceed {max_bytes} bytes"),
+            )));
+        }
+        evicted.push(forms.remove(0));
+    }
+    Ok(evicted)
+}
+
+fn encoded(forms: &[FormRecord]) -> io::Result<String> {
+    let file = FormFile {
+        version: FORM_VERSION,
+        forms: forms.to_vec(),
+    };
+    let mut body = serde_json::to_string(&file)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    body.push('\n');
+    Ok(body)
+}
+
 fn persist(path: &Path, forms: &[FormRecord]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
         }
     }
-    let file = FormFile {
-        version: FORM_VERSION,
-        forms: forms.to_vec(),
-    };
-    let body = format!(
-        "{}\n",
-        serde_json::to_string(&file)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
-    );
+    let body = encoded(forms)?;
     let mut temp = OsString::from(path.as_os_str());
     temp.push(format!(".{}.tmp", std::process::id()));
     let temp = PathBuf::from(temp);
@@ -578,8 +625,71 @@ mod tests {
                 vec![field("note", "string", false)],
             ))
             .unwrap();
-        assert_eq!(registered.evicted.unwrap().form, "frm_0");
+        assert_eq!(registered.evicted.len(), 1);
+        assert_eq!(registered.evicted[0].form, "frm_0");
         assert_eq!(store.count(), MAX_FORMS);
+    }
+
+    #[test]
+    fn fields_and_titles_are_trimmed_to_the_stored_caps() {
+        let store = FormStore::open(temp_path("field-caps"), 0).0;
+        let fields: Vec<FormField> = (0..20)
+            .map(|index| FormField {
+                key: format!("k{index}"),
+                title: "t".repeat(2048),
+                kind: "string".to_string(),
+                required: false,
+                multiple: false,
+                options: vec![FormOption {
+                    label: "l".repeat(1024),
+                    value: "v".repeat(1024),
+                }],
+            })
+            .collect();
+        let mut rec = record("frm_1", 1, fields);
+        rec.title = "T".repeat(4096);
+        store.register(rec).unwrap();
+        let Resolve::Found(form) = store.resolve(None, "proj") else {
+            panic!("the form is stored");
+        };
+        assert_eq!(form.fields.len(), MAX_FIELDS);
+        assert!(form.title.len() <= FORM_TITLE_MAX_BYTES);
+        for field in &form.fields {
+            assert!(field.title.len() <= FIELD_TITLE_MAX_BYTES);
+            for option in &field.options {
+                assert!(option.label.len() <= OPTION_MAX_BYTES);
+                assert!(option.value.len() <= OPTION_MAX_BYTES);
+            }
+        }
+    }
+
+    #[test]
+    fn the_byte_cap_drops_the_oldest_forms_before_the_write() {
+        let mut forms: Vec<FormRecord> = (0..10)
+            .map(|index| {
+                record(
+                    &format!("frm_{index}"),
+                    index,
+                    vec![field("note", "string", false)],
+                )
+            })
+            .map(|mut form| {
+                form.code = format!("c{:03}", form.pushed);
+                form.session = "s".repeat(1024);
+                form
+            })
+            .collect();
+        let evicted = trim_to_caps(&mut forms, 10, 8192).unwrap();
+        assert!(!evicted.is_empty());
+        assert_eq!(evicted[0].form, "frm_0");
+        assert!(encoded(&forms).unwrap().len() <= 8192);
+
+        let path = temp_path("byte-cap-round-trip");
+        persist(&path, &forms).unwrap();
+        assert!(fs::metadata(&path).unwrap().len() <= 8192);
+        let (reopened, report) = FormStore::open(path, 0);
+        assert!(report.quarantined.is_none(), "{report:?}");
+        assert_eq!(reopened.count(), forms.len());
     }
 
     #[test]

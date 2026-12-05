@@ -29,6 +29,8 @@ pub const ASK_VERSION: u32 = 1;
 pub const MAX_ASKS: usize = 512;
 /// Hard read cap; a larger file is quarantined instead of parsed.
 pub const MAX_ASK_BYTES: usize = 1024 * 1024;
+/// Session title stored with a record; the wire title budget is larger.
+pub const ASK_TITLE_MAX_BYTES: usize = 1024;
 /// A desktop answer is remembered this long for a truthful phone ack.
 pub const TOMBSTONE_TTL_MS: i64 = 15 * 60 * 1000;
 pub const MAX_TOMBSTONES: usize = 32;
@@ -64,8 +66,8 @@ struct AskFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registered {
     pub code: String,
-    /// The record dropped to stay within `MAX_ASKS`.
-    pub evicted: Option<Ask>,
+    /// Records dropped to stay within `MAX_ASKS` or `MAX_ASK_BYTES`, oldest first.
+    pub evicted: Vec<Ask>,
 }
 
 #[derive(Debug)]
@@ -207,18 +209,16 @@ impl AskStore {
             if pushed <= next[index].pushed {
                 return Ok(Registered {
                     code,
-                    evicted: None,
+                    evicted: Vec::new(),
                 });
             }
             next[index].topic = topic.to_string();
             next[index].pushed = pushed;
             sort_asks(&mut next);
+            let evicted = trim_to_caps(&mut next, MAX_ASKS, MAX_ASK_BYTES)?;
             persist(&self.path, &next).map_err(RegisterError::Io)?;
             inner.asks = next;
-            return Ok(Registered {
-                code,
-                evicted: None,
-            });
+            return Ok(Registered { code, evicted });
         }
         let code = allocate_code(&next, &inner.tombstones, request)?;
         next.push(Ask {
@@ -226,15 +226,11 @@ impl AskStore {
             request: request.to_string(),
             session: session.to_string(),
             topic: topic.to_string(),
-            title: title.to_string(),
+            title: crate::text::clamp_bytes(title, ASK_TITLE_MAX_BYTES),
             pushed,
         });
         sort_asks(&mut next);
-        let evicted = if next.len() > MAX_ASKS {
-            Some(next.remove(0))
-        } else {
-            None
-        };
+        let evicted = trim_to_caps(&mut next, MAX_ASKS, MAX_ASK_BYTES)?;
         persist(&self.path, &next).map_err(RegisterError::Io)?;
         inner.asks = next;
         Ok(Registered { code, evicted })
@@ -455,21 +451,55 @@ fn tombstone_ask(tombstone: &Tombstone) -> Ask {
     }
 }
 
+/// Drops the oldest records until the count and the encoded size fit. The
+/// caller persists only after this returns, so the file never exceeds the
+/// reader's cap.
+fn trim_to_caps(
+    asks: &mut Vec<Ask>,
+    max_count: usize,
+    max_bytes: usize,
+) -> Result<Vec<Ask>, RegisterError> {
+    let mut evicted = Vec::new();
+    while asks.len() > max_count {
+        evicted.push(asks.remove(0));
+    }
+    loop {
+        if asks.is_empty() {
+            break;
+        }
+        let size = encoded(asks).map_err(RegisterError::Io)?.len();
+        if size <= max_bytes {
+            break;
+        }
+        if asks.len() == 1 {
+            return Err(RegisterError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("ask registry would exceed {max_bytes} bytes"),
+            )));
+        }
+        evicted.push(asks.remove(0));
+    }
+    Ok(evicted)
+}
+
+fn encoded(asks: &[Ask]) -> io::Result<String> {
+    let file = AskFile {
+        version: ASK_VERSION,
+        asks: asks.to_vec(),
+    };
+    let mut body = serde_json::to_string(&file)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    body.push('\n');
+    Ok(body)
+}
+
 fn persist(path: &Path, asks: &[Ask]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
         }
     }
-    let file = AskFile {
-        version: ASK_VERSION,
-        asks: asks.to_vec(),
-    };
-    let body = format!(
-        "{}\n",
-        serde_json::to_string(&file)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
-    );
+    let body = encoded(asks)?;
     let mut temp = OsString::from(path.as_os_str());
     temp.push(format!(".{}.tmp", std::process::id()));
     let temp = PathBuf::from(temp);
@@ -621,7 +651,7 @@ mod tests {
         let second = store.register("per_1", "ses_1", "proj", "Old", 50).unwrap();
         assert_eq!(first.code, second.code);
         assert_eq!(store.count(), 1);
-        assert!(second.evicted.is_none());
+        assert!(second.evicted.is_empty());
     }
 
     #[test]
@@ -635,9 +665,46 @@ mod tests {
         let registered = store
             .register("per_last", "ses_1", "proj", "T", MAX_ASKS as i64)
             .unwrap();
-        let evicted = registered.evicted.expect("the oldest is evicted");
-        assert_eq!(evicted.request, "per_0");
+        assert_eq!(registered.evicted.len(), 1);
+        assert_eq!(registered.evicted[0].request, "per_0");
         assert_eq!(store.count(), MAX_ASKS);
+    }
+
+    #[test]
+    fn a_long_title_is_trimmed_to_the_stored_cap() {
+        let store = AskStore::open(temp_path("long-title"), 0).0;
+        let title = "e".repeat(4096);
+        let registered = store.register("per_1", "ses_1", "proj", &title, 1).unwrap();
+        let Resolve::Found(ask) = store.resolve(Some(&registered.code), "proj") else {
+            panic!("the record is stored");
+        };
+        assert!(ask.title.len() <= ASK_TITLE_MAX_BYTES);
+        assert!(ask.title.ends_with("..."));
+    }
+
+    #[test]
+    fn the_byte_cap_drops_the_oldest_records_before_the_write() {
+        let mut asks: Vec<Ask> = (0..10)
+            .map(|index| Ask {
+                code: format!("c{index:03}"),
+                request: format!("per_{index}"),
+                session: "s".repeat(1024),
+                topic: "proj".to_string(),
+                title: "T".to_string(),
+                pushed: index,
+            })
+            .collect();
+        let evicted = trim_to_caps(&mut asks, 10, 8192).unwrap();
+        assert!(!evicted.is_empty());
+        assert_eq!(evicted[0].request, "per_0");
+        assert!(encoded(&asks).unwrap().len() <= 8192);
+
+        let path = temp_path("byte-cap-round-trip");
+        persist(&path, &asks).unwrap();
+        assert!(fs::metadata(&path).unwrap().len() <= 8192);
+        let (reopened, report) = AskStore::open(path, 0);
+        assert!(report.quarantined.is_none(), "{report:?}");
+        assert_eq!(reopened.count(), asks.len());
     }
 
     #[test]
