@@ -159,7 +159,7 @@ The portproxy target is the container's `::1:<port>` or the native `front.listen
 - With no target it prints the detected paths as a numbered menu and reads one number; an empty line cancels and writes nothing.
 - A target chooses that path directly. An unavailable target names what was detected and exits `2`.
 - Detection reads interface addresses from `netsh interface ipv4 show addresses` on Windows, from `ip -4 -o addr show` plus the default route on Linux, and the node name and IPv4 from `tailscale status --json`. A stopped VPN or a missing tool removes its entry; it is not an error.
-- The choices are `tailscale` (proxy, `https://<MagicDNS name>`), `nord` (vpn, `http://<address>:<port>`, preferring a `100.64/10` Meshnet address and noting a tunnel-only address), and `lan` (lan, `http://<default-interface address>:<port>`).
+- The choices are `tailscale` (proxy, `https://<MagicDNS name>`), `nord` (vpn, `http://<address>:<port>`, preferring a `100.64/10` Meshnet address and noting a tunnel-only address), and `lan` (lan, `http://<LAN interface address>:<port>`; VPN and virtual interfaces are skipped, so a connected VPN does not hide the LAN path).
 - A path that cannot be reached from both ends is still offered when its address exists, with a note: Tailscale and Meshnet share `100.64/10`, so only one should be active.
 - The tool writes `ntfy-deploy.json` with the chosen mode, base URL, `behindProxy`, and `vpn.ip`, proves the exact text parses and validates, then runs the same apply path. `--dry-run` prints the document and the plan and writes nothing. On a native root the apply path keeps the relay and its child untouched and reconciles the route to the front.
 - The apply covers the switch: addresses the previous config owned and the new one does not are deleted, so `mode` removes the mesh or LAN row before it adds the row the new mode needs.
@@ -252,7 +252,7 @@ Linux:
 - Idempotent apply.
 - Image drift: a matching reference with a different image ID is recreated, a matching ID is reused, and a missing ID falls back to the reference.
 - Detection parsing: `netsh` interface blocks, `ip -4 -o addr` rows, the default route device, and the Tailscale status JSON.
-- Choice building: a stopped Tailscale is not offered, a Nord tunnel address carries a Meshnet note, and LAN uses the default interface.
+- Choice building: a stopped Tailscale is not offered, a Nord tunnel address carries a Meshnet note, and LAN uses the first non-VPN interface with a gateway, even when a VPN interface has one.
 - Mode writing: every choice round-trips through parse and validate, and the document keeps the example shape.
 - Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, task and unit text, shortcut and variable handling, remove list, dry-run, `whoami` SID parsing, `reg query` matching, and admin exit 3.
 - Native shape: `ntfy.native` with a parseable `front.listen` selects the front; a missing block keeps the container; a native claim without a front fails; a front on another port, a non-loopback front, and an IPv4 front on Windows fail with exit 2.

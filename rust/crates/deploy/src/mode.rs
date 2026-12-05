@@ -242,14 +242,16 @@ pub fn build_choices(
         });
     }
 
-    let lan_iface = interfaces.iter().find(|iface| match default_iface {
-        Some(name) => iface.name == name,
-        None => iface.gateway.is_some(),
+    let lan_iface = interfaces.iter().find(|iface| {
+        if is_vpn_name(&iface.name) || is_virtual_name(&iface.name) {
+            return false;
+        }
+        match default_iface {
+            Some(name) => iface.name == name,
+            None => iface.gateway.is_some(),
+        }
     });
-    if let Some(ip) = lan_iface
-        .filter(|iface| !is_vpn_name(&iface.name) && !is_virtual_name(&iface.name))
-        .and_then(usable_lan_ip)
-    {
+    if let Some(ip) = lan_iface.and_then(usable_lan_ip) {
         choices.push(Choice {
             id: "lan",
             title: "Local network",
@@ -559,6 +561,20 @@ Configuration for interface \"Wi-Fi\"
         assert_eq!(nord.mode, Mode::Vpn);
         assert_eq!(nord.vpn_ip.as_deref(), Some(mesh.as_str()));
         assert!(nord.note.is_none());
+    }
+
+    #[test]
+    fn a_vpn_interface_with_a_gateway_does_not_hide_the_lan_choice() {
+        let text = NETSH.replace(
+            "    IP Address:                           10.5.0.2",
+            "    IP Address:                           10.5.0.2\n    Default Gateway:                      10.5.0.1",
+        );
+        let interfaces = parse_netsh_addresses(&text);
+        let config = sample_config();
+        let choices = build_choices(&interfaces, None, None, 8810, &config);
+        let lan = find_choice(&choices, "lan").unwrap();
+        assert_eq!(lan.base_url, "http://192.168.2.9:8810");
+        assert_eq!(lan.mode, Mode::Lan);
     }
 
     #[test]

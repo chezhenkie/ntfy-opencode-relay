@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2
+
+### Fixes
+
+* `ntfy-deploy mode` offers the LAN path while a VPN is connected: detection skips VPN and virtual interfaces before it takes the first interface with a default gateway, so a Nord or Tailscale interface no longer hides the local network.
+
 ## 0.7.1
 
 ### Changes
