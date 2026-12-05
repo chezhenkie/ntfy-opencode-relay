@@ -42,12 +42,9 @@ impl Settings {
     pub fn render(&self) -> String {
         let mut out = String::with_capacity(1024);
         out.push_str("# Written by ntfy-relay. Edits are replaced on install and start.\n");
-        out.push_str(&format!(
-            "listen-http: \"{}\"\n",
-            self.listen.replace('"', "")
-        ));
+        out.push_str(&format!("listen-http: \"{}\"\n", scalar(&self.listen)));
         if let Some(base_url) = &self.base_url {
-            out.push_str(&format!("base-url: \"{}\"\n", base_url.replace('"', "")));
+            out.push_str(&format!("base-url: \"{}\"\n", scalar(base_url)));
         }
         out.push_str(&format!("behind-proxy: {}\n", self.behind_proxy));
         out.push_str("upstream-base-url: \"\"\n");
@@ -87,6 +84,16 @@ impl Settings {
         out.push_str("log-format: text\n");
         out
     }
+}
+
+/// A double-quoted YAML value with no control characters. A value that could
+/// carry a newline cannot start a second key; the quotes are stripped for the
+/// same reason. The value is local config, so cleaning is enough.
+fn scalar(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| !ch.is_control() && *ch != '"')
+        .collect()
 }
 
 /// A YAML single-quoted scalar: no escapes except a doubled quote, so a
@@ -173,6 +180,27 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("behind-proxy: true\n"), "{text}");
+    }
+
+    #[test]
+    fn a_control_character_cannot_start_a_second_key() {
+        let mut values = settings();
+        values.listen = "127.0.0.1:8811\nbase-url: evil".to_string();
+        values.base_url = Some("http://100.64.0.10:8810\rlisten-http: evil".to_string());
+        let text = values.render();
+        assert!(
+            text.contains("listen-http: \"127.0.0.1:8811base-url: evil\"\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("base-url: \"http://100.64.0.10:8810listen-http: evil\"\n"),
+            "{text}"
+        );
+        assert!(!text.lines().any(|line| line == "base-url: evil"), "{text}");
+        assert!(
+            !text.lines().any(|line| line == "listen-http: evil"),
+            "{text}"
+        );
     }
 
     #[test]
