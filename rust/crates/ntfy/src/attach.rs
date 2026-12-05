@@ -9,6 +9,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use tokio::io::AsyncWriteExt;
+
 use crate::http::{transport_allowed, HttpError, HttpRequest, Transport};
 
 /// Attachment downloads share one 60 s deadline across all redirect hops.
@@ -188,20 +190,13 @@ async fn download(
     let fallback = format!("file-{now_ms}");
     let name = sanitize_filename(attachment.name.as_deref().unwrap_or(""), &fallback);
     tokio::fs::create_dir_all(dest_dir).await?;
-    let target = reserve_target(dest_dir, &name, now_ms).await?;
-    if let Err(error) = tokio::fs::write(&target, &body).await {
+    let (target, mut file) = reserve_target(dest_dir, &name, now_ms).await?;
+    if let Err(error) = file.write_all(&body).await {
+        drop(file);
         let _ = tokio::fs::remove_file(&target).await;
         return Err(AttachError::Io(error));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let permissions = std::fs::Permissions::from_mode(0o600);
-        if let Err(error) = tokio::fs::set_permissions(&target, permissions).await {
-            let _ = tokio::fs::remove_file(&target).await;
-            return Err(AttachError::Io(error));
-        }
-    }
+    drop(file);
     Ok(SavedAttachment {
         path: target,
         bytes: total,
@@ -212,7 +207,11 @@ async fn download(
 /// `<seconds>-<name>`, then the millisecond name, then a counter. The name is
 /// reserved with `create_new`, so two concurrent fetches with the same
 /// sanitized name and the same millisecond cannot truncate each other.
-async fn reserve_target(dest_dir: &Path, name: &str, now_ms: i64) -> Result<PathBuf, AttachError> {
+async fn reserve_target(
+    dest_dir: &Path,
+    name: &str,
+    now_ms: i64,
+) -> Result<(PathBuf, tokio::fs::File), AttachError> {
     let seconds = now_ms.div_euclid(1000);
     let mut attempt = 0u64;
     loop {
@@ -221,13 +220,12 @@ async fn reserve_target(dest_dir: &Path, name: &str, now_ms: i64) -> Result<Path
             1 => dest_dir.join(format!("{now_ms}-{name}")),
             n => dest_dir.join(format!("{now_ms}-{}-{name}", n - 1)),
         };
-        match tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-            .await
-        {
-            Ok(_) => return Ok(candidate),
+        let mut options = tokio::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        match options.open(&candidate).await {
+            Ok(file) => return Ok((candidate, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 if attempt >= 1000 {
                     return Err(AttachError::Io(std::io::Error::new(
@@ -269,19 +267,21 @@ fn require_host(
     Ok(url)
 }
 
-/// The request URL for one hop. A hop already on the configured server host is
-/// fetched as given; a hop on the deployment host reuses the server base and
-/// the attachment path. A base that carries a path prefix keeps it, so
-/// `https://relay.example/ntfy` requests `/ntfy/file/abc`. The rewritten
-/// target still has to pass the transport rule, which is why a non-loopback
-/// HTTP base is never contacted.
+/// The request URL for one hop. A hop with the configured server's full origin
+/// is fetched as given; any other allowed host, port or scheme reuses the
+/// server base and the attachment path. A base that carries a path prefix
+/// keeps it, so `https://relay.example/ntfy` requests `/ntfy/file/abc`. The
+/// rewritten target still has to pass the transport rule, which is why a
+/// non-loopback HTTP base is never contacted.
 fn local_target(original: &url::Url, server_base: &str) -> Result<url::Url, AttachError> {
     let base = url::Url::parse(server_base).map_err(|_| AttachError::InvalidUrl)?;
-    let same_host = original
-        .host_str()
-        .zip(base.host_str())
-        .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
-    let target = if same_host {
+    let same_origin = original.scheme() == base.scheme()
+        && original
+            .host_str()
+            .zip(base.host_str())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+        && original.port_or_known_default() == base.port_or_known_default();
+    let target = if same_origin {
         original.clone()
     } else {
         let mut target = base;

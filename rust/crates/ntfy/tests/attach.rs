@@ -228,10 +228,48 @@ async fn saved_attachments_are_owner_only() {
 }
 
 #[tokio::test]
-async fn plain_http_is_rejected_before_any_request() {
+async fn another_port_or_scheme_on_the_server_host_uses_the_server_base() {
+    for (base, source) in [
+        ("http://127.0.0.1:8811", "http://127.0.0.1:4096/secret"),
+        ("https://127.0.0.1:8811", "https://127.0.0.1:4096/secret"),
+        ("https://ntfy.test", "http://ntfy.test/file"),
+    ] {
+        let temp = TempDir::new("origin");
+        let transport = Fake::new(vec![response(200, &[], b"hi")]);
+        fetch_attachment(
+            &transport,
+            &attachment(source, Some("x.txt"), Some(2)),
+            &[url_host(base)],
+            base,
+            &temp.path().join(".ntfy-inbox"),
+            1024,
+            1,
+        )
+        .await
+        .unwrap();
+        let requests = transport.requests();
+        assert_eq!(requests.len(), 1, "{source}");
+        assert_eq!(requests[0].url, format!("{base}{}", path_of(source)));
+    }
+}
+
+fn url_host(value: &str) -> String {
+    url::Url::parse(value)
+        .unwrap()
+        .host_str()
+        .unwrap()
+        .to_string()
+}
+
+fn path_of(value: &str) -> String {
+    url::Url::parse(value).unwrap().path().to_string()
+}
+
+#[tokio::test]
+async fn plain_http_on_the_server_host_is_fetched_through_https() {
     let temp = TempDir::new("http");
-    let transport = Fake::new(vec![]);
-    let error = fetch_attachment(
+    let transport = Fake::new(vec![response(200, &[], b"png")]);
+    fetch_attachment(
         &transport,
         &attachment("http://ntfy.test/a.png", None, None),
         &["ntfy.test".to_string()],
@@ -241,20 +279,20 @@ async fn plain_http_is_rejected_before_any_request() {
         1,
     )
     .await
-    .unwrap_err();
-    assert!(matches!(error, AttachError::TransportRequired));
-    assert!(transport.requests().is_empty());
+    .unwrap();
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url, "https://ntfy.test/a.png");
 }
 
 #[tokio::test]
-async fn a_redirect_downgrade_to_http_is_rejected() {
+async fn a_redirect_to_http_is_fetched_through_https() {
     let temp = TempDir::new("downgrade");
-    let transport = Fake::new(vec![response(
-        302,
-        &[("location", "http://ntfy.test/a.png")],
-        b"",
-    )]);
-    let error = fetch_attachment(
+    let transport = Fake::new(vec![
+        response(302, &[("location", "http://ntfy.test/a.png")], b""),
+        response(200, &[], b"png"),
+    ]);
+    fetch_attachment(
         &transport,
         &attachment("https://ntfy.test/a.png", None, None),
         &["ntfy.test".to_string()],
@@ -264,9 +302,10 @@ async fn a_redirect_downgrade_to_http_is_rejected() {
         1,
     )
     .await
-    .unwrap_err();
-    assert!(matches!(error, AttachError::TransportRequired));
-    assert_eq!(transport.requests().len(), 1);
+    .unwrap();
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].url, "https://ntfy.test/a.png");
 }
 
 #[tokio::test]
