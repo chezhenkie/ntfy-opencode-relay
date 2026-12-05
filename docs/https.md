@@ -185,7 +185,7 @@ On a container root the container is recreated with the HTTP base URL; on a nati
 
 - The terminator answers `https://<name>` and forwards to `http://127.0.0.1:8810`.
 - Only the loopback portproxy remains; no VPN-facing entry.
-- `ntfy-deploy.json` has mode `proxy`, the HTTPS name and `behindProxy: true`, and the container is healthy.
+- `ntfy-deploy.json` has mode `proxy`, the HTTPS name and `behindProxy: true`, and the front or the container is healthy.
 - The phone uses the HTTPS name, because the certificate covers the name and not the private address.
 - A `wss://` subscribe and publish cycle works with the app backgrounded.
 - Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.

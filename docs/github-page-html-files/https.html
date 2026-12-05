@@ -442,7 +442,7 @@ https publish http=200</code></pre>
 <ul>
 <li>The terminator answers <code>https://&lt;name&gt;</code> and forwards to <code>http://127.0.0.1:8810</code>.</li>
 <li>Only the loopback portproxy remains; no VPN-facing entry.</li>
-<li><code>ntfy-deploy.json</code> has mode <code>proxy</code>, the HTTPS name and <code>behindProxy: true</code>, and the container is healthy.</li>
+<li><code>ntfy-deploy.json</code> has mode <code>proxy</code>, the HTTPS name and <code>behindProxy: true</code>, and the front or the container is healthy.</li>
 <li>The phone uses the HTTPS name, because the certificate covers the name and not the private address.</li>
 <li>A <code>wss://</code> subscribe and publish cycle works with the app backgrounded.</li>
 <li>Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.</li>

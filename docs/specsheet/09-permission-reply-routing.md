@@ -48,7 +48,7 @@ The routing hint keeps its meaning for text prompts only. Since 0.11.0 it is a o
 - R6 Desktop answer: `permission.replied` removes the record, so a later phone reply cannot target a dead ask.
 - R7 Restart: the registry survives a relay restart; entries are optimistic and cleaned when the ask is gone.
 - R8 Gone ask: a reply that the server reports as already answered or missing removes the record and acks `already answered in <title>`.
-- R9 Cap: 512 records, oldest pushed evicted with one log line. An evicted ask remains answerable on the desktop only.
+- R9 Cap: 512 records and 1 MiB encoded, the oldest pushed records evicted until both fit, one log line each. An evicted ask remains answerable on the desktop only.
 - R10 Corruption: an invalid or unknown-version file is quarantined and the relay starts with an empty registry; startup is never blocked.
 - R11 Durability: the record is persisted before the push; a failed persist suppresses the push and retries on a 250 ms to 4 s ramp inside a 30 s budget. A failed publish removes the record.
 - R12 No new config key and no change to the 15 s grace, the 512 pending timer cap, or the `/always` approval semantics.

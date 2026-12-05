@@ -348,7 +348,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Rust outbound task</td><td><code>ntfy-relay</code> daemon</td><td>Outbound: turn text, auto-attached files, permission and error pushes</td></tr>
 <tr><td>Rust inbound task</td><td><code>ntfy-relay</code> daemon</td><td>Inbound: subscribe, filter, route, prompt, download files, answer permissions</td></tr>
 <tr><td>Node inbox relay</td><td>Standalone Node.js process</td><td>Removed in 0.8.0; no rollback exists</td></tr>
-<tr><td>ntfy server</td><td>Podman container</td><td>Transport and cache</td></tr>
+<tr><td>ntfy server</td><td>relay-owned native child, or a container</td><td>Transport and cache</td></tr>
 <tr><td>Phone app</td><td>Android</td><td>Subscribe to project topics, read pushes, publish text and files</td></tr>
 </tbody></table>
 <p>The split follows from how plugins run. A plugin runs per loaded location, so an inbound listener there would duplicate prompts with two locations open and die when a location unloads. The relay is exactly one process, independent of which locations are open; the Rust daemon runs both directions as two supervised tasks.</p>
@@ -550,7 +550,7 @@ zip 7z tar gz</code></pre>
 <li><code>front</code> adds the phone-facing listener and needs <code>ntfy.native</code>. <code>listen</code> is a loopback <code>host:port</code>: deploy requires loopback, and Windows requires <code>[::1]</code> because its portproxy rule is v4tov6. On Linux <code>127.0.0.1</code> is the usual form. It may not share a port with <code>ntfy.server</code>. <code>wakeTimeoutMs</code> defaults to 20000.</li>
 <li>While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, <code>/v1/health</code> answers 503 with <code>{&quot;healthy&quot;:false}</code>, every read answers 503 with <code>Retry-After: 30</code> and never wakes, and a write wakes ntfy, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and <code>auth=</code> query forms are accepted with a constant-time comparison.</li>
 <li>Only the relay&#39;s publisher and the front wake ntfy. The SSE reader never does: a subscription reconnect while asleep is refused and retried.</li>
-<li>The process sleeps after <code>idleMinutes</code> with no forwarded request and no publish, and stops with the relay.</li>
+<li>The process sleeps after <code>idleMinutes</code> with no forwarded request and no publish; an open tunnel holds the clock at zero and the window starts when the last tunnel closes. It stops with the relay.</li>
 </ul>
 <h3>6.3 Project discovery</h3>
 <ul>

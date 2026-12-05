@@ -32,7 +32,7 @@ OpenCode server  <--HTTP-->  ntfy-relay (Rust app: inbound and outbound tasks)
 | Rust outbound task | `ntfy-relay` daemon | Outbound: turn text, auto-attached files, permission and error pushes |
 | Rust inbound task | `ntfy-relay` daemon | Inbound: subscribe, filter, route, prompt, download files, answer permissions |
 | Node inbox relay | Standalone Node.js process | Removed in 0.8.0; no rollback exists |
-| ntfy server | Podman container | Transport and cache |
+| ntfy server | relay-owned native child, or a container | Transport and cache |
 | Phone app | Android | Subscribe to project topics, read pushes, publish text and files |
 
 The split follows from how plugins run. A plugin runs per loaded location, so an inbound listener there would duplicate prompts with two locations open and die when a location unloads. The relay is exactly one process, independent of which locations are open; the Rust daemon runs both directions as two supervised tasks.
@@ -275,7 +275,7 @@ Both blocks are opt-in; an install that omits them keeps an external ntfy.
 - `front` adds the phone-facing listener and needs `ntfy.native`. `listen` is a loopback `host:port`: deploy requires loopback, and Windows requires `[::1]` because its portproxy rule is v4tov6. On Linux `127.0.0.1` is the usual form. It may not share a port with `ntfy.server`. `wakeTimeoutMs` defaults to 20000.
 - While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, `/v1/health` answers 503 with `{"healthy":false}`, every read answers 503 with `Retry-After: 30` and never wakes, and a write wakes ntfy, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and `auth=` query forms are accepted with a constant-time comparison.
 - Only the relay's publisher and the front wake ntfy. The SSE reader never does: a subscription reconnect while asleep is refused and retried.
-- The process sleeps after `idleMinutes` with no forwarded request and no publish, and stops with the relay.
+- The process sleeps after `idleMinutes` with no forwarded request and no publish; an open tunnel holds the clock at zero and the window starts when the last tunnel closes. It stops with the relay.
 
 ### 6.3 Project discovery
 

@@ -23,7 +23,7 @@ Nothing connects the phone to the agent directly. The agent runs inside the Open
 | Name | What it is |
 | --- | --- |
 | Android app | ntfy client on the phone. Publishes to the topic, and holds a live subscription to it. |
-| TLS terminator | HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the relay front on a native root, or to the container. |
+| TLS terminator | Proxy-mode HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the relay front on a native root, or to the container. The vpn and lan modes have no terminator. |
 | ntfy server | The broker. On the live native root it is the relay-owned child on `127.0.0.1:8811` behind the front on 8810; the container shape runs it on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber. |
 | Relay | Our code, inbound and outbound. The Rust `app` crate is live; the Node relay was deleted in 0.8.0. |
 | Plugin | Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path. |
@@ -55,7 +55,7 @@ INBOUND
 
 Walk through it:
 
-1. The app publishes over HTTPS with the `phone` token. The request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container.
+1. In proxy mode the app publishes over HTTPS with the `phone` token, and the request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container. In vpn and lan mode the app posts to the same front or container on 8810 over plain HTTP inside the private network.
 2. The ntfy server stores the message in the topic and fans it out to every subscriber of that topic.
 3. The relay is one of those subscribers. It holds a single subscription for all its project topics, skips messages tagged `oc-out`, skips messages outside the replay window, and skips ids it has already handled.
 4. An attachment is written to `<project>\.ntfy-inbox\<unix>-<name>` and passed to the session as a `file:///` URI.
