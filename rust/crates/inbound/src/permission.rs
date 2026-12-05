@@ -180,7 +180,8 @@ pub async fn reply_to_permission(
         .await
     {
         Ok(()) => {
-            asks.remove(&ask.request);
+            // A failed removal leaves the record for the next reply.
+            let _ = asks.remove(&ask.request);
             Ok(PermissionOutcome::Answered {
                 title: ask.title,
                 code: ask.code,
@@ -190,14 +191,14 @@ pub async fn reply_to_permission(
         }
         Err(error) => match error.status() {
             Some(404) | Some(409) => {
-                asks.remove(&ask.request);
+                let _ = asks.remove(&ask.request);
                 Ok(PermissionOutcome::AlreadyAnswered {
                     title: ask.title,
                     code: ask.code,
                 })
             }
             Some(400) if already_answered(&error) => {
-                asks.remove(&ask.request);
+                let _ = asks.remove(&ask.request);
                 Ok(PermissionOutcome::AlreadyAnswered {
                     title: ask.title,
                     code: ask.code,

@@ -598,11 +598,15 @@ impl Worker {
             }
             RuntimeEvent::PermissionReplied { request_id } => {
                 self.permissions.replied(&request_id);
-                if let Some(ask) = self.remove_ask(&request_id).await {
-                    self.log.info(&format!(
+                match self.remove_ask(&request_id).await {
+                    Ok(Some(ask)) => self.log.info(&format!(
                         "permission ask removed code={} reason=answered",
                         ask.code
-                    ));
+                    )),
+                    Ok(None) => {}
+                    Err(error) => self.log.warn(&format!(
+                        "permission ask kept request={request_id}: {error}"
+                    )),
                 }
                 false
             }
@@ -1033,7 +1037,12 @@ impl Worker {
             &registered.code,
         );
         if let Err(error) = publish::send(&self.publisher, &message).await {
-            self.remove_ask(request_id).await;
+            if let Err(remove_error) = self.remove_ask(request_id).await {
+                self.log.warn(&format!(
+                    "permission ask code={} stays: {remove_error}",
+                    registered.code
+                ));
+            }
             self.log.warn(&format!(
                 "permission ask removed code={} reason=publish-failed: {error}",
                 registered.code
@@ -1065,13 +1074,13 @@ impl Worker {
         }
     }
 
-    async fn remove_ask(&self, request: &str) -> Option<Ask> {
+    async fn remove_ask(&self, request: &str) -> std::io::Result<Option<Ask>> {
         let asks = self.asks.clone();
         let request = request.to_string();
-        tokio::task::spawn_blocking(move || asks.remove(&request))
-            .await
-            .ok()
-            .flatten()
+        match tokio::task::spawn_blocking(move || asks.remove(&request)).await {
+            Ok(result) => result,
+            Err(error) => Err(std::io::Error::other(error.to_string())),
+        }
     }
 
     /// Registers the form before its push and returns the code the phone must

@@ -103,14 +103,15 @@ async fn finish(
         .await
     {
         Ok(()) => {
-            forms.remove(&record.form);
+            // A failed removal leaves the record for the next reply.
+            let _ = forms.remove(&record.form);
             Ok(FormOutcome {
                 title: record.title,
             })
         }
         Err(error) => match error.status() {
             Some(404) | Some(409) => {
-                forms.remove(&record.form);
+                let _ = forms.remove(&record.form);
                 Err(FormError::AlreadyAnswered {
                     title: record.title,
                 })
@@ -296,7 +297,7 @@ mod tests {
     async fn a_tombstone_answers_already_answered() {
         let (_dir, store) = store("tombstone");
         register(&store, "frm_1", "Questions", 1);
-        store.remove("frm_1");
+        store.remove("frm_1").unwrap();
         let api = FakeForms::new();
         let error = apply_form_reply(&store, &api, "proj", "yes")
             .await

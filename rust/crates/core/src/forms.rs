@@ -299,15 +299,17 @@ impl FormStore {
         }
     }
 
-    /// Removes the record and keeps a tombstone for a later phone reply.
-    pub fn remove(&self, form: &str) -> Option<FormRecord> {
+    /// Removes the record and keeps a tombstone for a later phone reply. A
+    /// failed write keeps the record and is reported as `Err`, separate from
+    /// the `Ok(None)` for an absent form.
+    pub fn remove(&self, form: &str) -> io::Result<Option<FormRecord>> {
         let mut inner = self.lock();
-        let index = inner.forms.iter().position(|record| record.form == form)?;
+        let Some(index) = inner.forms.iter().position(|record| record.form == form) else {
+            return Ok(None);
+        };
         let mut next = inner.forms.clone();
         let record = next.remove(index);
-        if persist(&self.path, &next).is_err() {
-            return None;
-        }
+        persist(&self.path, &next)?;
         inner.forms = next;
         inner.tombstones.push(Tombstone {
             code: record.code.clone(),
@@ -320,7 +322,7 @@ impl FormStore {
             let drop = inner.tombstones.len() - MAX_TOMBSTONES;
             inner.tombstones.drain(..drop);
         }
-        Some(record)
+        Ok(Some(record))
     }
 
     /// Tombstone lookup by form id, pruned by the current time.
@@ -603,6 +605,20 @@ mod tests {
         assert!(
             matches!(store.resolve(None, "proj"), Resolve::Found(form) if form.form == "frm_2")
         );
+    }
+
+    #[test]
+    fn a_failed_remove_write_is_not_an_absent_form() {
+        let path = temp_path("remove-error");
+        let store = FormStore::open(path.clone(), 0).0;
+        store
+            .register(record("frm_1", 1, vec![field("note", "string", false)]))
+            .unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(store.remove("frm_1").is_err());
+        assert_eq!(store.count(), 1);
+        assert!(matches!(store.remove("ffff"), Ok(None)));
     }
 
     #[test]

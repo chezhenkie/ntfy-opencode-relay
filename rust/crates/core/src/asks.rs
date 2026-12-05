@@ -319,15 +319,16 @@ impl AskStore {
 
     /// Removes the record and keeps a tombstone for a later phone reply. The
     /// file is written before memory changes; a failed write keeps the record
-    /// so a retry can map the server outcome to already answered.
-    pub fn remove(&self, request: &str) -> Option<Ask> {
+    /// so a retry can map the server outcome to already answered, and is
+    /// reported as `Err` instead of the `Ok(None)` for an absent request.
+    pub fn remove(&self, request: &str) -> io::Result<Option<Ask>> {
         let mut inner = self.lock();
-        let index = inner.asks.iter().position(|ask| ask.request == request)?;
+        let Some(index) = inner.asks.iter().position(|ask| ask.request == request) else {
+            return Ok(None);
+        };
         let mut next = inner.asks.clone();
         let ask = next.remove(index);
-        if persist(&self.path, &next).is_err() {
-            return None;
-        }
+        persist(&self.path, &next)?;
         inner.asks = next;
         inner.tombstones.push(Tombstone {
             code: ask.code.clone(),
@@ -340,7 +341,7 @@ impl AskStore {
             let drop = inner.tombstones.len() - MAX_TOMBSTONES;
             inner.tombstones.drain(..drop);
         }
-        Some(ask)
+        Ok(Some(ask))
     }
 
     /// Tombstone lookup by request id, pruned by the current time.
@@ -683,6 +684,18 @@ mod tests {
         assert!(store
             .answered(&format!("per_{}", MAX_TOMBSTONES + 3))
             .is_some());
+    }
+
+    #[test]
+    fn a_failed_remove_write_is_not_an_absent_record() {
+        let path = temp_path("remove-error");
+        let store = AskStore::open(path.clone(), 0).0;
+        store.register("per_1", "ses_1", "proj", "One", 1).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(store.remove("per_1").is_err());
+        assert_eq!(store.count(), 1);
+        assert!(matches!(store.remove("per_none"), Ok(None)));
     }
 
     #[test]

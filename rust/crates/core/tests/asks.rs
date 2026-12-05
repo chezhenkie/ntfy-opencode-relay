@@ -253,7 +253,10 @@ fn a_desktop_answer_moves_the_record_to_a_tombstone() {
     store
         .register("per_1", "ses_1", "proj", "Fix links", 100)
         .unwrap();
-    let removed = store.remove("per_1").expect("the record exists");
+    let removed = store
+        .remove("per_1")
+        .expect("the file write succeeds")
+        .expect("the record exists");
     assert_eq!(removed.code.len(), 4);
     assert_eq!(store.count(), 0);
     match store.resolve(None, "proj") {
@@ -273,7 +276,7 @@ fn a_desktop_answer_moves_the_record_to_a_tombstone() {
 fn removing_an_unknown_request_returns_none() {
     let temp = TempDir::new("remove-missing");
     let (store, _) = AskStore::open(temp.file(), 0);
-    assert!(store.remove("per_none").is_none());
+    assert!(store.remove("per_none").unwrap().is_none());
 }
 
 #[test]
