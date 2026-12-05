@@ -15,6 +15,7 @@ struct RunnerState {
     failures: Vec<(String, i32)>,
     call_failures: Vec<(String, Vec<String>, i32)>,
     outputs: Vec<(String, String)>,
+    sequences: Vec<(String, VecDeque<String>)>,
     missing: Vec<String>,
 }
 
@@ -61,6 +62,14 @@ impl FakeRunner {
             .push((key.to_string(), text.to_string()));
     }
 
+    /// Successive answers for one key; once the queue is empty the key falls
+    /// back to `set_stdout` and the built-in default.
+    pub fn set_stdout_sequence(&self, key: &str, values: &[&str]) {
+        let mut state = self.state.lock().unwrap();
+        let queue: VecDeque<String> = values.iter().map(|value| value.to_string()).collect();
+        state.sequences.push((key.to_string(), queue));
+    }
+
     pub fn fail_on(&self, key: &str, status: i32) {
         self.state
             .lock()
@@ -92,6 +101,16 @@ impl FakeRunner {
     }
 
     fn key(program: &str, args: &[String]) -> String {
+        if program == "powershell" {
+            let command = args.join(" ");
+            if command.contains("Get-NetTCPConnection") {
+                return "listeners".to_string();
+            }
+            if command.contains("Get-NetIPAddress") {
+                return "addresses".to_string();
+            }
+            return "powershell".to_string();
+        }
         if matches!(
             program,
             "whoami"
@@ -156,6 +175,19 @@ impl CommandRunner for FakeRunner {
                 stdout: String::new(),
                 stderr: format!("fake {key} failure"),
             });
+        }
+        let sequence = state
+            .sequences
+            .iter_mut()
+            .find(|(sequence_key, _)| sequence_key == &key);
+        if let Some((_, queue)) = sequence {
+            if let Some(text) = queue.pop_front() {
+                return Ok(CommandOutput {
+                    status: 0,
+                    stdout: text,
+                    stderr: String::new(),
+                });
+            }
         }
         if let Some((_, text)) = state
             .outputs

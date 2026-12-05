@@ -137,10 +137,10 @@ Operator steps, not performed by the tool:
 2. Read the runtime shape from `ntfy-relay.json` in the install root.
 3. Container shape: compute the environment and the portproxy set for the mode, stop and remove the container, then run it with the image, cache volume, publish rule, hardening, a 10 MiB log cap, and the env pair. Native shape: no container step; the relay already owns ntfy and the front.
 4. Ensure the Windows loopback bridge, then wait for `/v1/health`. The container needs 200 with `"healthy":true`. The native front answers 200 with `"healthy":true` while ntfy is up and 503 with `"healthy":false` while it is asleep; both settle the wait, and apply reports the asleep state. A plain 503 has no health body and does not settle it.
-5. Apply the remaining portproxy changes last: add or remove the VPN entry.
+5. Apply the remaining portproxy changes last: add or remove the VPN entry. On a Windows native root, probe the sockets listening on the deploy port after the reconcile; a managed row whose address is on the host but has no listener is deleted and added again and reported as `portproxy: re-added <row>`. A listener still missing after the re-add is exit 3.
 6. Print the resulting state. A native run prints `backend: native`, the front, `route: applied`, and the health line; a container run prints the container state as before.
 
-`--dry-run` prints every command and makes no change. A native dry run lists the health target and the portproxy rows only.
+`--dry-run` prints every command and makes no change. A native dry run lists the health target, the portproxy rows, and the listener repair.
 
 The portproxy target is the container's `::1:<port>` or the native `front.listen`. A front on another port, a non-loopback front, or an IPv4 front on Windows is refused with exit `2`: the Windows rule cannot reach it.
 
@@ -149,6 +149,7 @@ The portproxy target is the container's `::1:<port>` or the native `front.listen
 - Print mode, base URL, platform, backend, and health, plus the container or the front and the active portproxy or listener.
 - A container root is ok only when the container runs, loopback health is 200 with `"healthy":true`, and the rules the mode requires are present.
 - A native root is ok when the front answers with a health body of either state and the rules are present; it prints `health: 503 (asleep)` while the relay holds ntfy down. No podman command runs.
+- On a Windows native root, status also probes the sockets listening on the deploy port and the IPv4 addresses on the host. A row with no listener prints `portproxy: <row> rule only, no listener`; an expected address the host does not have prints `portproxy: <row> address absent`; a row missing from the table prints `portproxy: <row> rule missing`. Any of the three makes the route unhealthy with exit 3.
 - Exit codes: `0` ok, `2` invalid config or shape, `3` unhealthy, `4` platform command failed.
 
 `ntfy-deploy mode [tailscale|nord|lan] [--config <path>] [--dry-run]`
@@ -216,6 +217,7 @@ Windows:
 - `lan`: loopback only.
 - The connect target is the VM's `::1` for a container and `front.listen` for a native root; both are IPv6 loopback in the shipped config.
 - `netsh` requires elevation. A failure is reported as exit `4`; the tool does not silently skip the rule.
+- A VPN reconnect or an `iphlpsvc` restart can leave a portproxy row without its listener. `status` probes the socket on a native root and `apply` deletes and adds the stale row.
 - Firewall: rely on the private network inbound allow. Add a scoped rule only when the listener is confirmed and the phone still fails.
 
 Linux:
@@ -252,6 +254,8 @@ Linux:
 - Native shape: `ntfy.native` with a parseable `front.listen` selects the front; a missing block keeps the container; a native claim without a front fails; a front on another port, a non-loopback front, and an IPv4 front on Windows fail with exit 2.
 - Native apply: no podman command, portproxy reconciled to the front, 200 healthy and 503 `"healthy":false` both settle the wait, a plain 503 does not, and the report names the sleep.
 - Native status: no podman command, a missing mesh rule fails, an awake front is ok, an asleep front is ok, and Linux lists the front address.
+- Native route listeners: a present socket passes, a row without one fails with `rule only, no listener`, an expected address absent from the host fails with `address absent`, a missing row fails with `rule missing`, a wildcard socket covers the address, and Linux probes nothing.
+- Native apply repair: a stale row is deleted and added and reported, a live route issues no portproxy command, a dry run probes nothing, and a row for an address the host does not have is left alone.
 - Relay attachment host: the server host plus the deploy file host, deduplicated, and a missing or invalid file leaves the server host only.
 - Grep test: no `\.config\opencode` or `.local/state/opencode` path in the crate or deploy config.
 

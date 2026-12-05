@@ -9,7 +9,10 @@
 use crate::backend::Backend;
 use crate::config::DeployConfig;
 use crate::deploy::{parse_inspect, DeployError, HealthProbe, HealthReply, Plan, PlanSummary};
-use crate::platform::{netsh_show, parse_portproxy_show, Platform, PortproxyEntry};
+use crate::platform::{
+    host_address_probe, listener_probe, netsh_show, parse_addresses, parse_portproxy_show,
+    route_faults, Platform, PlatformCommand, PortproxyEntry, RouteFault,
+};
 use crate::runner::CommandRunner;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +53,8 @@ pub struct StatusReport {
     pub asleep: bool,
     pub listeners: Vec<String>,
     pub active_portproxy: Vec<PortproxyEntry>,
+    /// Rows that the table names but the host does not back with a socket.
+    pub portproxy_notes: Vec<String>,
     pub ok: bool,
 }
 
@@ -94,6 +99,7 @@ pub fn gather(
 
     let mut listeners = Vec::new();
     let mut active_portproxy = Vec::new();
+    let mut portproxy_notes = Vec::new();
     let mut rules_ok = true;
     match platform {
         Platform::Windows => {
@@ -118,6 +124,20 @@ pub fn gather(
                 .portproxy
                 .iter()
                 .all(|expected| active_portproxy.contains(expected));
+            if plan.backend.is_native() {
+                let socket_addresses = probe_addresses(runner, listener_probe(config.port))?;
+                let host_addresses = probe_addresses(runner, host_address_probe())?;
+                let faults = route_faults(
+                    &plan.portproxy,
+                    &active_portproxy,
+                    &socket_addresses,
+                    &host_addresses,
+                );
+                if !faults.is_empty() {
+                    rules_ok = false;
+                    portproxy_notes = faults.iter().map(RouteFault::line).collect();
+                }
+            }
         }
         Platform::Linux => match &info {
             Some(info) => {
@@ -154,8 +174,29 @@ pub fn gather(
         asleep,
         listeners,
         active_portproxy,
+        portproxy_notes,
         ok,
     })
+}
+
+/// Runs one address-listing probe. A probe that cannot run is a platform
+/// failure, not an absent address.
+fn probe_addresses(
+    runner: &dyn CommandRunner,
+    command: PlatformCommand,
+) -> Result<Vec<String>, DeployError> {
+    let output = runner.run(command.program, &command.args)?;
+    if output.status != 0 {
+        return Err(DeployError::platform(
+            command.program,
+            format!(
+                "`{command}` failed with exit {}: {}",
+                output.status,
+                output.stderr.trim()
+            ),
+        ));
+    }
+    Ok(parse_addresses(&output.stdout))
 }
 
 #[cfg(test)]
@@ -170,6 +211,15 @@ Listen on ipv4:             Connect to ipv6:
 Address         Port        Address         Port
 --------------- ----------  --------------- ----------
 127.0.0.1       8810        ::1             8810
+";
+
+    const SHOW_BOTH: &str = "
+Listen on ipv4:             Connect to ipv6:
+
+Address         Port        Address         Port
+--------------- ----------  --------------- ----------
+127.0.0.1       8810        ::1             8810
+100.64.0.10     8810        ::1             8810
 ";
 
     fn config(mode: &str, base_url: &str) -> DeployConfig {
@@ -196,6 +246,11 @@ Address         Port        Address         Port
         Backend::Native {
             front: front.parse().unwrap(),
         }
+    }
+
+    fn set_route(runner: &FakeRunner, listeners: &str, addresses: &str) {
+        runner.set_stdout("listeners", listeners);
+        runner.set_stdout("addresses", addresses);
     }
 
     fn inspect(running: bool) -> String {
@@ -378,6 +433,7 @@ Address         Port        Address         Port
     #[test]
     fn a_native_status_reports_the_asleep_front_without_podman() {
         let runner = FakeRunner::with_show(SHOW_LOOPBACK);
+        set_route(&runner, "127.0.0.1\n::1\n", "127.0.0.1\n");
         let report = gather(
             &runner,
             &FakeProbe::always_body(503, "{\"healthy\":false}"),
@@ -391,12 +447,17 @@ Address         Port        Address         Port
         assert_eq!(report.health, Some(503));
         assert_eq!(report.container, None);
         assert_eq!(report.summary.publish, "[::1]:8810");
-        assert!(runner.calls().iter().all(|(program, _)| program == "netsh"));
+        assert!(report.portproxy_notes.is_empty());
+        assert!(runner
+            .calls()
+            .iter()
+            .all(|(program, _)| program != "podman"));
     }
 
     #[test]
     fn a_native_vpn_status_names_the_missing_mesh_rule() {
         let runner = FakeRunner::with_show(SHOW_LOOPBACK);
+        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n100.64.0.10\n");
         let report = gather(
             &runner,
             &FakeProbe::always(200),
@@ -407,6 +468,48 @@ Address         Port        Address         Port
         .unwrap();
         assert!(!report.ok);
         assert_eq!(report.active_portproxy.len(), 1);
+        assert_eq!(
+            report.portproxy_notes,
+            vec!["100.64.0.10:8810 -> ::1:8810 rule missing".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_native_rule_without_its_listener_is_unhealthy() {
+        let runner = FakeRunner::with_show(SHOW_BOTH);
+        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n100.64.0.10\n");
+        let report = gather(
+            &runner,
+            &FakeProbe::always(200),
+            Platform::Windows,
+            &config("vpn", "http://100.64.0.10:8810"),
+            native("[::1]:8810"),
+        )
+        .unwrap();
+        assert!(!report.ok);
+        assert_eq!(
+            report.portproxy_notes,
+            vec!["100.64.0.10:8810 -> ::1:8810 rule only, no listener".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_native_expected_address_that_is_absent_is_unhealthy() {
+        let runner = FakeRunner::with_show(SHOW_BOTH);
+        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
+        let report = gather(
+            &runner,
+            &FakeProbe::always(200),
+            Platform::Windows,
+            &config("vpn", "http://100.64.0.10:8810"),
+            native("[::1]:8810"),
+        )
+        .unwrap();
+        assert!(!report.ok);
+        assert_eq!(
+            report.portproxy_notes,
+            vec!["100.64.0.10:8810 -> ::1:8810 address absent".to_string()]
+        );
     }
 
     #[test]
@@ -429,6 +532,7 @@ Address         Port        Address         Port
     #[test]
     fn a_native_status_with_no_front_answer_is_unhealthy() {
         let runner = FakeRunner::with_show(SHOW_LOOPBACK);
+        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
         let report = gather(
             &runner,
             &FakeProbe::always(500),

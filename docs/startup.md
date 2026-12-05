@@ -18,9 +18,9 @@ The server side alone is one command:
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-Expected output ends with the health line (`health: 200`, or `health: 503 (asleep)` on a native front), the portproxy line, and `status: ok`. Exit 3 means one of the three gates failed: the container is not running, the health body is not `"healthy":true`, or the mode's portproxy or publish rule is missing. Exit 4 means a platform command failed.
+Expected output ends with the health line (`health: 200`, or `health: 503 (asleep)` on a native front), the portproxy line, and `status: ok`. Exit 3 means one of the three gates failed: the container is not running, the health body is not `"healthy":true`, or the mode's portproxy or publish rule is missing. On a Windows native root a managed row without its listener, or an expected address the host does not have, also exits 3. Exit 4 means a platform command failed.
 
-`ntfy-deploy status` probes the front listener on a native root and the container target on a container root. The relay's own health row uses `ntfy.server` from the relay config, which is loopback in the shipped config; `NTFY_HEALTH_URL` overrides that URL for the relay status report. Either check proves the server answers, not that the phone route works. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
+`ntfy-deploy status` probes the front listener on a native root and the container target on a container root. On a Windows native root it also probes the sockets listening on the deploy port, so a portproxy row left behind by a VPN reconnect does not pass. The relay's own health row uses `ntfy.server` from the relay config, which is loopback in the shipped config; `NTFY_HEALTH_URL` overrides that URL for the relay status report. Either check proves the server answers, not that the phone route works. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
 
 ## Check one layer
 

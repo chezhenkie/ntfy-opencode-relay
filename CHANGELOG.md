@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0
+
+### Changes
+
+* `ntfy-deploy status` probes the sockets listening on the deploy port on a Windows native root and compares them with the managed portproxy rows. A row whose listen address is on the host but has no listener prints `portproxy: <row> rule only, no listener`; an expected address the host does not have prints `portproxy: <row> address absent`; a missing row prints `portproxy: <row> rule missing`. Any of the three makes the route unhealthy with exit 3, so a Meshnet reconnect that leaves a stale row no longer passes.
+* `ntfy-deploy apply` repairs a managed row whose listener is missing after the row reconcile: it deletes and adds the row, probes again, and prints `portproxy: re-added <row>`. A live route issues no portproxy command, a row for an address the host does not have is left for the VPN, and a listener still missing after the re-add exits 3.
+* Tests cover the listener probe, the three row states, a wildcard listener, the re-add, the no-op and the dry run. The container shape is unchanged.
+
+### Gate
+
+* Pending.
+
 ## 0.6.17
 
 ### Fixes

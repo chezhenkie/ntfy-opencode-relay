@@ -4,7 +4,7 @@
 //! command runner performs the result; tests cover both platforms on any host.
 
 use std::fmt;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::config::{ConfigError, DeployConfig, Mode};
 
@@ -197,6 +197,129 @@ pub fn netsh_show() -> PlatformCommand {
             "v4tov6".to_string(),
         ],
     }
+}
+
+/// Windows: the addresses with a socket listening on `port`. iphlpsvc can hold
+/// a portproxy row without the listener behind it after a VPN reconnect, so the
+/// row alone does not prove the route.
+pub fn listener_probe(port: u16) -> PlatformCommand {
+    PlatformCommand {
+        program: "powershell",
+        args: vec![
+            "-NoProfile".to_string(),
+            "-NonInteractive".to_string(),
+            "-Command".to_string(),
+            format!(
+                "Get-NetTCPConnection -State Listen -LocalPort {port} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalAddress"
+            ),
+        ],
+    }
+}
+
+/// Windows: the IPv4 addresses assigned to this host. It separates a row whose
+/// listener is missing from an address the VPN has not brought up yet.
+pub fn host_address_probe() -> PlatformCommand {
+    PlatformCommand {
+        program: "powershell",
+        args: vec![
+            "-NoProfile".to_string(),
+            "-NonInteractive".to_string(),
+            "-Command".to_string(),
+            "Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty IPAddress".to_string(),
+        ],
+    }
+}
+
+/// One canonical address per line; headers, blanks and duplicates are dropped.
+pub fn parse_addresses(text: &str) -> Vec<String> {
+    let mut addresses: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let Ok(address) = line.trim().parse::<IpAddr>() else {
+            continue;
+        };
+        let address = address.to_string();
+        if !addresses.contains(&address) {
+            addresses.push(address);
+        }
+    }
+    addresses
+}
+
+/// True when a socket listens on `address`. A wildcard covers every address.
+pub fn listening_on(listeners: &[String], address: &str) -> bool {
+    listeners
+        .iter()
+        .any(|listener| listener == address || listener == "0.0.0.0" || listener == "::")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteFaultKind {
+    /// The row exists and the address is on the host, but nothing listens.
+    RuleOnly,
+    /// The listen address is not on this host.
+    AddressAbsent,
+    /// The row is missing while the address exists; a listener may still answer.
+    RuleMissing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteFault {
+    pub entry: PortproxyEntry,
+    pub kind: RouteFaultKind,
+}
+
+impl RouteFault {
+    pub fn line(&self) -> String {
+        match self.kind {
+            RouteFaultKind::RuleOnly => format!("{} rule only, no listener", self.entry),
+            RouteFaultKind::AddressAbsent => format!("{} address absent", self.entry),
+            RouteFaultKind::RuleMissing => format!("{} rule missing", self.entry),
+        }
+    }
+}
+
+/// Differences between the rows the mode requires and what the host actually
+/// listens on. `active` is the table as netsh reports it.
+pub fn route_faults(
+    expected: &[PortproxyEntry],
+    active: &[PortproxyEntry],
+    listeners: &[String],
+    host_addresses: &[String],
+) -> Vec<RouteFault> {
+    let mut faults = Vec::new();
+    for entry in expected {
+        let rule = active.contains(entry);
+        let address = host_addresses
+            .iter()
+            .any(|host| host == &entry.listen_address);
+        if !address {
+            faults.push(RouteFault {
+                entry: entry.clone(),
+                kind: RouteFaultKind::AddressAbsent,
+            });
+        } else if !listening_on(listeners, &entry.listen_address) {
+            let kind = if rule {
+                RouteFaultKind::RuleOnly
+            } else {
+                RouteFaultKind::RuleMissing
+            };
+            faults.push(RouteFault {
+                entry: entry.clone(),
+                kind,
+            });
+        } else if !rule {
+            faults.push(RouteFault {
+                entry: entry.clone(),
+                kind: RouteFaultKind::RuleMissing,
+            });
+        }
+    }
+    faults
+}
+
+/// Delete then add, in that order, so iphlpsvc creates the listener again.
+pub fn portproxy_readd(entry: &PortproxyEntry) -> Vec<PlatformCommand> {
+    vec![netsh_delete(entry), netsh_add(entry)]
 }
 
 fn netsh_delete(entry: &PortproxyEntry) -> PlatformCommand {
@@ -392,5 +515,111 @@ Address         Port        Address         Port
         assert_eq!(commands.len(), 2);
         assert_eq!(commands[0].args[2], "delete");
         assert_eq!(commands[1].args[2], "add");
+    }
+
+    #[test]
+    fn addresses_parse_one_per_line_and_dedupe() {
+        let text = "127.0.0.1\n\n100.64.0.10\n127.0.0.1\n::1\nnot an address\n";
+        assert_eq!(
+            parse_addresses(text),
+            vec![
+                "127.0.0.1".to_string(),
+                "100.64.0.10".to_string(),
+                "::1".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn the_listener_probe_names_the_deploy_port() {
+        let command = listener_probe(8810);
+        assert_eq!(command.program, "powershell");
+        assert!(command.args[3].contains("Get-NetTCPConnection"));
+        assert!(command.args[3].contains("-LocalPort 8810"));
+        let hosts = host_address_probe();
+        assert!(hosts.args[3].contains("Get-NetIPAddress"));
+    }
+
+    #[test]
+    fn a_route_with_its_listener_has_no_fault() {
+        let vpn = config("vpn", "http://100.64.0.10:8810");
+        let expected = rules(&vpn);
+        let faults = route_faults(
+            &expected,
+            &expected,
+            &["127.0.0.1".to_string(), "100.64.0.10".to_string()],
+            &["127.0.0.1".to_string(), "100.64.0.10".to_string()],
+        );
+        assert!(faults.is_empty());
+    }
+
+    #[test]
+    fn a_wildcard_listener_covers_a_managed_address() {
+        let proxy = config("proxy", "https://ntfy.example.ts.net");
+        let expected = rules(&proxy);
+        let faults = route_faults(
+            &expected,
+            &expected,
+            &["0.0.0.0".to_string()],
+            &["127.0.0.1".to_string()],
+        );
+        assert!(faults.is_empty());
+    }
+
+    #[test]
+    fn a_row_without_its_listener_is_rule_only() {
+        let vpn = config("vpn", "http://100.64.0.10:8810");
+        let expected = rules(&vpn);
+        let faults = route_faults(
+            &expected,
+            &expected,
+            &["127.0.0.1".to_string()],
+            &["127.0.0.1".to_string(), "100.64.0.10".to_string()],
+        );
+        assert_eq!(faults.len(), 1);
+        assert_eq!(faults[0].kind, RouteFaultKind::RuleOnly);
+        assert_eq!(
+            faults[0].line(),
+            "100.64.0.10:8810 -> ::1:8810 rule only, no listener"
+        );
+    }
+
+    #[test]
+    fn an_address_that_is_not_on_the_host_is_absent() {
+        let vpn = config("vpn", "http://100.64.0.10:8810");
+        let expected = rules(&vpn);
+        let faults = route_faults(
+            &expected,
+            &expected,
+            &["127.0.0.1".to_string()],
+            &["127.0.0.1".to_string()],
+        );
+        assert_eq!(faults.len(), 1);
+        assert_eq!(faults[0].kind, RouteFaultKind::AddressAbsent);
+        assert!(faults[0].line().contains("address absent"));
+    }
+
+    #[test]
+    fn a_missing_row_is_reported() {
+        let proxy = config("proxy", "https://ntfy.example.ts.net");
+        let expected = rules(&proxy);
+        let faults = route_faults(
+            &expected,
+            &[],
+            &["127.0.0.1".to_string()],
+            &["127.0.0.1".to_string()],
+        );
+        assert_eq!(faults.len(), 1);
+        assert_eq!(faults[0].kind, RouteFaultKind::RuleMissing);
+    }
+
+    #[test]
+    fn a_repair_deletes_before_it_adds() {
+        let proxy = config("proxy", "https://ntfy.example.ts.net");
+        let commands = portproxy_readd(&rules(&proxy)[0]);
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].args[2], "delete");
+        assert_eq!(commands[1].args[2], "add");
+        assert_eq!(commands[0].args[5], "listenport=8810");
     }
 }

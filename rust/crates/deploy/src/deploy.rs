@@ -16,8 +16,9 @@ use serde_json::Value;
 use crate::backend::Backend;
 use crate::config::{ConfigError, DeployConfig, Mode};
 use crate::platform::{
-    container_target, expected_portproxy, managed_addresses, netsh_show, parse_portproxy_show,
-    portproxy_commands, publish_spec, Platform, PlatformCommand, PortproxyEntry, LOOPBACK_ADDRESS,
+    container_target, expected_portproxy, host_address_probe, listener_probe, listening_on,
+    managed_addresses, netsh_show, parse_addresses, parse_portproxy_show, portproxy_commands,
+    portproxy_readd, publish_spec, Platform, PlatformCommand, PortproxyEntry, LOOPBACK_ADDRESS,
 };
 
 const PODMAN: &str = "podman";
@@ -391,6 +392,9 @@ impl<'a> Plan<'a> {
                 lines.push(format!("portproxy: ensure {entry}"));
             }
             lines.push("portproxy: remove other managed listeners".to_string());
+            if self.backend.is_native() {
+                lines.push("portproxy: repair a row whose listener is missing".to_string());
+            }
         }
         lines
     }
@@ -459,6 +463,7 @@ impl Deployer {
                 asleep: false,
                 state: ApplyState::Planned,
                 commands: plan.planned_lines(),
+                route_notes: Vec::new(),
                 warnings: Vec::new(),
                 dry_run: true,
             });
@@ -536,6 +541,7 @@ impl Deployer {
             asleep: false,
             state,
             commands,
+            route_notes: Vec::new(),
             warnings,
             dry_run: false,
         })
@@ -558,6 +564,7 @@ impl Deployer {
 
         let health = self.wait_front(plan.probe)?;
 
+        let mut route_notes = Vec::new();
         if self.platform == Platform::Windows {
             let current = self.show_portproxy()?;
             for command in
@@ -566,6 +573,7 @@ impl Deployer {
                 self.execute(&command)?;
                 commands.push(command.to_string());
             }
+            route_notes = self.repair_route(plan, &mut commands)?;
         }
 
         Ok(Report {
@@ -574,9 +582,66 @@ impl Deployer {
             asleep: health.is_asleep(),
             state: ApplyState::Routed,
             commands,
+            route_notes,
             warnings: Vec::new(),
             dry_run: false,
         })
+    }
+
+    /// iphlpsvc can keep a portproxy row after a VPN reconnect while the
+    /// listener behind it is gone. Every expected row is present after the
+    /// reconcile, so a missing socket is repaired by deleting and adding the
+    /// row again. An address the host does not have is left for the VPN.
+    fn repair_route(
+        &self,
+        plan: &Plan<'_>,
+        commands: &mut Vec<String>,
+    ) -> Result<Vec<String>, DeployError> {
+        let listeners = self.route_addresses(listener_probe(plan.config.port))?;
+        let host_addresses = self.route_addresses(host_address_probe())?;
+        let mut notes = Vec::new();
+        let mut repaired = Vec::new();
+        for entry in &plan.portproxy {
+            let address_present = host_addresses
+                .iter()
+                .any(|address| address == &entry.listen_address);
+            if !address_present || listening_on(&listeners, &entry.listen_address) {
+                continue;
+            }
+            for command in portproxy_readd(entry) {
+                self.execute(&command)?;
+                commands.push(command.to_string());
+            }
+            notes.push(format!("re-added {entry}"));
+            repaired.push(entry.clone());
+        }
+        if !repaired.is_empty() {
+            let listeners = self.route_addresses(listener_probe(plan.config.port))?;
+            for entry in repaired {
+                if !listening_on(&listeners, &entry.listen_address) {
+                    return Err(DeployError::Unhealthy {
+                        target: plan.probe,
+                        detail: format!("portproxy: {entry} still has no listener"),
+                    });
+                }
+            }
+        }
+        Ok(notes)
+    }
+
+    fn route_addresses(&self, command: PlatformCommand) -> Result<Vec<String>, DeployError> {
+        let output = self.runner.run(command.program, &command.args)?;
+        if output.status != 0 {
+            return Err(DeployError::platform(
+                command.program,
+                format!(
+                    "`{command}` failed with exit {}: {}",
+                    output.status,
+                    clip(&output.stderr, 200)
+                ),
+            ));
+        }
+        Ok(parse_addresses(&output.stdout))
     }
 
     fn inspect(&self, plan: &Plan<'_>) -> Result<Option<InspectInfo>, DeployError> {
@@ -681,6 +746,8 @@ pub struct Report {
     pub asleep: bool,
     pub state: ApplyState,
     pub commands: Vec<String>,
+    /// Route remarks that are not commands, such as a re-added portproxy row.
+    pub route_notes: Vec<String>,
     /// Conditions that changed the decision without failing the run.
     pub warnings: Vec<String>,
     pub dry_run: bool,
@@ -1075,6 +1142,11 @@ Address         Port        Address         Port
         )
     }
 
+    fn set_route(runner: &FakeRunner, listeners: &str, addresses: &str) {
+        runner.set_stdout("listeners", listeners);
+        runner.set_stdout("addresses", addresses);
+    }
+
     #[test]
     fn dry_run_prints_the_plan_and_runs_nothing() {
         let config = config("proxy", "https://ntfy.example.ts.net");
@@ -1404,6 +1476,10 @@ Address         Port        Address         Port
             .commands
             .iter()
             .any(|line| line.contains("health: http://[::1]:8810/v1/health")));
+        assert!(report
+            .commands
+            .iter()
+            .any(|line| line.contains("repair a row whose listener is missing")));
         assert!(!report.commands.iter().any(|line| line.contains("podman")));
         assert_eq!(runner.count(), 0);
     }
@@ -1413,14 +1489,22 @@ Address         Port        Address         Port
         let config = config("vpn", "http://100.64.0.10:8810");
         let runner = Arc::new(FakeRunner::new());
         runner.set_show(SHOW_LOOPBACK);
+        set_route(
+            &runner,
+            "127.0.0.1\n100.64.0.10\n",
+            "127.0.0.1\n100.64.0.10\n",
+        );
         let probe = Arc::new(FakeProbe::always(200));
         let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
         let report = deployer.apply(&config, false).unwrap();
         assert_eq!(report.state, ApplyState::Routed);
         assert_eq!(report.health, Some(200));
         assert!(!report.asleep);
+        assert!(report.route_notes.is_empty());
         let calls = runner.calls();
-        assert!(calls.iter().all(|(program, _)| program == "netsh"));
+        assert!(calls
+            .iter()
+            .all(|(program, _)| program == "netsh" || program == "powershell"));
         assert!(report
             .commands
             .iter()
@@ -1428,10 +1512,74 @@ Address         Port        Address         Port
     }
 
     #[test]
+    fn a_native_apply_re_adds_a_row_without_its_listener() {
+        let config = config("vpn", "http://100.64.0.10:8810");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show(SHOW_BOTH);
+        runner.set_stdout_sequence("listeners", &["127.0.0.1\n", "127.0.0.1\n100.64.0.10\n"]);
+        runner.set_stdout("addresses", "127.0.0.1\n100.64.0.10\n");
+        let probe = Arc::new(FakeProbe::always(200));
+        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
+        let report = deployer.apply(&config, false).unwrap();
+        assert_eq!(
+            report.route_notes,
+            vec!["re-added 100.64.0.10:8810 -> ::1:8810".to_string()]
+        );
+        let calls = runner.calls();
+        assert!(calls.iter().any(|(program, args)| program == "netsh"
+            && args[2] == "delete"
+            && args.contains(&"listenaddress=100.64.0.10".to_string())));
+        assert!(calls.iter().any(|(program, args)| program == "netsh"
+            && args[2] == "add"
+            && args.contains(&"listenaddress=100.64.0.10".to_string())));
+    }
+
+    #[test]
+    fn a_native_apply_leaves_a_live_route_alone() {
+        let config = config("vpn", "http://100.64.0.10:8810");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show(SHOW_BOTH);
+        set_route(
+            &runner,
+            "127.0.0.1\n100.64.0.10\n",
+            "127.0.0.1\n100.64.0.10\n",
+        );
+        let probe = Arc::new(FakeProbe::always(200));
+        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
+        let report = deployer.apply(&config, false).unwrap();
+        assert!(report.route_notes.is_empty());
+        assert!(report.commands.is_empty());
+        assert!(!runner
+            .calls()
+            .iter()
+            .any(|(program, args)| program == "netsh" && args[2] != "show"));
+    }
+
+    #[test]
+    fn a_native_apply_leaves_a_row_for_an_absent_address_alone() {
+        let config = config("vpn", "http://100.64.0.10:8810");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show(SHOW_BOTH);
+        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
+        let probe = Arc::new(FakeProbe::always(200));
+        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
+        let report = deployer.apply(&config, false).unwrap();
+        assert!(report.route_notes.is_empty());
+        assert!(
+            !runner
+                .calls()
+                .iter()
+                .any(|(program, args)| program == "netsh"
+                    && (args[2] == "delete" || args[2] == "add"))
+        );
+    }
+
+    #[test]
     fn a_native_apply_accepts_the_asleep_front() {
         let config = config("proxy", "https://ntfy.example.ts.net");
         let runner = Arc::new(FakeRunner::new());
         runner.set_show(SHOW_LOOPBACK);
+        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
         let probe = Arc::new(FakeProbe::always_body(503, "{\"healthy\":false}"));
         let deployer = native_deployer(runner, probe, Platform::Windows, native_backend());
         let report = deployer.apply(&config, false).unwrap();

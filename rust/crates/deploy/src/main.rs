@@ -478,6 +478,9 @@ fn print_report(report: &Report) {
     for entry in &summary.portproxy {
         println!("portproxy: {entry}");
     }
+    for note in &report.route_notes {
+        println!("portproxy: {note}");
+    }
     for warning in &report.warnings {
         println!("warning: {warning}");
     }
@@ -517,6 +520,9 @@ fn print_status(report: &StatusReport) {
     if report.summary.platform == Platform::Windows {
         for line in &report.listeners {
             println!("portproxy: {line}");
+        }
+        for note in &report.portproxy_notes {
+            println!("portproxy: {note}");
         }
     } else {
         for line in &report.listeners {

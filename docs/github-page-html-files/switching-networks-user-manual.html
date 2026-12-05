@@ -396,7 +396,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <h2><span class="num">7</span>7. Check and roll back</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
-<p><code>status</code> prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with <code>&quot;healthy&quot;:false</code> as a healthy route. Exit 0 means the active shape is up and the rules the mode requires exist: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.</p>
+<p><code>status</code> prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with <code>&quot;healthy&quot;:false</code> as a healthy route. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints <code>portproxy: &lt;row&gt; rule only, no listener</code>, an expected address the host does not have prints <code>portproxy: &lt;row&gt; address absent</code>, and a row missing from the table prints <code>portproxy: &lt;row&gt; rule missing</code>. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.</p>
 <p>Rolling back is the same command with the other path, for example <code>mode tailscale</code> after a Nord session. Going back to proxy removes the mesh portproxy entry. The relay pid and the token do not change.</p>
 <h2><span class="num">8</span>8. When it fails</h2>
 <div class="rule"></div>
@@ -409,7 +409,8 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <tr><td><code>status</code> prints <code>health: 503 (asleep)</code></td><td>the relay stopped ntfy after its idle window</td><td>send one phone message or publish; an authenticated write wakes it</td></tr>
 <tr><td>both <code>tailscale</code> and <code>nord</code> are listed</td><td>both VPNs are up</td><td>disconnect one; the note on the Nord entry says the same</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td><code>baseUrl</code> does not match the phone&#39;s network</td><td>switch to the path the phone is on; links follow <code>baseUrl</code></td></tr>
-<tr><td><code>status</code> exits 3 in vpn mode</td><td>the mesh portproxy entry is absent</td><td>run <code>apply</code> in an elevated shell; nothing else is wrong</td></tr>
+<tr><td><code>status</code> exits 3 in vpn mode</td><td>the mesh portproxy entry is absent, or a VPN reconnect left the row without its listener</td><td>run <code>apply</code> in an elevated shell; it adds the entry or deletes and adds the stale row</td></tr>
+<tr><td><code>portproxy: ... rule only, no listener</code></td><td>a VPN reconnect or an <code>iphlpsvc</code> restart left the row behind</td><td>run <code>apply</code> in an elevated shell; <code>status</code> returns to 0</td></tr>
 </tbody></table>
 <p>If a switch writes a config and then fails at the health wait, the server is down but the config names the new path. Fix the cause, then run <code>apply</code> again; there is no separate undo step. A container switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4. A native switch runs no podman command; it fails only on the portproxy or the front.</p>
 <h2><span class="num">9</span>9. Exit codes</h2>

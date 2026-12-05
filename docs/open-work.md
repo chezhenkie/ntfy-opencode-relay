@@ -133,7 +133,7 @@ Message bodies are stored in clear text: the native ntfy cache <root>/native/dat
 
 ## 10.20 Windows VPN portproxy listener repair (0.7.0)
 
-Observed 2026-12-05 after a reboot: Meshnet connected after `iphlpsvc` had started, so `netsh interface portproxy show v4tov6` held `100.108.215.136:8810 -> ::1:8810` but nothing listened on `100.108.215.136:8810`. `ntfy-deploy status` exited 0 with `status: ok` because it compares only the netsh rows, and `apply` leaves a matching row alone. Deleting and re-adding the row in an elevated shell restored the listener and Meshnet health returned 200. A Meshnet reconnect can produce the same stale row.
+Observed 2026-12-05 after a reboot: Meshnet connected after `iphlpsvc` had started, so `netsh interface portproxy show v4tov6` held `<mesh address>:8810 -> ::1:8810` but nothing listened on `<mesh address>:8810`. `ntfy-deploy status` exited 0 with `status: ok` because it compares only the netsh rows, and `apply` leaves a matching row alone. Deleting and re-adding the row in an elevated shell restored the listener and Meshnet health returned 200. A Meshnet reconnect can produce the same stale row.
 
 Planned for 0.7.0:
 

@@ -112,7 +112,7 @@ On the Tailscale path the app reconnects over `wss://`; on the other two it uses
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. Exit 0 means the active shape is up and the rules the mode requires exist: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
+`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints `portproxy: <row> rule only, no listener`, an expected address the host does not have prints `portproxy: <row> address absent`, and a row missing from the table prints `portproxy: <row> rule missing`. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
 
 Rolling back is the same command with the other path, for example `mode tailscale` after a Nord session. Going back to proxy removes the mesh portproxy entry. The relay pid and the token do not change.
 
@@ -128,7 +128,8 @@ Rolling back is the same command with the other path, for example `mode tailscal
 | `status` prints `health: 503 (asleep)` | the relay stopped ntfy after its idle window | send one phone message or publish; an authenticated write wakes it |
 | both `tailscale` and `nord` are listed | both VPNs are up | disconnect one; the note on the Nord entry says the same |
 | messages arrive, attachments do not open | `baseUrl` does not match the phone's network | switch to the path the phone is on; links follow `baseUrl` |
-| `status` exits 3 in vpn mode | the mesh portproxy entry is absent | run `apply` in an elevated shell; nothing else is wrong |
+| `status` exits 3 in vpn mode | the mesh portproxy entry is absent, or a VPN reconnect left the row without its listener | run `apply` in an elevated shell; it adds the entry or deletes and adds the stale row |
+| `portproxy: ... rule only, no listener` | a VPN reconnect or an `iphlpsvc` restart left the row behind | run `apply` in an elevated shell; `status` returns to 0 |
 
 If a switch writes a config and then fails at the health wait, the server is down but the config names the new path. Fix the cause, then run `apply` again; there is no separate undo step. A container switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4. A native switch runs no podman command; it fails only on the portproxy or the front.
 
