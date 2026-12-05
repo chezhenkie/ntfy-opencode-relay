@@ -4,12 +4,17 @@
 //! root is managed by the bridge (the marker). Otherwise it starts the daemon
 //! detached from this process, redirects its output to the install-root logs,
 //! and waits for the lock. The scheduled task names this subcommand, so the
-//! start wrapper is not in its path.
+//! start wrapper is not in its path. On Windows the daemon is created with an
+//! explicit handle list, so no pipe or file held by the caller reaches it.
 
+#[cfg(windows)]
+use std::fs::File;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(any(unix, test))]
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -129,31 +134,262 @@ fn write_line_limited(file: &Path, text: &str, limit: u64) -> io::Result<()> {
     writeln!(handle, "{} {text}", format_timestamp(now_ms()))
 }
 
-fn spawn(root: &Path, logs: &Path) -> Result<Child, String> {
+#[cfg(unix)]
+type Spawned = Child;
+#[cfg(windows)]
+type Spawned = Started;
+
+fn spawn(root: &Path, logs: &Path) -> Result<Spawned, String> {
     let exe = std::env::current_exe().map_err(|error| format!("current exe: {error}"))?;
-    let stdout = open_log(&logs.join("relay-stdout.log"))?;
-    let stderr = open_log(&logs.join("relay-stderr.log"))?;
-    let mut command = Command::new(&exe);
-    command
-        .arg("run")
-        .current_dir(root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
+        let stdout = open_log(&logs.join("relay-stdout.log"))?;
+        let stderr = open_log(&logs.join("relay-stderr.log"))?;
+        let mut command = Command::new(&exe);
+        command
+            .arg("run")
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr));
         // A new process group keeps the daemon off the terminal's SIGHUP path.
         command.process_group(0);
+        command
+            .spawn()
+            .map_err(|error| format!("spawn {}: {error}", exe.display()))
     }
-    command
-        .spawn()
-        .map_err(|error| format!("spawn {}: {error}", exe.display()))
+    #[cfg(windows)]
+    {
+        let stdin = File::open("NUL").map_err(|error| format!("stdin NUL: {error}"))?;
+        let stdout = open_log(&logs.join("relay-stdout.log"))?;
+        let stderr = open_log(&logs.join("relay-stderr.log"))?;
+        spawn_process(&exe, &["run"], root, stdin, stdout, stderr)
+    }
+}
+
+/// The daemon of a Windows start. The raw process handle replaces
+/// `std::process::Child` because the explicit handle list is the point.
+#[cfg(windows)]
+struct Started {
+    process: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+impl Started {
+    /// `Some(status)` once the process has exited.
+    fn exit_state(&mut self) -> io::Result<Option<String>> {
+        use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+        match unsafe { WaitForSingleObject(self.process, 0) } {
+            WAIT_OBJECT_0 => {
+                let mut code = 0u32;
+                if unsafe { GetExitCodeProcess(self.process, &mut code) } == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(Some(format!("exit code: {code}")))
+            }
+            WAIT_TIMEOUT => Ok(None),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Started {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.process) };
+    }
+}
+
+/// The part of a child that the start wait needs. Windows uses `Started`, and
+/// the tests use `std::process::Child`.
+trait Waitable {
+    fn finished(&mut self) -> io::Result<Option<String>>;
+}
+
+impl Waitable for Child {
+    fn finished(&mut self) -> io::Result<Option<String>> {
+        Ok(self.try_wait()?.map(|status| status.to_string()))
+    }
+}
+
+#[cfg(windows)]
+impl Waitable for Started {
+    fn finished(&mut self) -> io::Result<Option<String>> {
+        self.exit_state()
+    }
+}
+
+#[cfg(windows)]
+struct OwnedHandle(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+/// A duplicate the child can inherit. The parent's copy stays non-inheritable,
+/// so only the listed handles cross the process boundary.
+#[cfg(windows)]
+fn duplicate_inheritable(
+    handle: windows_sys::Win32::Foundation::HANDLE,
+) -> Result<OwnedHandle, String> {
+    use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut duplicate: HANDLE = std::ptr::null_mut();
+    let created = unsafe {
+        DuplicateHandle(
+            GetCurrentProcess(),
+            handle,
+            GetCurrentProcess(),
+            &mut duplicate,
+            0,
+            1,
+            DUPLICATE_SAME_ACCESS,
+        )
+    };
+    if created == 0 {
+        return Err(format!("duplicate handle: {}", io::Error::last_os_error()));
+    }
+    Ok(OwnedHandle(duplicate))
+}
+
+/// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`: the child inherits exactly these
+/// handles, not every inheritable handle the caller happens to hold.
+#[cfg(windows)]
+struct AttributeList {
+    _buffer: Vec<usize>,
+    list: windows_sys::Win32::System::Threading::LPPROC_THREAD_ATTRIBUTE_LIST,
+}
+
+#[cfg(windows)]
+impl AttributeList {
+    fn new(handles: &[windows_sys::Win32::Foundation::HANDLE]) -> Result<Self, String> {
+        use std::ffi::c_void;
+        use std::mem::size_of;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::System::Threading::{
+            InitializeProcThreadAttributeList, UpdateProcThreadAttribute,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+        };
+
+        let mut size = 0usize;
+        unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size) };
+        if size == 0 {
+            return Err(format!(
+                "attribute list size: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        let mut buffer = vec![0usize; size.div_ceil(size_of::<usize>())];
+        let list = buffer.as_mut_ptr().cast();
+        if unsafe { InitializeProcThreadAttributeList(list, 1, 0, &mut size) } == 0 {
+            return Err(format!("attribute list: {}", io::Error::last_os_error()));
+        }
+        let attributes = Self {
+            _buffer: buffer,
+            list,
+        };
+        if unsafe {
+            UpdateProcThreadAttribute(
+                attributes.list,
+                0,
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                handles.as_ptr().cast::<c_void>(),
+                std::mem::size_of_val(handles),
+                null_mut(),
+                null(),
+            )
+        } == 0
+        {
+            return Err(format!(
+                "attribute list handles: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        Ok(attributes)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for AttributeList {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::System::Threading::DeleteProcThreadAttributeList(self.list) };
+    }
+}
+
+#[cfg(windows)]
+fn spawn_process(
+    exe: &Path,
+    args: &[&str],
+    root: &Path,
+    stdin: File,
+    stdout: File,
+    stderr: File,
+) -> Result<Started, String> {
+    use std::mem::{size_of, zeroed};
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        CreateProcessW, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
+        PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    };
+
+    let stdin = duplicate_inheritable(stdin.as_raw_handle() as _)?;
+    let stdout = duplicate_inheritable(stdout.as_raw_handle() as _)?;
+    let stderr = duplicate_inheritable(stderr.as_raw_handle() as _)?;
+    let attributes = AttributeList::new(&[stdin.0, stdout.0, stderr.0])?;
+
+    let exe_path: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut command_line: Vec<u16> = Vec::with_capacity(exe_path.len() + 32);
+    command_line.push(u16::from(b'"'));
+    command_line.extend(exe.as_os_str().encode_wide());
+    command_line.push(u16::from(b'"'));
+    for arg in args {
+        command_line.push(u16::from(b' '));
+        command_line.extend(arg.encode_utf16());
+    }
+    command_line.push(0);
+    let root_path: Vec<u16> = root.as_os_str().encode_wide().chain(Some(0)).collect();
+
+    let mut startup: STARTUPINFOEXW = unsafe { zeroed() };
+    startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = stdin.0;
+    startup.StartupInfo.hStdOutput = stdout.0;
+    startup.StartupInfo.hStdError = stderr.0;
+    startup.lpAttributeList = attributes.list;
+
+    let mut info: PROCESS_INFORMATION = unsafe { zeroed() };
+    let created = unsafe {
+        CreateProcessW(
+            exe_path.as_ptr(),
+            command_line.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            std::ptr::null(),
+            root_path.as_ptr(),
+            &startup.StartupInfo,
+            &mut info,
+        )
+    };
+    if created == 0 {
+        return Err(format!(
+            "spawn {}: {}",
+            exe.display(),
+            io::Error::last_os_error()
+        ));
+    }
+    unsafe { CloseHandle(info.hThread) };
+    Ok(Started {
+        process: info.hProcess,
+    })
 }
 
 fn open_log(path: &Path) -> Result<std::fs::File, String> {
@@ -178,7 +414,7 @@ fn open_log(path: &Path) -> Result<std::fs::File, String> {
 /// reported at once, unless another start won the race and holds the lock. A
 /// file caught mid-write reads as corrupt, so a read error is retried until the
 /// deadline.
-fn wait_for_start(lock: &Path, child: &mut Child, timeout: Duration) -> Result<u32, String> {
+fn wait_for_start(lock: &Path, child: &mut dyn Waitable, timeout: Duration) -> Result<u32, String> {
     let deadline = Instant::now() + timeout;
     let mut last_error: Option<io::Error>;
     loop {
@@ -187,7 +423,7 @@ fn wait_for_start(lock: &Path, child: &mut Child, timeout: Duration) -> Result<u
             Ok(None) => last_error = None,
             Err(error) => last_error = Some(error),
         }
-        match child.try_wait() {
+        match child.finished() {
             Ok(Some(status)) => {
                 return match lock_owner(lock) {
                     Ok(Some(pid)) => Ok(pid),
@@ -348,6 +584,86 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap().matches("new").count(), 1);
         let old = fs::read_to_string(path.with_extension("log.1")).unwrap();
         assert_eq!(old, "0123456789\n");
+    }
+
+    /// A daemon spawn must not keep a caller's pipe open. The probe runs in its
+    /// own test process, so no parallel test can inherit the pipe between the
+    /// inherit flag and the spawn.
+    #[cfg(windows)]
+    #[test]
+    fn the_daemon_spawn_does_not_inherit_an_extra_pipe() {
+        let exe = std::env::current_exe().unwrap();
+        let status = Command::new(exe)
+            .args(["--exact", "ensure::tests::handle_leak_probe"])
+            .env("NTFY_HANDLE_LEAK_PROBE", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "probe failed: {status}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn handle_leak_probe() {
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, SetHandleInformation, ERROR_BROKEN_PIPE, HANDLE, HANDLE_FLAG_INHERIT,
+        };
+        use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+        use windows_sys::Win32::System::Pipes::{CreatePipe, PeekNamedPipe};
+
+        if std::env::var_os("NTFY_HANDLE_LEAK_PROBE").is_none() {
+            return;
+        }
+        let dir = temp_dir("handle-list");
+        let mut attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: std::ptr::null_mut(),
+            bInheritHandle: 0,
+        };
+        let mut read: HANDLE = std::ptr::null_mut();
+        let mut write: HANDLE = std::ptr::null_mut();
+        assert_ne!(
+            unsafe { CreatePipe(&mut read, &mut write, &attributes, 0) },
+            0
+        );
+        // The caller's captured output is an inheritable handle in the parent.
+        assert_ne!(
+            unsafe { SetHandleInformation(write, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) },
+            0
+        );
+
+        let comspec = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+        let mut child = spawn_process(
+            Path::new(&comspec),
+            &["/c", "ping", "-n", "3", "127.0.0.1"],
+            &dir,
+            File::open("NUL").unwrap(),
+            open_log(&dir.join("stdout.log")).unwrap(),
+            open_log(&dir.join("stderr.log")).unwrap(),
+        )
+        .unwrap();
+        // With the parent copy closed, only an inherited one can hold the pipe.
+        unsafe { CloseHandle(write) };
+        thread::sleep(Duration::from_millis(300));
+        let mut available = 0u32;
+        let open = unsafe {
+            PeekNamedPipe(
+                read,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                &mut available,
+                std::ptr::null_mut(),
+            )
+        };
+        let error = io::Error::last_os_error();
+        assert_eq!(open, 0, "the child inherited the pipe write end");
+        assert_eq!(
+            error.raw_os_error(),
+            Some(ERROR_BROKEN_PIPE as i32),
+            "unexpected pipe error: {error}"
+        );
+        assert!(child.finished().unwrap().is_none());
+        unsafe { CloseHandle(read) };
     }
 
     fn stop(child: &mut Child) {
