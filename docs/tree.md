@@ -4,7 +4,10 @@
 ntfy-proj\
   README.md                       entry point: parts, quick start, checks
   CHANGELOG.md                    change list, versioned
+  requirements.md                 host, network and client requirements
   AGENT-NOTES-NTFY.md             accepted decision record: standalone and bridge-managed shapes
+  relay-front-plan.md             native server and relay-front design record
+  android-app-fork.md             Android profile work plan
   LICENSE                         MIT
   package.json                    type module, Node >= 20, tlds/links/secrets scripts
   rust\                           Rust workspace root
@@ -58,11 +61,17 @@ ntfy-proj\
         src\server.rs                                 loopback listener, framing, caps, bearer check
         src\client.rs                                 blocking loopback client for ntfy-admin
         src\test_support.rs                           temp root for tests
+      native\
+        Cargo.toml
+        src\pin.rs, archive.rs, fetch.rs              ntfy pin, archive verify and extract
+        src\server_config.rs                          server.yml renderer, base URL, attachment dir
+        src\child.rs, front.rs                        child supervisor, front listener, idle clock
       app\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
         src\main.rs, runner.rs, relay.rs              CLI, run loop, message handler
         src\supervisor.rs                             restart policy for the SSE and outbound tasks
+        src\native.rs                                 native supervisor, wake gate, idle sleep, base-url watcher
         src\mcp.rs                                    stdio MCP server and send_file tool
         tests\mcp.rs                                  spawned stdio handshake, tool contract, fake publish
         src\api_client.rs                             rediscovering OpenCode client
@@ -95,6 +104,7 @@ ntfy-proj\
   .github\
     workflows\ci.yml              Node checks on windows; Rust matrix on ubuntu and windows
     workflows\release.yml         patch bump, three targets, image, release, cleanup
+    workflows\release-check.yml   stage and verify the archives without publishing
   release\
     README-RELEASE.md.in          release notes template with case labels
   docs\
@@ -144,6 +154,9 @@ ntfy-proj\
     check-action-pins.mjs         Actions pinned to a commit SHA in every workflow
     check-doc-links.mjs           relative links and ASCII over every tracked markdown file
     build-docs-site.mjs           regenerates the published pages and checks their links
+    update-ntfy-pin.mjs           rewrites the ntfy version and checksums in the native pin
+    stage-release.sh              builds the three archives with the native archive
+    verify-release.sh             checks archive members and checksums
     secret-scan.mjs               scans tracked files for tokens, hosts, and absolute paths
     secret-scan.allow             allowlisted fixture matches
     link-safety\build-tlds.mjs    checks or writes the Rust TLD table
@@ -153,6 +166,9 @@ ntfy-proj\
     front.mjs                     native front: WebSocket, 16 MiB attachment, wake concurrency
     run-windows.ps1, run-linux.sh  platform wrappers
     README.md                     usage, checks, options
+  mock-bridge-relay\
+    mock-bridge.mjs, mock-relay.mjs, mock-ntfy.mjs, mock-opencode.mjs
+    demo.mjs, common.mjs, README.md, PROTOCOL.md
   resources\                      local artifacts, gitignored
   logs\                           local logs, gitignored
   temp\                           local scratch, gitignored
@@ -161,10 +177,11 @@ ntfy-proj\
 
 ## 9.1 Crate boundaries
 
-The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: `inbound` and `opencode` depend on `core`, `ntfy` is standalone, and `app` depends on all of them. Only `app` and `outbound` name a concrete harness; `outbound` is the documented exception noted below.
+The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: `inbound` and `opencode` depend on `core`, `ntfy` and `native` are standalone, and `app` depends on all of them. Only `app` and `outbound` name a concrete harness; `outbound` is the documented exception noted below.
 
 - `core`: `SessionApi` and `PermissionApi`, the topic rule, config parsing, the state file, text budgets, and link safety. It knows no product name, HTTP route, or session id format.
 - `ntfy`: the ntfy wire: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.
+- `native`: the pinned ntfy binary, its archive pin and extraction, the rendered `server.yml`, the child supervisor and the front listener. It depends on no workspace crate.
 - `inbound`: filter, dedupe, queue, routing, control engine, prompts, permission replies, inbox retention. It depends on the `core` traits, never on `opencode`.
 - `opencode`: the only harness crate today: API client, service registration and auth, event types, and the trait implementations. It is OpenCode-specific by design.
 - `app`: composition root: config gate, lock, log, discovery, SSE task, queue drain, CLI, `status`. It builds the OpenCode adapter and injects it into `inbound`.

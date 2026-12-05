@@ -1,6 +1,6 @@
 # 5. TLS front end and firewall surface
 
-The walkthrough applies a TLS terminator on the host that proxies to `127.0.0.1:8810`. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same.
+The walkthrough applies a TLS terminator on the host that proxies to `127.0.0.1:8810`. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. The same steps apply to a native root, where the terminator reaches the relay front instead of the container.
 
 ## 5.1 What the switch changes (applied)
 
@@ -67,7 +67,7 @@ Then point the terminator at `http://127.0.0.1:8810` and verify:
 curl.exe -sS https://ntfy.example.ts.net/v1/health
 ```
 
-The alternative is to remove `wslrelay` from the path: run ntfy natively on Windows, or use a terminator inside the Podman machine. Both avoid the loopback bridge entirely.
+A native root has no `wslrelay`: the relay front owns `[::1]:8810` and the terminator reaches it through the same loopback portproxy. On the container route, a terminator inside the Podman machine also removes `wslrelay` from the path.
 
 Ubuntu native and Podman:
 
@@ -105,7 +105,7 @@ The auth keys from [section 2.3](windows-podman.md#23-build-context) stay unchan
 
 `ntfy.server` may carry a reverse-proxy path prefix, for example `https://host/notify/`. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use `/<topic>` under the same prefix, which must be preserved.
 
-The container is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. The image and the cache volume are unchanged, and the relay config and token are not touched. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.
+The container is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. The image and the cache volume are unchanged, and the relay config and token are not touched. A native root rewrites `native/data/server.yml` and restarts only the ntfy child; the relay keeps running. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.
 
 ## 5.5 Remove the VPN-facing portproxy
 
@@ -179,7 +179,7 @@ Stop the terminator or remove its 443 listener. Then switch back with `ntfy-depl
 }
 ```
 
-The container is recreated with the HTTP base URL, and apply restores the VPN portproxy row from `vpn.ip`. The old VPN URL works again.
+On a container root the container is recreated with the HTTP base URL; on a native root the relay rewrites `server.yml` and restarts only its ntfy child. Apply restores the VPN portproxy row from `vpn.ip`. The old VPN URL works again.
 
 ## 5.9 Expected end state
 
@@ -189,5 +189,5 @@ The container is recreated with the HTTP base URL, and apply restores the VPN po
 - The phone uses the HTTPS name, because the certificate covers the name and not the private address.
 - A `wss://` subscribe and publish cycle works with the app backgrounded.
 - Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.
-- On reboot the private network client starts automatically; the Podman machine does not, so ntfy returns after `podman machine start`.
+- On reboot the private network client starts automatically; a native root starts ntfy with the relay, and a container root returns after `podman machine start`.
 - Ubuntu is unaffected: the terminator targets the published port directly, with the same deploy `baseUrl` and `behindProxy` values.

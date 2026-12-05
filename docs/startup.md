@@ -18,7 +18,7 @@ The server side alone is one command:
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-Expected output ends with `health: 200`, the portproxy line, and `status: ok`. Exit 3 means one of the three gates failed: the container is not running, the health body is not `"healthy":true`, or the mode's portproxy or publish rule is missing. Exit 4 means a platform command failed.
+Expected output ends with the health line (`health: 200`, or `health: 503 (asleep)` on a native front), the portproxy line, and `status: ok`. Exit 3 means one of the three gates failed: the container is not running, the health body is not `"healthy":true`, or the mode's portproxy or publish rule is missing. Exit 4 means a platform command failed.
 
 The health check calls `ntfy.server` from the relay config, which is loopback in the shipped config; `NTFY_HEALTH_URL` overrides the URL for the relay status report. It proves the server answers, not that the phone route works. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
 
@@ -42,7 +42,7 @@ The route examples use Tailscale. For Nord Meshnet or LAN mode, check the equiva
 
 ## Start
 
-At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Podman process; no console window opens. The machine is not started by any task, so after a reboot the phone path stays down until `podman machine start` runs; `ntfy-deploy apply` recreates the container once the machine is up. To start by hand, in order:
+At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Podman process; no console window opens. On a container root the machine is not started by any task, so after a reboot the phone path stays down until `podman machine start` runs; `ntfy-deploy apply` recreates the container once the machine is up. On a native root the relay starts its ntfy child, so the phone path returns with the relay. To start a container root by hand, in order:
 
 ```powershell
 podman machine start
@@ -105,7 +105,7 @@ A managed root is supported. `ntfy-deploy install --no-autostart` removes both t
 
 ## Restart
 
-Restart a hung server with `podman restart ntfy`; a config or image change needs `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply`, which recreates the container. A new relay binary or config needs `ntfy-admin stop` followed by `ntfy-relay.exe ensure`, or a re-run of `ntfy-deploy install` from the release folder. A token rotation restarts the relay through `tools\rotate-token.ps1 -RestartRelay`. After a reboot the logon task starts the relay; the machine and container stay down until `podman machine start`.
+On a container root, restart a hung server with `podman restart ntfy`; a config or image change needs `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply`, which recreates the container. A new relay binary or config needs `ntfy-admin stop` followed by `ntfy-relay.exe ensure`, or a re-run of `ntfy-deploy install` from the release folder. A token rotation restarts the relay through `tools\rotate-token.ps1 -RestartRelay`. After a reboot the logon task starts the relay; a native root starts ntfy with it, and a container root's machine and container stay down until `podman machine start`.
 
 ## Ubuntu
 

@@ -1,6 +1,6 @@
 # Relay deployment shapes: standalone and bridge-managed
 
-Status: accepted relay-side decision record, 2026-11-28; implemented and released as 0.6.14 on 2026-11-28. The bridge's normative spec and service control contract, and the web-container decision record, carry the other sides of the agreement; the bridge agent note remains raw input. The five relay changes and the docs landed in one patch, and `v0.6.14` carries three targets and the image. This record stays at the repository root as `AGENT-NOTES-NTFY.md` as the shared reference for the bridge, web-container and overall-project agents; no folding is planned. Revised 2026-12-04: in bridge mode the relay is the sleeper front and the bridge is the only startup process; standalone, the relay remains the startup task and owns the container. The new relation is planned, not built. See `relay-front-plan.md`, `docs/bridge-relay-relation.md` and the bridge `RELAY-SLEEPER.md`.
+Status: accepted relay-side decision record, 2026-11-28; implemented and released as 0.6.14 on 2026-11-28. The bridge's normative spec and service control contract, and the web-container decision record, carry the other sides of the agreement; the bridge agent note remains raw input. The five relay changes and the docs landed in one patch, and `v0.6.14` carries three targets and the image. This record stays at the repository root as `AGENT-NOTES-NTFY.md` as the shared reference for the bridge, web-container and overall-project agents; no folding is planned. Revised 2026-12-05: the native backend, the front and the native route are built and live on this host; the bridge controller and the OpenCode child start are not. In bridge mode the relay is the sleeper front and the bridge is the only startup process; standalone, the relay remains the startup task and owns the ntfy child on a native root or the container in the container shape. See `relay-front-plan.md`, `docs/bridge-relay-relation.md` and the bridge `RELAY-SLEEPER.md`.
 
 ## Scope
 
@@ -66,7 +66,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 
 ### D11. Status is a snapshot
 
-`status` is a read-only report: `config`, `lock`, `state`, `log`, then ten rows. Row failures leave the exit code at 0 and an unreadable config exits 1. It has no version. The command's own bounds are an 8 second health GET and 10 seconds per platform command, so the bridge's declared timeout must be larger than 8 seconds; 30 seconds covers a degraded host. The bridge does not use it in the supervisor loop; it reads the lock, phase and heartbeat for readiness, and runs `status` off the loop on a slower timer with the declared timeout, cached for display. The rows are observations and issue no dependency verdict.
+`status` is a read-only report: `config`, `lock`, `state`, `log`, then twelve rows. Row failures leave the exit code at 0 and an unreadable config exits 1. It has no version. The command's own bounds are an 8 second health GET and 10 seconds per platform command, so the bridge's declared timeout must be larger than 8 seconds; 30 seconds covers a degraded host. The bridge does not use it in the supervisor loop; it reads the lock, phase and heartbeat for readiness, and runs `status` off the loop on a slower timer with the declared timeout, cached for display. The rows are observations and issue no dependency verdict.
 
 ### D12. MCP stays with OpenCode
 
@@ -78,7 +78,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 
 ### D14. Deploy status checks the health body
 
-`ntfy-deploy status` requires HTTP 200 and `"healthy":true` in the `/v1/health` body. ntfy's health contract counts a 200 with `healthy:false` as unhealthy; the container healthcheck and the relay status already require the body. This landed in 0.6.14. The bridge uses the exit code as its single container gate.
+`ntfy-deploy status` requires HTTP 200 and `"healthy":true` in the `/v1/health` body on a container root. ntfy's health contract counts a 200 with `healthy:false` as unhealthy; the container healthcheck and the relay status already require the body. This landed in 0.6.14. A native root also accepts the front's 503 with `"healthy":false`, which is the relay holding ntfy asleep. The bridge uses the exit code as its single container gate.
 
 ## Interface facts
 
@@ -100,7 +100,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 
 ## Bridge responsibilities accepted
 
-- Start order: Podman machine on Windows, container health, OpenCode when available, relay last.
+- Start order in the container shape: Podman machine on Windows, container health, OpenCode when available, relay last. A native root starts the relay first; the relay starts its ntfy child, and OpenCode is a separate managed child.
 - `run` as a direct child with null handles, no capture, never `ensure`.
 - Readiness split: ownership and `phase=ready` for dependents; heartbeat age for health; restart budget after a health loss.
 - Stop: `ntfy-admin stop`, 20 second grace, group termination, forced stops recorded.
@@ -121,7 +121,7 @@ The relay reads `~/.local/state/opencode/service.json`; in that path it checks t
 
 Order: install, definitions, ensure, exit code, status body, docs. One patch; version 0.6.14 if a release is cut. No live change without a planned stop and an install run with the bridge stopped.
 
-Implemented 2026-11-28: items 1 to 6 landed; item 7 holds. `v0.6.14` was cut at `f8db7ad`, and the live root holds the released Windows binaries.
+Implemented 2026-11-28: items 1 to 6 landed; item 7 holds. `v0.6.14` was cut at `f8db7ad`. The live root holds working-tree Windows builds; no release carries the native session.
 
 ## Open items
 
@@ -150,7 +150,7 @@ The web stack uses the same two host-service shapes: direct child with `--bridge
 
 ## Revision 2026-12-04: sleeper front
 
-Status: planned; nothing built. `relay-front-plan.md` and `docs/bridge-relay-relation.md` carry the design; the bridge side is `RELAY-SLEEPER.md`.
+Status at that revision: planned; the native build followed on 2026-12-04 and the front route on 2026-12-05. `relay-front-plan.md` and `docs/bridge-relay-relation.md` carry the design; the bridge side is `RELAY-SLEEPER.md`.
 
 - The relay keeps `[::1]:8810` permanently; the container publishes 8811. The port never changes owner.
 - The relay is the sleeper and the sensor: it polls the container, the 8811 health and OpenCode, caches the result and reports changes plus a heartbeat. The bridge does not poll the runtime.

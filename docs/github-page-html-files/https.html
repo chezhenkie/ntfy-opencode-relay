@@ -321,7 +321,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>5. TLS front end and firewall surface</h1>
   </header>
   <main>
-<p>The walkthrough applies a TLS terminator on the host that proxies to <code>127.0.0.1:8810</code>. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same.</p>
+<p>The walkthrough applies a TLS terminator on the host that proxies to <code>127.0.0.1:8810</code>. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. The same steps apply to a native root, where the terminator reaches the relay front instead of the container.</p>
 <h2><span class="num">1</span>5.1 What the switch changes (applied)</h2>
 <div class="rule"></div>
 <p>Before:</p>
@@ -362,7 +362,7 @@ curl.exe -sS https://ntfy.example.ts.net/v1/health</code></pre>
 netsh interface portproxy show all</code></pre>
 <p>Then point the terminator at <code>http://127.0.0.1:8810</code> and verify:</p>
 <pre><code class="language-powershell">curl.exe -sS https://ntfy.example.ts.net/v1/health</code></pre>
-<p>The alternative is to remove <code>wslrelay</code> from the path: run ntfy natively on Windows, or use a terminator inside the Podman machine. Both avoid the loopback bridge entirely.</p>
+<p>A native root has no <code>wslrelay</code>: the relay front owns <code>[::1]:8810</code> and the terminator reaches it through the same loopback portproxy. On the container route, a terminator inside the Podman machine also removes <code>wslrelay</code> from the path.</p>
 <p>Ubuntu native and Podman:</p>
 <pre><code>terminator :443 -&gt; http://127.0.0.1:8080   (native, or 8810 for Podman)</code></pre>
 <h2><span class="num">4</span>5.4 Config changes</h2>
@@ -385,7 +385,7 @@ ntfy-deploy status</code></pre>
 <p><code>mode tailscale</code> rewrites <code>mode</code>, <code>baseUrl</code>, <code>behindProxy</code>, and <code>vpn.ip</code> (the detected address) in the existing <code>ntfy-deploy.json</code> from the detected MagicDNS name and applies it; the other keys keep their values. The file must already exist, because <code>mode</code> does not create it.</p>
 <p>The auth keys from <a href="windows-podman.html#23-build-context">section 2.3</a> stay unchanged. The terminator ends TLS, so <code>baseUrl</code> must be the HTTPS name; <code>behindProxy: true</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets. Without it, rate limiting and logs see <code>127.0.0.1</code> for every client.</p>
 <p><code>ntfy.server</code> may carry a reverse-proxy path prefix, for example <code>https://host/notify/</code>. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use <code>/&lt;topic&gt;</code> under the same prefix, which must be preserved.</p>
-<p>The container is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. The image and the cache volume are unchanged, and the relay config and token are not touched. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.</p>
+<p>The container is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. The image and the cache volume are unchanged, and the relay config and token are not touched. A native root rewrites <code>native/data/server.yml</code> and restarts only the ntfy child; the relay keeps running. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.</p>
 <h2><span class="num">5</span>5.5 Remove the VPN-facing portproxy</h2>
 <div class="rule"></div>
 <p>Procedure, elevated, after the HTTPS checks pass:</p>
@@ -436,7 +436,7 @@ https publish http=200</code></pre>
     &quot;cacheVolume&quot;: &quot;ntfy-cache&quot;
   }
 }</code></pre>
-<p>The container is recreated with the HTTP base URL, and apply restores the VPN portproxy row from <code>vpn.ip</code>. The old VPN URL works again.</p>
+<p>On a container root the container is recreated with the HTTP base URL; on a native root the relay rewrites <code>server.yml</code> and restarts only its ntfy child. Apply restores the VPN portproxy row from <code>vpn.ip</code>. The old VPN URL works again.</p>
 <h2><span class="num">9</span>5.9 Expected end state</h2>
 <div class="rule"></div>
 <ul>
@@ -446,7 +446,7 @@ https publish http=200</code></pre>
 <li>The phone uses the HTTPS name, because the certificate covers the name and not the private address.</li>
 <li>A <code>wss://</code> subscribe and publish cycle works with the app backgrounded.</li>
 <li>Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.</li>
-<li>On reboot the private network client starts automatically; the Podman machine does not, so ntfy returns after <code>podman machine start</code>.</li>
+<li>On reboot the private network client starts automatically; a native root starts ntfy with the relay, and a container root returns after <code>podman machine start</code>.</li>
 <li>Ubuntu is unaffected: the terminator targets the published port directly, with the same deploy <code>baseUrl</code> and <code>behindProxy</code> values.</li>
 </ul>
   </main>

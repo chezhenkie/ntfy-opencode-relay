@@ -62,7 +62,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 ## *requirements*
 
 - A host for the ntfy server: the pinned native binary (the install default) or a container under Podman or Docker. `ntfy-deploy install` places the native binary and starts the relay; the container shape keeps its own compose or `apply` step
-- A private network from phone to host, and TLS on 443. The certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported. The LAN mode is the exception: it serves plain HTTP on 8810 inside the local network
+- A private network from phone to host. The proxy route adds TLS on 443; vpn and lan mode serve plain HTTP on 8810 inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
 
@@ -95,7 +95,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 ## *everyday operations*
 
-`ntfy-deploy.exe mode` switches the server between a TLS proxy, a VPN address and the local network; the relay keeps running with the same pid and token. One path is configured at a time: the container is not firewalled per path, so in vpn and lan mode the other address can still answer on 8810, but it carries no certificate and no portproxy. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
+`ntfy-deploy.exe mode` switches the server between a TLS proxy, a VPN address and the local network; the relay keeps running with the same pid and token. One path is configured at a time: on a container root the container is not firewalled per path, so in vpn and lan mode the other address can still answer on 8810, but it carries no certificate and no portproxy; on a native root the front listens on loopback only, so the portproxy rows decide which address reaches it. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
 The one-page check, start and stop guide for the host route, container and relay is [docs/startup.md](docs/startup.md).
 
@@ -104,7 +104,7 @@ Config, token, state, asks, forms, journal and log live in one relay folder. Onl
 
 ## *development*
 
-The source is a Rust workspace under `rust\`, with 760 tests. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
+The source is a Rust workspace under `rust\`, with 861 tests. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
 Build and test from `rust\`:
 

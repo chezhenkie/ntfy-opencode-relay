@@ -76,3 +76,7 @@ curl.exe -sS -L -o temp\ntfy_2.38.2_linux_amd64.tar.gz `
 ```
 
 The binary is statically linked, so the image needs no runtime libraries, no ca-certificates, and no tzdata. The base is Alpine 3.24.4, pinned by digest in `container\Dockerfile`.
+
+## 1.5 Native install pin
+
+A native root uses the same 2.38.2 release without the image. `rust\crates\native\ntfy-pin.json` names the version and both amd64 assets with the archive and extracted-binary SHA-256 values. The release bundle carries the matching archive under `native/` beside `LICENSE-ntfy`; `ntfy-deploy install` verifies the archive and the extracted binary against the pin, refuses a mismatch, and places it in `<root>\native\`. `node tools\update-ntfy-pin.mjs <version>` rewrites the pin.

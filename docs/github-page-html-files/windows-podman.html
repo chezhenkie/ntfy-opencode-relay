@@ -321,7 +321,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>2. Windows path: Podman</h1>
   </header>
   <main>
-<p>The image and its tarball are engine-neutral: one standard Dockerfile, one docker-archive. This page uses Podman, the tested path on Windows. Docker Desktop takes the same <code>build</code>, <code>load</code>, and <code>run</code> commands with <code>docker</code> in place of <code>podman</code> and has no machine step; <code>ntfy-deploy</code> currently drives Podman, so a Docker user runs the container from <code>compose.yml</code> or the <code>docker run</code> line below.</p>
+<p>A fresh install is native and needs no machine or container; this chapter documents the optional container route. The image and its tarball are engine-neutral: one standard Dockerfile, one docker-archive. This page uses Podman, the tested path on Windows. Docker Desktop takes the same <code>build</code>, <code>load</code>, and <code>run</code> commands with <code>docker</code> in place of <code>podman</code> and has no machine step; <code>ntfy-deploy</code> currently drives Podman, so a Docker user runs the container from <code>compose.yml</code> or the <code>docker run</code> line below.</p>
 <h2><span class="num">1</span>2.1 Install Podman</h2>
 <div class="rule"></div>
 <p>Install Podman for Windows from the official release, either the current MSI from the <code>podman-container-tools/podman</code> release page or the winget package:</p>

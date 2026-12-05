@@ -324,7 +324,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <pre><code>ntfy-proj\
   README.md                       entry point: parts, quick start, checks
   CHANGELOG.md                    change list, versioned
+  requirements.md                 host, network and client requirements
   AGENT-NOTES-NTFY.md             accepted decision record: standalone and bridge-managed shapes
+  relay-front-plan.md             native server and relay-front design record
+  android-app-fork.md             Android profile work plan
   LICENSE                         MIT
   package.json                    type module, Node &gt;= 20, tlds/links/secrets scripts
   rust\                           Rust workspace root
@@ -378,11 +381,17 @@ pre code{background:none;color:inherit;border:0;padding:0}
         src\server.rs                                 loopback listener, framing, caps, bearer check
         src\client.rs                                 blocking loopback client for ntfy-admin
         src\test_support.rs                           temp root for tests
+      native\
+        Cargo.toml
+        src\pin.rs, archive.rs, fetch.rs              ntfy pin, archive verify and extract
+        src\server_config.rs                          server.yml renderer, base URL, attachment dir
+        src\child.rs, front.rs                        child supervisor, front listener, idle clock
       app\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
         src\main.rs, runner.rs, relay.rs              CLI, run loop, message handler
         src\supervisor.rs                             restart policy for the SSE and outbound tasks
+        src\native.rs                                 native supervisor, wake gate, idle sleep, base-url watcher
         src\mcp.rs                                    stdio MCP server and send_file tool
         tests\mcp.rs                                  spawned stdio handshake, tool contract, fake publish
         src\api_client.rs                             rediscovering OpenCode client
@@ -415,6 +424,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   .github\
     workflows\ci.yml              Node checks on windows; Rust matrix on ubuntu and windows
     workflows\release.yml         patch bump, three targets, image, release, cleanup
+    workflows\release-check.yml   stage and verify the archives without publishing
   release\
     README-RELEASE.md.in          release notes template with case labels
   docs\
@@ -464,6 +474,9 @@ pre code{background:none;color:inherit;border:0;padding:0}
     check-action-pins.mjs         Actions pinned to a commit SHA in every workflow
     check-doc-links.mjs           relative links and ASCII over every tracked markdown file
     build-docs-site.mjs           regenerates the published pages and checks their links
+    update-ntfy-pin.mjs           rewrites the ntfy version and checksums in the native pin
+    stage-release.sh              builds the three archives with the native archive
+    verify-release.sh             checks archive members and checksums
     secret-scan.mjs               scans tracked files for tokens, hosts, and absolute paths
     secret-scan.allow             allowlisted fixture matches
     link-safety\build-tlds.mjs    checks or writes the Rust TLD table
@@ -473,16 +486,20 @@ pre code{background:none;color:inherit;border:0;padding:0}
     front.mjs                     native front: WebSocket, 16 MiB attachment, wake concurrency
     run-windows.ps1, run-linux.sh  platform wrappers
     README.md                     usage, checks, options
+  mock-bridge-relay\
+    mock-bridge.mjs, mock-relay.mjs, mock-ntfy.mjs, mock-opencode.mjs
+    demo.mjs, common.mjs, README.md, PROTOCOL.md
   resources\                      local artifacts, gitignored
   logs\                           local logs, gitignored
   temp\                           local scratch, gitignored
   rust\target\                    Rust build output, gitignored</code></pre>
 <h2><span class="num">1</span>9.1 Crate boundaries</h2>
 <div class="rule"></div>
-<p>The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: <code>inbound</code> and <code>opencode</code> depend on <code>core</code>, <code>ntfy</code> is standalone, and <code>app</code> depends on all of them. Only <code>app</code> and <code>outbound</code> name a concrete harness; <code>outbound</code> is the documented exception noted below.</p>
+<p>The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: <code>inbound</code> and <code>opencode</code> depend on <code>core</code>, <code>ntfy</code> and <code>native</code> are standalone, and <code>app</code> depends on all of them. Only <code>app</code> and <code>outbound</code> name a concrete harness; <code>outbound</code> is the documented exception noted below.</p>
 <ul>
 <li><code>core</code>: <code>SessionApi</code> and <code>PermissionApi</code>, the topic rule, config parsing, the state file, text budgets, and link safety. It knows no product name, HTTP route, or session id format.</li>
 <li><code>ntfy</code>: the ntfy wire: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.</li>
+<li><code>native</code>: the pinned ntfy binary, its archive pin and extraction, the rendered <code>server.yml</code>, the child supervisor and the front listener. It depends on no workspace crate.</li>
 <li><code>inbound</code>: filter, dedupe, queue, routing, control engine, prompts, permission replies, inbox retention. It depends on the <code>core</code> traits, never on <code>opencode</code>.</li>
 <li><code>opencode</code>: the only harness crate today: API client, service registration and auth, event types, and the trait implementations. It is OpenCode-specific by design.</li>
 <li><code>app</code>: composition root: config gate, lock, log, discovery, SSE task, queue drain, CLI, <code>status</code>. It builds the OpenCode adapter and injects it into <code>inbound</code>.</li>

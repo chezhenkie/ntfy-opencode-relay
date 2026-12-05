@@ -20,6 +20,8 @@ No public address, port forward, or third-party relay is needed. Nothing in this
 
 ## 4.2 Windows: Podman binds loopback only
 
+A native root has no Podman VM and no `wslrelay`: the relay front binds `[::1]:8810` itself and the portproxy forwards to it. This section describes the container route.
+
 `podman ps` shows `0.0.0.0:8810->8080/tcp` for a deploy-created container on Windows: the container publishes inside the Podman VM, and the Windows portproxy is the exposure boundary. The compose file binds `127.0.0.1` by default. The real Windows listener is IPv6 loopback only:
 
 ```powershell

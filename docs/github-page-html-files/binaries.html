@@ -361,6 +361,9 @@ curl.exe -sS -L -o temp\ntfy_2.38.2_linux_amd64.tar.gz `
   &quot;https://github.com/binwiederhier/ntfy/releases/download/v2.38.2/ntfy_2.38.2_linux_amd64.tar.gz&quot;
 (Get-FileHash temp\ntfy_2.38.2_linux_amd64.tar.gz -Algorithm SHA256).Hash.ToLower()</code></pre>
 <p>The binary is statically linked, so the image needs no runtime libraries, no ca-certificates, and no tzdata. The base is Alpine 3.24.4, pinned by digest in <code>container\Dockerfile</code>.</p>
+<h2><span class="num">5</span>1.5 Native install pin</h2>
+<div class="rule"></div>
+<p>A native root uses the same 2.38.2 release without the image. <code>rust\crates\native\ntfy-pin.json</code> names the version and both amd64 assets with the archive and extracted-binary SHA-256 values. The release bundle carries the matching archive under <code>native/</code> beside <code>LICENSE-ntfy</code>; <code>ntfy-deploy install</code> verifies the archive and the extracted binary against the pin, refuses a mismatch, and places it in <code>&lt;root&gt;\native\</code>. <code>node tools\update-ntfy-pin.mjs &lt;version&gt;</code> rewrites the pin.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

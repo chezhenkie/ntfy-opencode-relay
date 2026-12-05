@@ -285,7 +285,7 @@ Phone to host: the phone POSTs to the same server over its own outbound HTTPS. T
 Consequences:
 
 - The server never connects to the host. No inbound rule, no port forward, no LAN exposure, and the host can sit behind NAT.
-- The only host listeners are the TLS terminator on 443 of the private interface and the loopback portproxy to `[::1]:8810`. Neither accepts ntfy traffic on the home LAN.
+- On the TLS route the only host listeners are the terminator on 443 of the private interface and the loopback portproxy to `[::1]:8810`. On a native VPN route the front stays on loopback and the VPN portproxy is the only listener on the private address. Neither accepts ntfy traffic on the home LAN.
 - A LAN link or status probe reports the host offline even while ntfy works, because the host accepts no LAN traffic; ignore that indicator in third-party apps such as a WoL sender.
 - Wake-on-LAN is the one path that is not client-initiated. The magic packet is L2 and must reach the NIC from the home LAN; the private network is L3, so the phone cannot deliver it over the VPN.
 
@@ -329,7 +329,7 @@ Smoke checks:
 - one text prompt reaches a session;
 - one attachment lands in `.ntfy-inbox`;
 - on Linux, Ctrl+C finishes the current message, drops queued messages with one log line, joins the outbound and SSE tasks with a 5 s grace and a 6 s bound per task, and removes the lock; the Windows build is windowless and is stopped by pid, which leaves the lock for the next start to replace;
-- `ntfy-relay status` prints the config, lock pid and liveness, state counts, and the last log line, then the read-only platform rows of the startup check (podman, container, Tailscale Serve, portproxy, legacy files, health, elevated, ACL). It starts nothing, a FAIL line does not change the exit code, and it does not prove the subscription.
+- `ntfy-relay status` prints the config, lock pid and liveness, state counts, and the last log line, then the read-only platform rows of the startup check (podman, container, native, front, Tailscale Serve, portproxy, legacy files, health, elevated, ACL). It starts nothing, a FAIL line does not change the exit code, and it does not prove the subscription.
 
 Cutover (done 2026-11-11): `ntfy-relay.exe` moved to the install root, then `bin\ntfy-relay\`; it now lives at `%LOCALAPPDATA%\ntfy-relay\`, and `ensure` starts it. The outbound cutover followed on the same day: set `outbound.enabled: true`, remove plugin 0.2.1 from `opencode.jsonc`, register `mcp.servers.ntfy` with `codemode: false`, and restart the relay through `ensure`. Rollback: run a previous `ntfy-relay.exe` build from the same folder. The Node relay was deleted in 0.8.0, so there is no implementation switch; `relay.implementation` in an old config is ignored. Do not restore the deleted publisher plugin. Do not run two relays against the same state file: they would double-handle the same phone message. Do not run both publishers: every push would double.
 
