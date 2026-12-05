@@ -174,6 +174,8 @@ Built 2026-12-05b: `ntfy-deploy install` writes the native relay and auth config
 
 Built 2026-12-05c: `ntfy-deploy apply`, `status` and `mode` read the runtime shape from `ntfy-relay.json` in the install root. With `ntfy.native` present there is no podman step: the tool reconciles the Windows portproxy to `front.listen`, probes the front, and treats a 503 with `"healthy":false` as the relay holding ntfy asleep. `front.listen` must use the deploy port and be loopback, and `[::1]` on Windows because the rule is v4tov6. A root without the native block keeps the container path.
 
+Built 2026-12-05d: native attachments are enabled. The native server config writes `base-url` from `ntfy-deploy.json` and an `attachment-cache-dir` under `native/data/attachments`; ntfy refuses the directory without a base URL, so a root with no deploy config starts without attachments. A deploy base URL change restarts only the ntfy child, not the relay. The relay resolves a relative `/file/<id>` URL against the server base. `e2e-smoke-tests/front.mjs` proves the front with a WebSocket upgrade, a 16 MiB attachment round trip, and a second request answered during a wake; the live run measured the concurrent health answer at 109 ms while the first publish took 1656 ms.
+
 ## Done when
 
 - The bridge contract and the relay docs state the same observe surface, stop path, readiness split and marker rule.

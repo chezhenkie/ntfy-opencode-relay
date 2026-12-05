@@ -9,10 +9,11 @@
 
 use std::fs;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use ntfy_relay_core::config::Config;
@@ -31,6 +32,11 @@ struct Shared {
     activity: Arc<Activity>,
     idle: Option<Duration>,
     stopping: AtomicBool,
+    /// The server config template; the base URL is replaced on a deploy change.
+    settings: Settings,
+    config_path: PathBuf,
+    deploy_path: Option<PathBuf>,
+    base_url: Mutex<Option<String>>,
 }
 
 pub struct Native {
@@ -50,6 +56,7 @@ impl Native {
         config: &Config,
         token: Option<String>,
         logger: Logger,
+        deploy_path: Option<PathBuf>,
     ) -> Result<Arc<Self>, String> {
         let native = config
             .ntfy
@@ -57,12 +64,13 @@ impl Native {
             .as_ref()
             .ok_or_else(|| "native: no ntfy.native block".to_string())?;
         let listen = listen_of(&config.ntfy.server)?;
+        let base_url = deploy_path.as_deref().and_then(deploy_base_url);
         let settings = Settings {
             listen: listen.clone(),
             data_dir: native.data_dir.clone(),
-            // Behind the front the phone's Host header reaches ntfy unchanged,
-            // so ntfy derives absolute links itself.
-            base_url: None,
+            // The deployment URL gives absolute attachment links; without it
+            // ntfy refuses the attachment keys and serves no files.
+            base_url: base_url.clone(),
             behind_proxy: false,
         };
         fs::create_dir_all(&native.data_dir)
@@ -83,7 +91,7 @@ impl Native {
         let health_url = format!("http://{listen}/v1/health");
         let spec = Spec::serve(
             native.binary.clone(),
-            config_path,
+            config_path.clone(),
             native.data_dir.clone(),
             health_url,
         );
@@ -100,6 +108,10 @@ impl Native {
             idle: (native.idle_minutes > 0)
                 .then(|| Duration::from_secs(u64::from(native.idle_minutes) * 60)),
             stopping: AtomicBool::new(false),
+            settings,
+            config_path,
+            deploy_path,
+            base_url: Mutex::new(base_url),
         });
         let (wake, requests) = tokio::sync::mpsc::channel(16);
         let thread_shared = shared.clone();
@@ -199,10 +211,15 @@ fn supervise(
     shared: Arc<Shared>,
     logger: Logger,
 ) {
+    let mut last_config_check = Instant::now();
     loop {
         if shared.stopping.load(Ordering::SeqCst) {
             child.stop();
             return;
+        }
+        if last_config_check.elapsed() >= Duration::from_secs(1) {
+            last_config_check = Instant::now();
+            refresh_base_url(&mut child, &shared, &logger);
         }
         while let Ok(request) = requests.try_recv() {
             let result = if shared.awake.load(Ordering::SeqCst) {
@@ -240,6 +257,65 @@ fn supervise(
         }
         thread::sleep(POLL);
     }
+}
+
+/// A deploy mode switch writes `ntfy-deploy.json`; the phone-facing base URL
+/// changes with it. ntfy reads the base URL only at start and needs it for
+/// attachment links, so the child is restarted with a re-rendered server
+/// config. The relay process is never restarted.
+fn refresh_base_url(child: &mut Child, shared: &Arc<Shared>, logger: &Logger) {
+    let next = shared.deploy_path.as_deref().and_then(deploy_base_url);
+    let current = shared
+        .base_url
+        .lock()
+        .map(|slot| slot.clone())
+        .unwrap_or(None);
+    if next == current {
+        return;
+    }
+    let mut settings = shared.settings.clone();
+    settings.base_url = next.clone();
+    if let Err(error) = fs::write(&shared.config_path, settings.render()) {
+        logger.error(&format!(
+            "native: cannot write {}: {error}",
+            shared.config_path.display()
+        ));
+        return;
+    }
+    child.stop();
+    let result = child.ensure_healthy(START_TIMEOUT);
+    if let Ok(mut slot) = shared.base_url.lock() {
+        // A failed start still records the attempt, so the watcher does not
+        // restart in a loop; a later wake or deploy change retries.
+        *slot = next.clone();
+    }
+    match result {
+        Ok(()) => {
+            shared.awake.store(true, Ordering::SeqCst);
+            shared.activity.touch();
+            logger.info(&format!(
+                "native: base url {}; ntfy restarted",
+                next.as_deref().unwrap_or("none")
+            ));
+        }
+        Err(error) => {
+            shared.awake.store(false, Ordering::SeqCst);
+            logger.error(&format!("native: base url restart failed: {error}"));
+        }
+    }
+}
+
+/// The deployment base URL from `ntfy-deploy.json`, without a trailing slash.
+/// A missing file, invalid JSON, or a non-http value means no attachments.
+fn deploy_base_url(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let raw = value.get("baseUrl")?.as_str()?.trim().trim_end_matches('/');
+    let url = url::Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return None;
+    }
+    Some(raw.to_string())
 }
 
 fn listen_of(server: &str) -> Result<String, String> {
@@ -292,6 +368,27 @@ impl Transport for WakingTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_deploy_base_url_is_read_and_validated() {
+        let dir = std::env::temp_dir().join(format!("ntfy-native-deploy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ntfy-deploy.json");
+        assert_eq!(deploy_base_url(&path), None);
+        fs::write(&path, r#"{"baseUrl":"http://100.64.0.10:8810/"}"#).unwrap();
+        assert_eq!(
+            deploy_base_url(&path).as_deref(),
+            Some("http://100.64.0.10:8810")
+        );
+        fs::write(&path, r#"{"baseUrl":"ftp://example"}"#).unwrap();
+        assert_eq!(deploy_base_url(&path), None);
+        fs::write(&path, r#"{"mode":"vpn"}"#).unwrap();
+        assert_eq!(deploy_base_url(&path), None);
+        fs::write(&path, "not json").unwrap();
+        assert_eq!(deploy_base_url(&path), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_listen_address_carries_brackets_for_ipv6() {

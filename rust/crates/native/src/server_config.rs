@@ -18,8 +18,8 @@ pub struct Settings {
     /// `host:port` ntfy binds; the relay's client and the front target it.
     pub listen: String,
     pub data_dir: PathBuf,
-    /// Set only for a public HTTPS origin. Behind the relay front the value is
-    /// none and ntfy derives URLs from the forwarded Host header.
+    /// The deployment base URL, used for absolute attachment links. ntfy
+    /// refuses the attachment keys without it; none disables attachments.
     pub base_url: Option<String>,
     pub behind_proxy: bool,
 }
@@ -31,6 +31,12 @@ impl Settings {
 
     pub fn auth_file(&self) -> PathBuf {
         self.data_dir.join("auth.db")
+    }
+
+    /// ntfy disables attachments when this folder is unset; it does not store
+    /// them in `cache.db`.
+    pub fn attachment_dir(&self) -> PathBuf {
+        self.data_dir.join("attachments")
     }
 
     pub fn render(&self) -> String {
@@ -47,15 +53,25 @@ impl Settings {
         out.push_str("upstream-base-url: \"\"\n");
         out.push_str(&format!("cache-file: {}\n", quote(&self.cache_file())));
         out.push_str(&format!("cache-duration: \"{CACHE_DURATION}\"\n"));
-        // Attachments stay in the cache database: a separate attachment
-        // directory makes ntfy demand a base-url, and behind the front ntfy
-        // derives absolute links from the forwarded Host header instead.
-        out.push_str(&format!(
-            "attachment-total-size-limit: \"{TOTAL_SIZE_LIMIT}\"\n"
-        ));
-        out.push_str(&format!(
-            "attachment-file-size-limit: \"{FILE_SIZE_LIMIT}\"\n"
-        ));
+        // ntfy refuses to start with an attachment directory and no base-url,
+        // so attachments follow the deployment base URL. Without one the keys
+        // stay out and attachments are disabled; the relay restarts the child
+        // when the deploy config writes a new base URL.
+        if self.base_url.is_some() {
+            out.push_str(&format!(
+                "attachment-cache-dir: {}\n",
+                quote(&self.attachment_dir())
+            ));
+            out.push_str(&format!(
+                "attachment-expiry-duration: \"{CACHE_DURATION}\"\n"
+            ));
+            out.push_str(&format!(
+                "attachment-total-size-limit: \"{TOTAL_SIZE_LIMIT}\"\n"
+            ));
+            out.push_str(&format!(
+                "attachment-file-size-limit: \"{FILE_SIZE_LIMIT}\"\n"
+            ));
+        }
         out.push_str(&format!("auth-file: {}\n", quote(&self.auth_file())));
         out.push_str("auth-default-access: deny-all\n");
         out.push_str("enable-signup: false\n");
@@ -114,8 +130,36 @@ mod tests {
         let auth = settings().auth_file().display().to_string();
         assert!(text.contains(&format!("cache-file: '{cache}'\n")), "{text}");
         assert!(text.contains(&format!("auth-file: '{auth}'\n")), "{text}");
-        // No separate attachment directory: it would require a base-url.
+        // Without a deployment base URL ntfy refuses the attachment keys.
         assert!(!text.contains("attachment-cache-dir"), "{text}");
+    }
+
+    #[test]
+    fn a_base_url_enables_attachments_with_the_container_limits() {
+        let mut values = settings();
+        values.base_url = Some("http://100.64.0.10:8810".to_string());
+        let text = values.render();
+        let attachments = values.attachment_dir().display().to_string();
+        assert!(
+            text.contains(&format!("attachment-cache-dir: '{attachments}'\n")),
+            "{text}"
+        );
+        assert!(
+            text.contains("attachment-expiry-duration: \"72h\"\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("attachment-total-size-limit: \"1G\"\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("attachment-file-size-limit: \"40M\"\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("base-url: \"http://100.64.0.10:8810\"\n"),
+            "{text}"
+        );
     }
 
     #[test]

@@ -65,3 +65,16 @@ ntfy has no HTTP route that removes a published message. With `--cache-db` the s
 An attachment URL is a bearer capability. The download needs no token, so anyone holding the URL can fetch the file until it expires.
 
 The token is read once and never printed. Exit code 0 means every check passed, 1 means at least one failed, 2 means the setup or an argument was wrong.
+
+## Front checks
+
+`front.mjs` exercises the phone-facing front of a native root, which the smoke suite reaches only with ordinary HTTP. It opens a raw WebSocket upgrade, uploads and downloads a 16 MiB attachment, and with `--wake` proves that a second request is answered while the first write is held waiting for a sleeping ntfy. It needs the same token file and base URL as the smoke suite.
+
+```powershell
+node e2e-smoke-tests\front.mjs
+node e2e-smoke-tests\front.mjs --wake --asleep-timeout 180000
+```
+
+The first form needs ntfy awake and runs the upgrade and attachment checks. The wake form needs the backend asleep first: set `ntfy.native.idleMinutes` to 1 in `ntfy-relay.json`, restart the relay, let the idle window pass, then run it and restore the value. The run leaves its messages and the uploaded file in the `e2e-front` topic and the native attachment folder; they expire with the 72 h cache.
+
+`--size-mb` changes the attachment size up to the server's 40 MiB limit. `--timeout` bounds each request, and `--asleep-timeout` bounds the wait for the sleep.

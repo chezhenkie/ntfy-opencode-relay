@@ -213,8 +213,18 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
             let native_config = config.clone();
             let native_token = Some(token.clone());
             let native_logger = logger.clone();
+            let deploy_path = config
+                .config_path
+                .as_ref()
+                .and_then(|path| path.parent())
+                .map(|root| root.join("ntfy-deploy.json"));
             let started = tokio::task::spawn_blocking(move || {
-                crate::native::Native::start(&native_config, native_token, native_logger)
+                crate::native::Native::start(
+                    &native_config,
+                    native_token,
+                    native_logger,
+                    deploy_path,
+                )
             })
             .await
             .map_err(|error| format!("native: start task: {error}"))??;

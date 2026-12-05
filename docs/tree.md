@@ -150,6 +150,7 @@ ntfy-proj\
     link-safety\tlds.txt          IANA TLD source list
   e2e-smoke-tests\
     smoke.mjs                     live ntfy smoke: health, auth, publish, SSE, attachment
+    front.mjs                     native front: WebSocket, 16 MiB attachment, wake concurrency
     run-windows.ps1, run-linux.sh  platform wrappers
     README.md                     usage, checks, options
   resources\                      local artifacts, gitignored

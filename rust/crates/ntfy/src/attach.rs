@@ -144,7 +144,7 @@ async fn download(
     max_bytes: u64,
     now_ms: i64,
 ) -> Result<SavedAttachment, AttachError> {
-    let mut url = require_host(&attachment.url, allowed_hosts)?;
+    let mut url = require_host(&attachment.url, allowed_hosts, server_base)?;
     let mut hops = 0;
     let body = loop {
         let target = local_target(&url, server_base)?;
@@ -162,7 +162,7 @@ async fn download(
                 .header("location")
                 .ok_or(AttachError::RedirectWithoutLocation)?;
             let next = url.join(location).map_err(|_| AttachError::InvalidUrl)?;
-            url = require_host(next.as_str(), allowed_hosts)?;
+            url = require_host(next.as_str(), allowed_hosts, server_base)?;
             hops += 1;
             continue;
         }
@@ -242,8 +242,20 @@ async fn reserve_target(dest_dir: &Path, name: &str, now_ms: i64) -> Result<Path
     }
 }
 
-fn require_host(value: &str, allowed_hosts: &[String]) -> Result<url::Url, AttachError> {
-    let url = url::Url::parse(value).map_err(|_| AttachError::InvalidUrl)?;
+fn require_host(
+    value: &str,
+    allowed_hosts: &[String],
+    server_base: &str,
+) -> Result<url::Url, AttachError> {
+    // ntfy without a base-url emits a relative `/file/<id>`; resolve it against
+    // the configured server before the host check so the same rule applies.
+    let url = match url::Url::parse(value) {
+        Ok(url) => url,
+        Err(_) => {
+            let base = url::Url::parse(server_base).map_err(|_| AttachError::InvalidUrl)?;
+            base.join(value).map_err(|_| AttachError::InvalidUrl)?
+        }
+    };
     if !matches!(url.scheme(), "http" | "https") {
         return Err(AttachError::TransportRequired);
     }
@@ -327,6 +339,17 @@ fn is_reserved(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_relative_attachment_url_resolves_against_the_server() {
+        let allowed = vec!["127.0.0.1".to_string()];
+        let url = require_host("/file/abc", &allowed, "http://127.0.0.1:8811").unwrap();
+        assert_eq!(url.as_str(), "http://127.0.0.1:8811/file/abc");
+        let foreign = require_host("//evil.example/file/abc", &allowed, "http://127.0.0.1:8811");
+        assert!(matches!(foreign, Err(AttachError::HostMismatch)));
+        let ftp = require_host("ftp://127.0.0.1/file", &allowed, "http://127.0.0.1:8811");
+        assert!(matches!(ftp, Err(AttachError::TransportRequired)));
+    }
 
     #[test]
     fn filename_matches_relay_cases() {
