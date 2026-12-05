@@ -62,7 +62,7 @@ Standalone, the relay's power module starts the container in container mode and 
 
 The relay control topic is served by the front itself while asleep and by the relay subscription when awake; `/wake` is the explicit wake call. A project publish is the normal wake call and is held.
 
-The relay's own client uses `127.0.0.1:8811` directly, so its publishes and health probes do not count as phone activity. The MCP is an external publisher: it keeps its token, uses 8810, never 8811, and re-reads the token on a 401 or per call so a rotation needs no reload.
+The relay's own client uses `127.0.0.1:8811` directly, so its publishes and health probes do not count as phone activity. The MCP is an external publisher: it re-reads the token file on every call, uses 8810, never 8811, so a rotation needs no reload.
 
 ## Routing
 

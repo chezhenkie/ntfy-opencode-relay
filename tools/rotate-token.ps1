@@ -331,4 +331,4 @@ if ($Expires) { Write-Host "NEXT remove the temporary token by prefix when it is
 else { Write-Host "NEXT revoke the old token: .\tools\rotate-token.ps1 -RevokeOld <prefix>" }
 if ($Expires) { Write-Host "TOKEN prefix=$($New.Substring(0, 8))... file=none" }
 else { Write-Host "TOKEN prefix=$($New.Substring(0, 8))... file=$File" }
-Write-Host 'MCP processes pick up the new token only after an OpenCode reload.'
+Write-Host 'MCP processes re-read the token on every tool call; the relay picks it up when it restarts.'
