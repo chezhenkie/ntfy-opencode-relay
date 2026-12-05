@@ -9,8 +9,6 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use tokio::io::AsyncWriteExt;
-
 use crate::http::{transport_allowed, HttpError, HttpRequest, Transport};
 
 /// Attachment downloads share one 60 s deadline across all redirect hops.
@@ -190,13 +188,13 @@ async fn download(
     let fallback = format!("file-{now_ms}");
     let name = sanitize_filename(attachment.name.as_deref().unwrap_or(""), &fallback);
     tokio::fs::create_dir_all(dest_dir).await?;
-    let (target, mut file) = reserve_target(dest_dir, &name, now_ms).await?;
-    if let Err(error) = file.write_all(&body).await {
-        drop(file);
+    let target = reserve_target(dest_dir, &name, now_ms).await?;
+    // The reserved file is empty until this write; the mode set at creation
+    // stays, because the existing file is opened and truncated, not replaced.
+    if let Err(error) = tokio::fs::write(&target, &body).await {
         let _ = tokio::fs::remove_file(&target).await;
         return Err(AttachError::Io(error));
     }
-    drop(file);
     Ok(SavedAttachment {
         path: target,
         bytes: total,
@@ -207,11 +205,7 @@ async fn download(
 /// `<seconds>-<name>`, then the millisecond name, then a counter. The name is
 /// reserved with `create_new`, so two concurrent fetches with the same
 /// sanitized name and the same millisecond cannot truncate each other.
-async fn reserve_target(
-    dest_dir: &Path,
-    name: &str,
-    now_ms: i64,
-) -> Result<(PathBuf, tokio::fs::File), AttachError> {
+async fn reserve_target(dest_dir: &Path, name: &str, now_ms: i64) -> Result<PathBuf, AttachError> {
     let seconds = now_ms.div_euclid(1000);
     let mut attempt = 0u64;
     loop {
@@ -225,7 +219,11 @@ async fn reserve_target(
         #[cfg(unix)]
         options.mode(0o600);
         match options.open(&candidate).await {
-            Ok(file) => return Ok((candidate, file)),
+            // The reservation is complete here; the body is written below.
+            Ok(file) => {
+                drop(file);
+                return Ok(candidate);
+            }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 if attempt >= 1000 {
                     return Err(AttachError::Io(std::io::Error::new(
