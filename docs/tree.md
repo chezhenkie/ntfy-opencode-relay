@@ -167,9 +167,6 @@ ntfy-proj\
     front.mjs                     native front: WebSocket, 16 MiB attachment, wake concurrency
     run-windows.ps1, run-linux.sh  platform wrappers
     README.md                     usage, checks, options
-  mock-bridge-relay\
-    mock-bridge.mjs, mock-relay.mjs, mock-ntfy.mjs, mock-opencode.mjs
-    demo.mjs, common.mjs, README.md, PROTOCOL.md
   resources\                      local artifacts, gitignored
   logs\                           local logs, gitignored
   temp\                           local scratch, gitignored
