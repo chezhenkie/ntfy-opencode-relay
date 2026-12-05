@@ -8,6 +8,12 @@
 * `/compact` works from the phone: it resolves the routed session and posts `{"delivery": "steer"}` to `/api/session/<id>/compact`, then acks `compaction queued to <title>`.
 * Desktop-only slash commands answer the unknown-action ack instead of becoming model turns. The set covers the OpenCode client commands and their aliases plus `/init`, `/review`, `/goal`, and `/automation`; the relay's own verbs still win, and paths such as `/usr/bin/env` remain prompts.
 
+### Gate
+
+* 928 workspace tests on Linux (927 run plus one ignored fixture); fmt and clippy clean. `v0.7.3` at `f365929`, workflow run `47525230978`, eight assets.
+* Downloaded assets pass `SHA256SUMS` and `verify-release.sh`; the archives carry ntfy 2.38.2 under `native/`.
+* Live install from the Windows archive: the four executables are hash-equal to it and `native/ntfy.exe` is kept; `ntfy-relay status` exits 0 with `SKIP tailscale-serve vpn mode` and every other row PASS, `ntfy-deploy status` exits 0 at health 200, smoke 10 of 10, front 2 of 2.
+
 ## 0.7.2
 
 ### Fixes
