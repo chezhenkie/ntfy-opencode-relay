@@ -172,6 +172,8 @@ Built 2026-12-05: `ntfy-auth` accepts a `native` block (`binary`, `config`) and 
 
 Built 2026-12-05b: `ntfy-deploy install` writes the native relay and auth configs on a fresh root, and `install --migrate-native` rewrites a container root while keeping every other key. The live root at `%LOCALAPPDATA%\ntfy-relay` was migrated: native ntfy on 8811, the front on `[::1]:8810`, a new auth database and token. The app docs were corrected against the Android fork: the custom header dialog has three fields, the header matches the exact base URL, an existing `Authorization` entry is edited in place, and the add dialog's login page means `GET /<topic>/auth` failed with no stored user.
 
+Built 2026-12-05c: `ntfy-deploy apply`, `status` and `mode` read the runtime shape from `ntfy-relay.json` in the install root. With `ntfy.native` present there is no podman step: the tool reconciles the Windows portproxy to `front.listen`, probes the front, and treats a 503 with `"healthy":false` as the relay holding ntfy asleep. `front.listen` must use the deploy port and be loopback, and `[::1]` on Windows because the rule is v4tov6. A root without the native block keeps the container path.
+
 ## Done when
 
 - The bridge contract and the relay docs state the same observe surface, stop path, readiness split and marker rule.

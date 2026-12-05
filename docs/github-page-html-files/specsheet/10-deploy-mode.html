@@ -325,7 +325,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <ul>
 <li>Status: spec final; migration executed 2026-11-14, the crate is implemented.</li>
-<li>Scope: one cross-platform helper, <code>ntfy-deploy</code>, that creates the first deploy config with <code>init</code>, switches the ntfy server between proxy, VPN, and LAN modes by recreating the container with environment variables, and maintains the Windows portproxy. <code>install</code> and <code>remove</code> place the binaries, register the startup entries, and stop or start the relay; <code>apply</code>, <code>mode</code>, and <code>init</code> never touch the daemon.</li>
+<li>Scope: one cross-platform helper, <code>ntfy-deploy</code>, that creates the first deploy config with <code>init</code>, switches the ntfy server between proxy, VPN, and LAN modes by recreating the container with environment variables or, on a native root, by reconciling the route to the relay front, and maintains the Windows portproxy. <code>install</code> and <code>remove</code> place the binaries, register the startup entries, and stop or start the relay; <code>apply</code>, <code>mode</code>, and <code>init</code> never touch the daemon.</li>
 <li>Supersedes: the baked <code>base-url</code> rebuild path in <code>container\server.yml</code> and <code>tools\build-image.ps1</code>.</li>
 <li>Related: <code>00-overview.md</code> (file ownership), <code>06-rust-crate-split.md</code> (crate boundaries), <code>docs\https.md</code> (current proxy route), <code>docs\switching-networks-user-manual.md</code> (operator workflow).</li>
 </ul>
@@ -383,7 +383,18 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>vpn.ip</code>: required in <code>vpn</code> mode; the Windows portproxy listens on it.</li>
 <li>Credentials are never copied into this JSON.</li>
 </ul>
-<h2><span class="num">5</span>Relay contract</h2>
+<h2><span class="num">5</span>Runtime shape</h2>
+<div class="rule"></div>
+<p>The deploy config names the network path and the phone port; the runtime shape comes from <code>ntfy-relay.json</code> in the install root, read once per run:</p>
+<ul>
+<li><code>ntfy.native</code> present means the relay owns the ntfy child and publishes <code>front.listen</code>. There is no container: <code>apply</code> reconciles the Windows portproxy to the front and probes it, and <code>status</code> reports the front. <code>front.listen</code> must be <code>[::1]:&lt;port&gt;</code> on Windows, because the portproxy rule is <code>v4tov6</code> and the IPv4 loopback listener name is taken by that rule. On Linux it must be loopback, normally <code>127.0.0.1</code>.</li>
+<li><code>front.listen</code> must use the deploy <code>port</code>; a mismatch fails with exit <code>2</code>, because the portproxy and the health probe would name different services.</li>
+<li>No file, or a valid file without <code>ntfy.native</code>, keeps the container shape. A root installed before the native backend is such a root. A file that is not JSON, or a native block whose front is missing or unparseable, fails the run with exit <code>2</code> and the path in the message.</li>
+<li>The file is never written by deploy. <code>install</code> writes it, <code>--migrate-native</code> rewrites it, and the relay reads it.</li>
+<li>On a native root the phone port is the front: the relay&#39;s <code>ntfy.server</code> stays on the backend port and no mode switch restarts the relay.</li>
+</ul>
+<p>The deploy tool reads <code>ntfy-relay.json</code> only for <code>ntfy.native</code> and <code>front.listen</code>. It reads no other product config, and it writes neither config on <code>apply</code> or <code>status</code>.</p>
+<h2><span class="num">6</span>Relay contract</h2>
 <div class="rule"></div>
 <p>The relay always talks to ntfy through loopback, in every mode:</p>
 <ul>
@@ -393,10 +404,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>This keeps the MCP processes and the outbound publisher alive through a switch.</li>
 <li>The inbound attachment host rule accepts the deployment <code>baseUrl</code> host, because the server emits attachment URLs with that host. The relay reads only <code>baseUrl</code> from <code>ntfy-deploy.json</code> in its own root at each attachment fetch, adds that host to the <code>ntfy.server</code> host, and then fetches the hop through the configured server base. It never opens a connection to the deployment host. A missing or invalid deploy file leaves the server host only, and a mode switch needs no relay restart.</li>
 </ul>
-<h2><span class="num">6</span>Mode switch from the control path</h2>
+<h2><span class="num">7</span>Mode switch from the control path</h2>
 <div class="rule"></div>
 <p>A mode switch is never started by the relay. The relay validates the request and returns a plan with the resolved mode, the deploy path and the command vector; deploy prints the phone URL after it applies. The elevated CLI runs <code>ntfy-deploy mode</code> itself, and deploy alone writes <code>ntfy-deploy.json</code> (<code>init</code> creates it, <code>mode</code> rewrites it). A daemon that spawned an elevated child would raise a UAC prompt from a background process, where no one can answer it, and on Linux would need a sudo terminal; the plan keeps the relay unprivileged and puts the failure in the shell the user is watching. The relay never runs elevated, and a switch still leaves its config and token untouched.</p>
-<h2><span class="num">7</span>Image contract</h2>
+<h2><span class="num">8</span>Image contract</h2>
 <div class="rule"></div>
 <ul>
 <li><code>container\server.yml</code> drops <code>base-url</code> and <code>behind-proxy</code>. Every deployment supplies <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code> at container creation.</li>
@@ -409,23 +420,25 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Distribution: no registry. A release ships one <code>docker save</code> archive per claimed architecture, named <code>ntfy-image-&lt;ntfy version&gt;-&lt;arch&gt;.tar</code> and carrying the <code>server</code> tag and <code>latest</code>; <code>podman load</code> restores both without a build, account, or network, and the docker-archive format also loads in Docker.</li>
 <li>Architecture: amd64 is claimed, and the pinned base digest and release checksum name it. Another architecture needs its own base digest and release checksum, and ships only after a live run on that architecture.</li>
 </ul>
-<h2><span class="num">8</span>Modes</h2>
+<h2><span class="num">9</span>Modes</h2>
 <div class="rule"></div>
 <table><thead><tr><th></th><th>proxy</th><th>vpn</th><th>lan</th></tr></thead><tbody>
 <tr><td><code>baseUrl</code></td><td><code>https://&lt;name&gt;</code></td><td><code>http://&lt;vpn-ip&gt;:8810</code></td><td><code>http://&lt;lan-ip&gt;:8810</code></td></tr>
 <tr><td><code>behindProxy</code></td><td>true</td><td>false</td><td>false</td></tr>
 <tr><td>container publish</td><td>Windows VM <code>8810:8080</code>, Linux loopback</td><td>all interfaces</td><td>all interfaces</td></tr>
+<tr><td>native front</td><td><code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux, in every mode</td><td>same</td><td>same</td></tr>
 <tr><td>Windows portproxy</td><td>loopback only</td><td>loopback plus VPN IP</td><td>loopback only</td></tr>
 <tr><td>ingress</td><td>TLS terminator on 443</td><td>VPN client</td><td>LAN</td></tr>
 <tr><td>phone URL</td><td>https name</td><td>http VPN IP</td><td>http host</td></tr>
 </tbody></table>
+<p>The portproxy rows are the same in both shapes; only the connect target differs. A container root forwards to the VM&#39;s <code>::1:&lt;port&gt;</code>, a native root to <code>front.listen</code>.</p>
 <p>Operator steps, not performed by the tool:</p>
 <ul>
 <li>Start or stop the TLS terminator or the VPN client.</li>
 <li>Update the phone server URL after a mode switch.</li>
 <li>Keep the token and topic unchanged.</li>
 </ul>
-<h2><span class="num">9</span>Commands</h2>
+<h2><span class="num">10</span>Commands</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt; [--config &lt;path&gt;]</code></p>
 <ul>
@@ -437,18 +450,20 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p><code>ntfy-deploy apply [--config &lt;path&gt;] [--dry-run]</code></p>
 <ol>
 <li>Read and validate the config. Refuse unknown fields and unknown modes.</li>
-<li>Compute the container environment and the portproxy set for the mode.</li>
-<li>Stop and remove the container.</li>
-<li>Run it with the image, cache volume, publish rule, hardening, a 10 MiB log cap, and the env pair.</li>
-<li>Ensure the Windows loopback bridge, then wait for <code>/v1/health</code> on loopback. Do not continue before a 200. The loopback rule is a precondition because the relay and the terminator use it in every mode.</li>
+<li>Read the runtime shape from <code>ntfy-relay.json</code> in the install root.</li>
+<li>Container shape: compute the environment and the portproxy set for the mode, stop and remove the container, then run it with the image, cache volume, publish rule, hardening, a 10 MiB log cap, and the env pair. Native shape: no container step; the relay already owns ntfy and the front.</li>
+<li>Ensure the Windows loopback bridge, then wait for <code>/v1/health</code>. The container needs 200 with <code>&quot;healthy&quot;:true</code>. The native front answers 200 with <code>&quot;healthy&quot;:true</code> while ntfy is up and 503 with <code>&quot;healthy&quot;:false</code> while it is asleep; both settle the wait, and apply reports the asleep state. A plain 503 has no health body and does not settle it.</li>
 <li>Apply the remaining portproxy changes last: add or remove the VPN entry.</li>
-<li>Print the resulting state.</li>
+<li>Print the resulting state. A native run prints <code>backend: native</code>, the front, <code>route: applied</code>, and the health line; a container run prints the container state as before.</li>
 </ol>
-<p><code>--dry-run</code> prints every command and makes no change.</p>
+<p><code>--dry-run</code> prints every command and makes no change. A native dry run lists the health target and the portproxy rows only.</p>
+<p>The portproxy target is the container&#39;s <code>::1:&lt;port&gt;</code> or the native <code>front.listen</code>. A front on another port, a non-loopback front, or an IPv4 front on Windows is refused with exit <code>2</code>: the Windows rule cannot reach it.</p>
 <p><code>ntfy-deploy status</code></p>
 <ul>
-<li>Print mode, base URL, container state, loopback health, and the active portproxy or listener.</li>
-<li>Exit codes: <code>0</code> ok, <code>2</code> invalid config, <code>3</code> unhealthy, <code>4</code> platform command failed.</li>
+<li>Print mode, base URL, platform, backend, and health, plus the container or the front and the active portproxy or listener.</li>
+<li>A container root is ok only when the container runs, loopback health is 200 with <code>&quot;healthy&quot;:true</code>, and the rules the mode requires are present.</li>
+<li>A native root is ok when the front answers with a health body of either state and the rules are present; it prints <code>health: 503 (asleep)</code> while the relay holds ntfy down. No podman command runs.</li>
+<li>Exit codes: <code>0</code> ok, <code>2</code> invalid config or shape, <code>3</code> unhealthy, <code>4</code> platform command failed.</li>
 </ul>
 <p><code>ntfy-deploy mode [tailscale|nord|lan] [--config &lt;path&gt;] [--dry-run]</code></p>
 <ul>
@@ -457,12 +472,12 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Detection reads interface addresses from <code>netsh interface ipv4 show addresses</code> on Windows, from <code>ip -4 -o addr show</code> plus the default route on Linux, and the node name and IPv4 from <code>tailscale status --json</code>. A stopped VPN or a missing tool removes its entry; it is not an error.</li>
 <li>The choices are <code>tailscale</code> (proxy, <code>https://&lt;MagicDNS name&gt;</code>), <code>nord</code> (vpn, <code>http://&lt;address&gt;:&lt;port&gt;</code>, preferring a <code>100.64/10</code> Meshnet address and noting a tunnel-only address), and <code>lan</code> (lan, <code>http://&lt;default-interface address&gt;:&lt;port&gt;</code>).</li>
 <li>A path that cannot be reached from both ends is still offered when its address exists, with a note: Tailscale and Meshnet share <code>100.64/10</code>, so only one should be active.</li>
-<li>The tool writes <code>ntfy-deploy.json</code> with the chosen mode, base URL, <code>behindProxy</code>, and <code>vpn.ip</code>, proves the exact text parses and validates, then runs the same apply path. <code>--dry-run</code> prints the document and the plan and writes nothing.</li>
+<li>The tool writes <code>ntfy-deploy.json</code> with the chosen mode, base URL, <code>behindProxy</code>, and <code>vpn.ip</code>, proves the exact text parses and validates, then runs the same apply path. <code>--dry-run</code> prints the document and the plan and writes nothing. On a native root the apply path keeps the relay and its child untouched and reconciles the route to the front.</li>
 <li>It prints the resulting phone server URL. On Windows the portproxy step needs an elevated shell; a platform failure is exit <code>4</code> and the tool says so.</li>
-<li>The relay is not a party: no relay config is read, nothing is restarted, the token is unchanged.</li>
+<li>The relay is not a party: no relay config is written, nothing is restarted, the token is unchanged.</li>
 </ul>
 <p>Idempotency: a second apply with the same config produces the same state and does not recreate a healthy container with matching arguments. Argument matching includes the image content and the hardening set: the container&#39;s image ID from <code>podman inspect</code> must equal the local image ID for the configured reference, the container must run with <code>cap-drop=ALL</code>, <code>no-new-privileges</code> and the <code>/tmp</code> tmpfs, and its log driver must be <code>k8s-file</code> or <code>json-file</code>. A rebuild that keeps the tag is rolled out by the next <code>apply</code>. When either ID is unavailable the reference comparison alone decides. <code>apply</code> and <code>status</code> never write the config; <code>init</code> creates it once and <code>mode</code> rewrites it.</p>
-<h2><span class="num">10</span>Installer</h2>
+<h2><span class="num">11</span>Installer</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]</code> and <code>ntfy-deploy remove [--dry-run]</code>. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy config; <code>init</code> is the only creation path. A root with no token is not an install failure: the relay waits for the token file and answers <code>running pid=&lt;n&gt;</code> to the final <code>ensure</code>, and <code>ntfy-auth apply</code> attaches the token without a restart.</p>
 <p>A fresh root gets the native backend: <code>ntfy.server</code> on <code>127.0.0.1:8811</code>, an <code>ntfy.native</code> block naming the pinned binary and <code>native/data</code>, a <code>front</code> listener on the published port, and an <code>ntfy-auth.json</code> with the <code>native</code> block. A root whose config already exists keeps it; <code>--migrate-native</code> is the explicit move from the container shape.</p>
@@ -478,7 +493,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Write the Windows startup script <code>&lt;root&gt;\ntfy-relay-startup.vbs</code> and register the Windows tasks below, or install the Linux units below.</li>
 <li>Delete the installed script folder (<code>relay-windows-scripts</code> or <code>relay-linux-scripts</code>) and the legacy startup shortcut <code>%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\ntfy startup check.lnk</code> when present.</li>
 </ol>
-<p><code>--migrate-native</code> rewrites an existing root instead of keeping it: <code>ntfy.server</code> moves to <code>127.0.0.1:8811</code>, <code>ntfy.native</code> and <code>front</code> are added when absent, and <code>ntfy-auth.json</code> loses <code>container</code> and gains the native block. Every other key stays, including <code>projectRoots</code>, <code>opencode</code>, the token file and the stream limits. A second run reports <code>config: kept</code> for both files. A config that is not a JSON object stops the run with exit 2 and is left as written. The flag does not stop a container: stop the container that publishes the front port first, or the relay cannot bind it. <code>apply</code>, <code>status</code> and <code>mode</code> still manage the container shape.</p>
+<p><code>--migrate-native</code> rewrites an existing root instead of keeping it: <code>ntfy.server</code> moves to <code>127.0.0.1:8811</code>, <code>ntfy.native</code> and <code>front</code> are added when absent, and <code>ntfy-auth.json</code> loses <code>container</code> and gains the native block. Every other key stays, including <code>projectRoots</code>, <code>opencode</code>, the token file and the stream limits. A second run reports <code>config: kept</code> for both files. A config that is not a JSON object stops the run with exit 2 and is left as written. The flag does not stop a container: stop the container that publishes the front port first, or the relay cannot bind it. After migration <code>apply</code>, <code>status</code> and <code>mode</code> read the native shape and manage the route to the front; the container code stays for a root that still has one.</p>
 <p>Windows tasks, both with the current user&#39;s interactive token, least privilege, <code>IgnoreNew</code>, <code>StartWhenAvailable</code>, allowed on battery, hidden, a 10 minute execution limit, and the root as working directory:</p>
 <ul>
 <li><code>ntfy-relay-watchdog</code>, a time trigger with a <code>PT5M</code> repetition and no end date, runs <code>&lt;root&gt;\ntfy-relay.exe ensure</code>.</li>
@@ -494,7 +509,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>Two read-only probes decide it: <code>systemctl --version</code>, then <code>systemctl --user show-environment</code>. A host without systemd is not an install failure. When <code>systemctl --version</code> cannot run or exits non-zero, install writes no unit, runs no <code>systemctl</code>, reports <code>unit: skipped, no systemd (systemctl not found)</code> and <code>warning: no autostart and no watchdog, run ntfy-relay ensure after each boot</code>, places the binaries, starts the relay, and ends with <code>result: installed, without autostart</code>. When the binary answers but the user manager does not, install writes no unit, runs no enable or reload, reports <code>unit: skipped, no systemd user session (systemctl --user show-environment failed)</code> with the same warning, and ends the same way. Remove takes the same probes, skips the disable calls and the reload, and deletes a unit file that is present. The relay on such a host runs until the next reboot and must be started by hand after it. <code>ntfy-auth</code> on a container root drives <code>podman exec</code> on the host that runs the ntfy container, so there the token file is copied to the relay host instead; on a native root it runs the pinned binary locally and writes the token on the relay host.</p>
 <p>Remove stops the relay through the installed admin (the same 0, 1, and 3 rules), deletes both tasks or disables the timer and the startup unit, deletes the unit files and reloads, deletes the startup script, the legacy shortcut and the installed script folder, deletes the four executables and their <code>.previous</code> copies, deletes <code>native/ntfy.exe</code> or <code>native/ntfy</code>, and removes the Windows variable. It keeps every other file in the root: configs, token, state, asks, journal, log, <code>logs\</code>, and the native data folder with its auth database. A previous copy that a running MCP process still holds is reported as <code>kept</code> and does not fail the removal.</p>
 <p>Exit codes: 0 ok, 2 refused or file failure, 4 platform command failed. <code>--dry-run</code> prints the plan and changes nothing.</p>
-<h2><span class="num">11</span>Platform behavior</h2>
+<h2><span class="num">12</span>Platform behavior</h2>
 <div class="rule"></div>
 <p>Windows:</p>
 <ul>
@@ -502,6 +517,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>vpn</code>: add <code>&lt;vpn.ip&gt;:8810 -&gt; [::1]:8810</code>.</li>
 <li><code>proxy</code>: remove the VPN entry.</li>
 <li><code>lan</code>: loopback only.</li>
+<li>The connect target is the VM&#39;s <code>::1</code> for a container and <code>front.listen</code> for a native root; both are IPv6 loopback in the shipped config.</li>
 <li><code>netsh</code> requires elevation. A failure is reported as exit <code>4</code>; the tool does not silently skip the rule.</li>
 <li>Firewall: rely on the private network inbound allow. Add a scoped rule only when the listener is confirmed and the phone still fails.</li>
 </ul>
@@ -510,18 +526,19 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>No portproxy and no WSL bridge.</li>
 <li><code>proxy</code>: publish on loopback, with the TLS terminator in front.</li>
 <li><code>vpn</code> and <code>lan</code>: publish <code>8810:8080</code> on all interfaces. The relay contract keeps <code>ntfy.server</code> on loopback in every mode, so the published port has to include loopback; deny-all auth and the private-interface firewall bound the exposure.</li>
+<li>A native root binds the front on <code>127.0.0.1:&lt;port&gt;</code>; the mode changes the base URL and any firewall step, not the listener.</li>
 <li>Firewall: allow TCP 8810 on the private interface only when the distro firewall is enabled.</li>
 </ul>
-<h2><span class="num">12</span>Crate</h2>
+<h2><span class="num">13</span>Crate</h2>
 <div class="rule"></div>
 <ul>
 <li>New internal crate <code>rust\crates\deploy</code>, package <code>ntfy-relay-deploy</code>, binary <code>ntfy-deploy</code>.</li>
-<li>No dependency on other workspace crates. Local modules for config, validation, platform, and command execution.</li>
+<li>Local modules for config, validation, backend shape, platform, and command execution. The only workspace dependency is <code>native</code>, for the pin and the bundled archive; the shape reader parses the two relay keys locally.</li>
 <li>External dependencies: <code>serde</code> and <code>serde_json</code> only.</li>
 <li><code>CommandRunner</code> trait with a real runner and a fake used by tests. CI does not run Podman or netsh.</li>
 <li>Platform code behind <code>#[cfg(windows)]</code> and <code>#[cfg(unix)]</code>; common code stays platform-neutral.</li>
 </ul>
-<h2><span class="num">13</span>Tests</h2>
+<h2><span class="num">14</span>Tests</h2>
 <div class="rule"></div>
 <ul>
 <li>Config parse, required fields, unknown mode, unknown field.</li>
@@ -537,10 +554,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Choice building: a stopped Tailscale is not offered, a Nord tunnel address carries a Meshnet note, and LAN uses the default interface.</li>
 <li>Mode writing: every choice round-trips through parse and validate, and the document keeps the example shape.</li>
 <li>Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, task and unit text, shortcut and variable handling, remove list, dry-run, <code>whoami</code> SID parsing, <code>reg query</code> matching, and admin exit 3.</li>
+<li>Native shape: <code>ntfy.native</code> with a parseable <code>front.listen</code> selects the front; a missing block keeps the container; a native claim without a front fails; a front on another port, a non-loopback front, and an IPv4 front on Windows fail with exit 2.</li>
+<li>Native apply: no podman command, portproxy reconciled to the front, 200 healthy and 503 <code>&quot;healthy&quot;:false</code> both settle the wait, a plain 503 does not, and the report names the sleep.</li>
+<li>Native status: no podman command, a missing mesh rule fails, an awake front is ok, an asleep front is ok, and Linux lists the front address.</li>
 <li>Relay attachment host: the server host plus the deploy file host, deduplicated, and a missing or invalid file leaves the server host only.</li>
 <li>Grep test: no <code>\.config\opencode</code> or <code>.local/state/opencode</code> path in the crate or deploy config.</li>
 </ul>
-<h2><span class="num">14</span>Non-goals</h2>
+<h2><span class="num">15</span>Non-goals</h2>
 <div class="rule"></div>
 <ul>
 <li>No relay lifecycle in <code>apply</code> or <code>mode</code>; <code>install</code> and <code>remove</code> stop and start the relay. Supervision belongs to the OS autostart in a standalone root and to the bridge in a managed root.</li>
@@ -552,7 +572,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>No TLS termination. HTTPS remains a proxy or terminator concern.</li>
 <li>No VPN client control.</li>
 </ul>
-<h2><span class="num">15</span>Migration</h2>
+<h2><span class="num">16</span>Migration</h2>
 <div class="rule"></div>
 <p>First next session, before the crate. One shot, no fallback. Executed 2026-11-14; the steps below record the sequence.</p>
 <ol>
@@ -563,7 +583,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Confirm that no relay-owned file lives under <code>~/.config/opencode</code> or <code>~/.local/state/opencode</code>; the relay reads the OpenCode <code>service.json</code> in each tree.</li>
 <li>No fallback read, no legacy path warning, no dual write.</li>
 </ol>
-<h2><span class="num">16</span>Acceptance</h2>
+<h2><span class="num">17</span>Acceptance</h2>
 <div class="rule"></div>
 <ul>
 <li><code>apply</code> switches proxy to VPN and back, changing only the container env and the Windows VPN portproxy.</li>
@@ -571,6 +591,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The relay pid is unchanged through both switches.</li>
 <li>Health is 200 on the loopback and on the mode URL from the phone.</li>
 <li><code>status</code> matches the applied config.</li>
+<li>On a native root, <code>apply</code> and <code>mode</code> change only the portproxy rules and the deploy config, no relay process restarts, and <code>status</code> reports the front, including an asleep one.</li>
 <li>No relay file remains under the OpenCode config or state directories.</li>
 <li>No code path reads an old location.</li>
 </ul>

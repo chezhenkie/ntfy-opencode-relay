@@ -7,16 +7,17 @@
 
 use std::fmt;
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::backend::Backend;
 use crate::config::{ConfigError, DeployConfig, Mode};
 use crate::platform::{
-    expected_portproxy, managed_addresses, netsh_show, parse_portproxy_show, portproxy_commands,
-    publish_spec, Platform, PlatformCommand, PortproxyEntry, LOOPBACK_ADDRESS,
+    container_target, expected_portproxy, managed_addresses, netsh_show, parse_portproxy_show,
+    portproxy_commands, publish_spec, Platform, PlatformCommand, PortproxyEntry, LOOPBACK_ADDRESS,
 };
 
 const PODMAN: &str = "podman";
@@ -25,7 +26,7 @@ const INSPECT_PORT_KEY: &str = "8080/tcp";
 #[derive(Debug)]
 pub enum DeployError {
     Config(ConfigError),
-    Unhealthy { port: u16, detail: String },
+    Unhealthy { target: SocketAddr, detail: String },
     Platform { program: String, detail: String },
     Io { detail: String },
 }
@@ -51,8 +52,8 @@ impl fmt::Display for DeployError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config(error) => f.write_str(&error.to_string()),
-            Self::Unhealthy { port, detail } => {
-                write!(f, "health: no 200 on 127.0.0.1:{port}/v1/health: {detail}")
+            Self::Unhealthy { target, detail } => {
+                write!(f, "health: no route to {target}/v1/health: {detail}")
             }
             Self::Platform { program, detail } => write!(f, "{program}: {detail}"),
             Self::Io { detail } => write!(f, "{detail}"),
@@ -100,10 +101,20 @@ impl HealthReply {
                 .and_then(|value| value.get("healthy").and_then(Value::as_bool))
                 == Some(true)
     }
+
+    /// The native front answers 503 with `"healthy":false` while the relay
+    /// holds ntfy asleep. That is the front working, not a broken route.
+    pub fn is_asleep(&self) -> bool {
+        self.code == 503
+            && serde_json::from_str::<Value>(&self.body)
+                .ok()
+                .and_then(|value| value.get("healthy").and_then(Value::as_bool))
+                == Some(false)
+    }
 }
 
 pub trait HealthProbe {
-    fn get(&self, port: u16) -> Result<HealthReply, String>;
+    fn get(&self, address: SocketAddr) -> Result<HealthReply, String>;
 }
 
 /// One plain HTTP/1.1 GET to the loopback health endpoint. No TLS and no
@@ -127,15 +138,13 @@ impl Default for TcpHealth {
 }
 
 impl HealthProbe for TcpHealth {
-    fn get(&self, port: u16) -> Result<HealthReply, String> {
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    fn get(&self, address: SocketAddr) -> Result<HealthReply, String> {
         let mut stream = TcpStream::connect_timeout(&address, self.timeout)
             .map_err(|error| format!("connect: {error}"))?;
         let _ = stream.set_read_timeout(Some(self.timeout));
         let _ = stream.set_write_timeout(Some(self.timeout));
-        let request = format!(
-            "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-        );
+        let request =
+            format!("GET /v1/health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
         stream
             .write_all(request.as_bytes())
             .map_err(|error| format!("write: {error}"))?;
@@ -206,6 +215,7 @@ fn parse_status_line(head: &str) -> Option<u16> {
 #[derive(Debug, Clone)]
 pub struct PlanSummary {
     pub platform: Platform,
+    pub backend: Backend,
     pub mode: Mode,
     pub base_url: String,
     pub container: String,
@@ -219,17 +229,32 @@ pub struct PlanSummary {
 pub struct Plan<'a> {
     pub config: &'a DeployConfig,
     pub platform: Platform,
+    pub backend: Backend,
     pub publish: String,
     pub env: [String; 2],
     pub portproxy: Vec<PortproxyEntry>,
     pub managed: Vec<String>,
+    /// Where the health probe connects: loopback for a container, the front
+    /// listener for a native root.
+    pub probe: SocketAddr,
 }
 
 impl<'a> Plan<'a> {
-    pub fn new(config: &'a DeployConfig, platform: Platform) -> Result<Self, ConfigError> {
+    pub fn new(
+        config: &'a DeployConfig,
+        platform: Platform,
+        backend: Backend,
+    ) -> Result<Self, ConfigError> {
         config.validate()?;
         config.base_url()?;
-        let publish = publish_spec(platform, config)?;
+        let probe = match backend {
+            Backend::Container => container_target(config),
+            Backend::Native { front } => validate_front(platform, config, front)?,
+        };
+        let publish = match backend {
+            Backend::Container => publish_spec(platform, config)?,
+            Backend::Native { front } => front.to_string(),
+        };
         let env = [
             format!("NTFY_BASE_URL={}", config.base_url),
             format!("NTFY_BEHIND_PROXY={}", config.behind_proxy),
@@ -237,16 +262,19 @@ impl<'a> Plan<'a> {
         Ok(Self {
             config,
             platform,
+            backend,
             publish,
             env,
-            portproxy: expected_portproxy(config),
+            portproxy: expected_portproxy(config, probe),
             managed: managed_addresses(config),
+            probe,
         })
     }
 
     pub fn summary(&self) -> PlanSummary {
         PlanSummary {
             platform: self.platform,
+            backend: self.backend,
             mode: self.config.mode,
             base_url: self.config.base_url.clone(),
             container: self.config.container.name.clone(),
@@ -258,7 +286,7 @@ impl<'a> Plan<'a> {
     }
 
     pub fn health_url(&self) -> String {
-        format!("http://127.0.0.1:{}/v1/health", self.config.port)
+        format!("http://{}/v1/health", self.probe)
     }
 
     /// The host a matching container must bind. Windows publishes inside the
@@ -347,14 +375,17 @@ impl<'a> Plan<'a> {
     }
 
     pub fn planned_lines(&self) -> Vec<String> {
-        let mut lines = vec![
-            format!("reuse check: {}", self.inspect_command()),
-            format!("image check: {}", self.image_inspect_command()),
-            format!("+ {}", self.stop_command()),
-            format!("+ {}", self.remove_command()),
-            format!("+ {}", self.run_command()),
-            format!("health: {}", self.health_url()),
-        ];
+        let mut lines = Vec::new();
+        if self.backend.is_native() {
+            lines.push(format!("health: {}", self.health_url()));
+        } else {
+            lines.push(format!("reuse check: {}", self.inspect_command()));
+            lines.push(format!("image check: {}", self.image_inspect_command()));
+            lines.push(format!("+ {}", self.stop_command()));
+            lines.push(format!("+ {}", self.remove_command()));
+            lines.push(format!("+ {}", self.run_command()));
+            lines.push(format!("health: {}", self.health_url()));
+        }
         if self.platform == Platform::Windows {
             for entry in &self.portproxy {
                 lines.push(format!("portproxy: ensure {entry}"));
@@ -365,10 +396,40 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// The native front must be loopback on the deploy port. Windows forwards to
+/// it with a v4tov6 rule, so it must be IPv6 and must not hold the IPv4
+/// loopback address the portproxy binds.
+fn validate_front(
+    platform: Platform,
+    config: &DeployConfig,
+    front: SocketAddr,
+) -> Result<SocketAddr, ConfigError> {
+    if front.port() != config.port {
+        return Err(ConfigError::new(format!(
+            "config: front.listen port {} must match port {}",
+            front.port(),
+            config.port
+        )));
+    }
+    if !front.ip().is_loopback() {
+        return Err(ConfigError::new(format!(
+            "config: front.listen {front} must be a loopback address"
+        )));
+    }
+    if platform == Platform::Windows && !front.is_ipv6() {
+        return Err(ConfigError::new(format!(
+            "config: front.listen {front} must be [::1]:{} on Windows; the portproxy is v4tov6",
+            config.port
+        )));
+    }
+    Ok(front)
+}
+
 pub struct Deployer {
     runner: Arc<dyn crate::runner::CommandRunner>,
     probe: Arc<dyn HealthProbe>,
     platform: Platform,
+    backend: Backend,
     retry: HealthRetry,
 }
 
@@ -377,27 +438,34 @@ impl Deployer {
         runner: Arc<dyn crate::runner::CommandRunner>,
         probe: Arc<dyn HealthProbe>,
         platform: Platform,
+        backend: Backend,
         retry: HealthRetry,
     ) -> Self {
         Self {
             runner,
             probe,
             platform,
+            backend,
             retry,
         }
     }
 
     pub fn apply(&self, config: &DeployConfig, dry_run: bool) -> Result<Report, DeployError> {
-        let plan = Plan::new(config, self.platform)?;
+        let plan = Plan::new(config, self.platform, self.backend)?;
         if dry_run {
             return Ok(Report {
                 summary: plan.summary(),
                 health: None,
+                asleep: false,
                 state: ApplyState::Planned,
                 commands: plan.planned_lines(),
                 warnings: Vec::new(),
                 dry_run: true,
             });
+        }
+
+        if plan.backend.is_native() {
+            return self.apply_native(&plan);
         }
 
         let info = self.inspect(&plan)?;
@@ -420,8 +488,8 @@ impl Deployer {
         let healthy = reusable
             && self
                 .probe
-                .get(config.port)
-                .is_ok_and(|reply| reply.code == 200);
+                .get(plan.probe)
+                .is_ok_and(|reply| reply.is_healthy());
         let mut commands = Vec::new();
         let state = if healthy {
             ApplyState::Reused
@@ -450,7 +518,7 @@ impl Deployer {
             }
         }
 
-        let health = self.wait_healthy(plan.config.port)?;
+        let health = self.wait_healthy(plan.probe)?;
 
         if self.platform == Platform::Windows {
             let current = self.show_portproxy()?;
@@ -465,9 +533,48 @@ impl Deployer {
         Ok(Report {
             summary: plan.summary(),
             health: Some(health),
+            asleep: false,
             state,
             commands,
             warnings,
+            dry_run: false,
+        })
+    }
+
+    /// Native: the relay owns ntfy and the front, so there is nothing to
+    /// create. Deploy reconciles the Windows route and takes the front's
+    /// answer; a 503 with `"healthy":false` is the front holding ntfy asleep.
+    fn apply_native(&self, plan: &Plan<'_>) -> Result<Report, DeployError> {
+        let mut commands = Vec::new();
+        if self.platform == Platform::Windows {
+            let current = self.show_portproxy()?;
+            let loopback = &plan.portproxy[..1];
+            let managed = [LOOPBACK_ADDRESS.to_string()];
+            for command in portproxy_commands(&current, loopback, &managed, plan.config.port) {
+                self.execute(&command)?;
+                commands.push(command.to_string());
+            }
+        }
+
+        let health = self.wait_front(plan.probe)?;
+
+        if self.platform == Platform::Windows {
+            let current = self.show_portproxy()?;
+            for command in
+                portproxy_commands(&current, &plan.portproxy, &plan.managed, plan.config.port)
+            {
+                self.execute(&command)?;
+                commands.push(command.to_string());
+            }
+        }
+
+        Ok(Report {
+            summary: plan.summary(),
+            health: Some(health.code),
+            asleep: health.is_asleep(),
+            state: ApplyState::Routed,
+            commands,
+            warnings: Vec::new(),
             dry_run: false,
         })
     }
@@ -522,12 +629,12 @@ impl Deployer {
         Ok(())
     }
 
-    fn wait_healthy(&self, port: u16) -> Result<u16, DeployError> {
+    fn wait_healthy(&self, target: SocketAddr) -> Result<u16, DeployError> {
         let attempts = self.retry.attempts.max(1);
         let mut detail = String::from("no attempt");
         for attempt in 0..attempts {
-            match self.probe.get(port) {
-                Ok(reply) if reply.code == 200 => return Ok(200),
+            match self.probe.get(target) {
+                Ok(reply) if reply.is_healthy() => return Ok(reply.code),
                 Ok(reply) => detail = format!("HTTP {}", reply.code),
                 Err(error) => detail = error,
             }
@@ -535,7 +642,25 @@ impl Deployer {
                 std::thread::sleep(self.retry.interval);
             }
         }
-        Err(DeployError::Unhealthy { port, detail })
+        Err(DeployError::Unhealthy { target, detail })
+    }
+
+    /// The front is the route while ntfy sleeps: a valid health body at any
+    /// status settles it. A foreign listener with a plain 503 does not.
+    fn wait_front(&self, target: SocketAddr) -> Result<HealthReply, DeployError> {
+        let attempts = self.retry.attempts.max(1);
+        let mut detail = String::from("no attempt");
+        for attempt in 0..attempts {
+            match self.probe.get(target) {
+                Ok(reply) if reply.is_healthy() || reply.is_asleep() => return Ok(reply),
+                Ok(reply) => detail = format!("HTTP {}", reply.code),
+                Err(error) => detail = error,
+            }
+            if attempt + 1 < attempts && !self.retry.interval.is_zero() {
+                std::thread::sleep(self.retry.interval);
+            }
+        }
+        Err(DeployError::Unhealthy { target, detail })
     }
 }
 
@@ -544,12 +669,16 @@ pub enum ApplyState {
     Planned,
     Reused,
     Recreated,
+    /// A native root: the route was reconciled and no container exists.
+    Routed,
 }
 
 #[derive(Debug, Clone)]
 pub struct Report {
     pub summary: PlanSummary,
     pub health: Option<u16>,
+    /// The native front answered 503 with `"healthy":false`.
+    pub asleep: bool,
     pub state: ApplyState,
     pub commands: Vec<String>,
     /// Conditions that changed the decision without failing the run.
@@ -763,8 +892,10 @@ fn clip(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::Backend;
     use crate::config::DeployConfig;
     use crate::test_support::{FakeProbe, FakeRunner};
+    use std::net::Ipv4Addr;
 
     const SHOW_LOOPBACK: &str = "
 Listen on ipv4:             Connect to ipv6:
@@ -804,7 +935,8 @@ Address         Port        Address         Port
     #[test]
     fn the_probe_reads_the_health_body() {
         let port = serve_health("{\"healthy\":true,\"role\":\"active\"}");
-        let reply = TcpHealth::new().get(port).unwrap();
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let reply = TcpHealth::new().get(address).unwrap();
         assert_eq!(reply.code, 200);
         assert!(reply.is_healthy());
     }
@@ -812,9 +944,30 @@ Address         Port        Address         Port
     #[test]
     fn a_200_with_healthy_false_is_not_a_healthy_reply() {
         let port = serve_health("{\"healthy\":false}");
-        let reply = TcpHealth::new().get(port).unwrap();
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let reply = TcpHealth::new().get(address).unwrap();
         assert_eq!(reply.code, 200);
         assert!(!reply.is_healthy());
+    }
+
+    #[test]
+    fn a_503_with_healthy_false_is_the_asleep_front() {
+        let asleep = HealthReply {
+            code: 503,
+            body: "{\"healthy\":false}".to_string(),
+        };
+        assert!(asleep.is_asleep());
+        assert!(!asleep.is_healthy());
+        let unavailable = HealthReply {
+            code: 503,
+            body: "ntfy is asleep; retry later".to_string(),
+        };
+        assert!(!unavailable.is_asleep());
+        let unhealthy = HealthReply {
+            code: 200,
+            body: "{\"healthy\":false}".to_string(),
+        };
+        assert!(!unhealthy.is_asleep());
     }
 
     fn config(mode: &str, base_url: &str) -> DeployConfig {
@@ -884,6 +1037,37 @@ Address         Port        Address         Port
             runner,
             probe,
             platform,
+            Backend::Container,
+            HealthRetry {
+                attempts: 3,
+                interval: Duration::ZERO,
+            },
+        )
+    }
+
+    fn native_backend() -> Backend {
+        Backend::Native {
+            front: "[::1]:8810".parse().unwrap(),
+        }
+    }
+
+    fn linux_native_backend() -> Backend {
+        Backend::Native {
+            front: "127.0.0.1:8810".parse().unwrap(),
+        }
+    }
+
+    fn native_deployer(
+        runner: Arc<FakeRunner>,
+        probe: Arc<FakeProbe>,
+        platform: Platform,
+        backend: Backend,
+    ) -> Deployer {
+        Deployer::new(
+            runner,
+            probe,
+            platform,
+            backend,
             HealthRetry {
                 attempts: 3,
                 interval: Duration::ZERO,
@@ -1204,5 +1388,117 @@ Address         Port        Address         Port
     fn status_line_parsing() {
         assert_eq!(parse_status_line("HTTP/1.1 200 OK\r\n"), Some(200));
         assert_eq!(parse_status_line("nope"), None);
+    }
+
+    #[test]
+    fn a_native_dry_run_plans_the_route_and_runs_nothing() {
+        let config = config("vpn", "http://100.64.0.10:8810");
+        let runner = Arc::new(FakeRunner::new());
+        let probe = Arc::new(FakeProbe::always(200));
+        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
+        let report = deployer.apply(&config, true).unwrap();
+        assert_eq!(report.state, ApplyState::Planned);
+        assert_eq!(report.summary.backend, native_backend());
+        assert_eq!(report.summary.publish, "[::1]:8810");
+        assert!(report
+            .commands
+            .iter()
+            .any(|line| line.contains("health: http://[::1]:8810/v1/health")));
+        assert!(!report.commands.iter().any(|line| line.contains("podman")));
+        assert_eq!(runner.count(), 0);
+    }
+
+    #[test]
+    fn a_native_apply_reconciles_the_route_without_podman() {
+        let config = config("vpn", "http://100.64.0.10:8810");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show(SHOW_LOOPBACK);
+        let probe = Arc::new(FakeProbe::always(200));
+        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
+        let report = deployer.apply(&config, false).unwrap();
+        assert_eq!(report.state, ApplyState::Routed);
+        assert_eq!(report.health, Some(200));
+        assert!(!report.asleep);
+        let calls = runner.calls();
+        assert!(calls.iter().all(|(program, _)| program == "netsh"));
+        assert!(report
+            .commands
+            .iter()
+            .any(|line| line.contains("add v4tov6") && line.contains("listenaddress=100.64.0.10")));
+    }
+
+    #[test]
+    fn a_native_apply_accepts_the_asleep_front() {
+        let config = config("proxy", "https://ntfy.example.ts.net");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show(SHOW_LOOPBACK);
+        let probe = Arc::new(FakeProbe::always_body(503, "{\"healthy\":false}"));
+        let deployer = native_deployer(runner, probe, Platform::Windows, native_backend());
+        let report = deployer.apply(&config, false).unwrap();
+        assert_eq!(report.state, ApplyState::Routed);
+        assert_eq!(report.health, Some(503));
+        assert!(report.asleep);
+    }
+
+    #[test]
+    fn a_native_apply_with_no_front_answer_exits_3() {
+        let config = config("proxy", "https://ntfy.example.ts.net");
+        let runner = Arc::new(FakeRunner::new());
+        runner.set_show(SHOW_LOOPBACK);
+        let deployer = native_deployer(
+            runner,
+            Arc::new(FakeProbe::always(500)),
+            Platform::Windows,
+            native_backend(),
+        );
+        let error = deployer.apply(&config, false).unwrap_err();
+        assert_eq!(error.exit_code(), 3);
+    }
+
+    #[test]
+    fn a_native_front_on_another_port_is_refused() {
+        let config = config("proxy", "https://ntfy.example.ts.net");
+        let backend = Backend::Native {
+            front: "[::1]:8811".parse().unwrap(),
+        };
+        let deployer = native_deployer(
+            Arc::new(FakeRunner::new()),
+            Arc::new(FakeProbe::always(200)),
+            Platform::Windows,
+            backend,
+        );
+        let error = deployer.apply(&config, true).unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("must match port"), "{error}");
+    }
+
+    #[test]
+    fn windows_needs_the_ipv6_front_for_the_portproxy() {
+        let config = config("proxy", "https://ntfy.example.ts.net");
+        let deployer = native_deployer(
+            Arc::new(FakeRunner::new()),
+            Arc::new(FakeProbe::always(200)),
+            Platform::Windows,
+            linux_native_backend(),
+        );
+        let error = deployer.apply(&config, true).unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("[::1]:8810"), "{error}");
+    }
+
+    #[test]
+    fn a_linux_native_apply_creates_no_route_rows() {
+        let config = config("lan", "http://192.168.1.20:8810");
+        let runner = Arc::new(FakeRunner::new());
+        let deployer = native_deployer(
+            runner.clone(),
+            Arc::new(FakeProbe::always(200)),
+            Platform::Linux,
+            linux_native_backend(),
+        );
+        let report = deployer.apply(&config, false).unwrap();
+        assert_eq!(report.state, ApplyState::Routed);
+        assert!(report.commands.is_empty());
+        assert_eq!(runner.count(), 0);
     }
 }

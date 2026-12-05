@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ntfy_relay_deploy::backend::{self, Backend};
 use ntfy_relay_deploy::config::DeployConfig;
 use ntfy_relay_deploy::deploy::{ApplyState, Deployer, HealthRetry, Report, TcpHealth};
 use ntfy_relay_deploy::install::{self, InstallPaths};
@@ -89,10 +90,20 @@ fn dispatch() -> i32 {
             return 2;
         }
     };
+    // The shape lives in the relay config beside the running binary, not next
+    // to an explicit `--config` path: apply and status act on this root.
+    let backend = match backend::detect(install_root().as_deref()) {
+        Ok(backend) => backend,
+        Err(error) => {
+            eprintln!("FAIL {error}");
+            return 2;
+        }
+    };
     let deployer = Deployer::new(
         Arc::new(SystemRunner),
         Arc::new(TcpHealth::new()),
         Platform::current(),
+        backend,
         HealthRetry::default(),
     );
     if command == "apply" {
@@ -114,6 +125,7 @@ fn dispatch() -> i32 {
             &TcpHealth::new(),
             Platform::current(),
             &config,
+            backend,
         ) {
             Ok(report) => {
                 let code = if report.ok { 0 } else { 3 };
@@ -303,15 +315,19 @@ fn install_paths(platform: Platform) -> Result<InstallPaths, String> {
 
 /// `NTFY_RELAY_HOME` for tests and staging, else the directory that holds the
 /// running binary. No home-directory fallback.
-fn default_config_path() -> Result<PathBuf, String> {
+fn install_root() -> Option<PathBuf> {
     if let Some(value) = std::env::var_os("NTFY_RELAY_HOME") {
         if !value.is_empty() {
-            return Ok(PathBuf::from(value).join(CONFIG_FILE));
+            return Some(PathBuf::from(value));
         }
     }
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from))
+}
+
+fn default_config_path() -> Result<PathBuf, String> {
+    install_root()
         .map(|root| root.join(CONFIG_FILE))
         .ok_or_else(|| "cannot determine the install root".to_string())
 }
@@ -427,9 +443,18 @@ fn print_report(report: &Report) {
     println!("mode: {}", summary.mode.as_str());
     println!("base url: {}", summary.base_url);
     println!("platform: {}", summary.platform.as_str());
-    println!("container: {} ({})", summary.container, summary.image);
-    println!("publish: {}", summary.publish);
-    println!("env: {} {}", summary.env[0], summary.env[1]);
+    match summary.backend {
+        Backend::Container => {
+            println!("backend: container");
+            println!("container: {} ({})", summary.container, summary.image);
+            println!("publish: {}", summary.publish);
+            println!("env: {} {}", summary.env[0], summary.env[1]);
+        }
+        Backend::Native { .. } => {
+            println!("backend: native");
+            println!("front: {}", summary.publish);
+        }
+    }
     if report.dry_run {
         println!("dry-run: no changes");
         for line in &report.commands {
@@ -438,12 +463,17 @@ fn print_report(report: &Report) {
         return;
     }
     match report.state {
+        ApplyState::Routed => println!("route: applied"),
         ApplyState::Reused => println!("container state: reused"),
         ApplyState::Recreated => println!("container state: recreated"),
         ApplyState::Planned => println!("container state: planned"),
     }
     if let Some(code) = report.health {
-        println!("health: {code}");
+        if report.asleep {
+            println!("health: {code} (asleep)");
+        } else {
+            println!("health: {code}");
+        }
     }
     for entry in &summary.portproxy {
         println!("portproxy: {entry}");
@@ -462,12 +492,25 @@ fn print_status(report: &StatusReport) {
     println!("mode: {}", summary.mode.as_str());
     println!("base url: {}", summary.base_url);
     println!("platform: {}", summary.platform.as_str());
-    match report.container.image() {
-        Some(image) => println!("container: {} ({image})", report.container.label()),
-        None => println!("container: {}", report.container.label()),
+    match summary.backend {
+        Backend::Container => {
+            println!("backend: container");
+            match report.container.as_ref() {
+                Some(container) => match container.image() {
+                    Some(image) => println!("container: {} ({image})", container.label()),
+                    None => println!("container: {}", container.label()),
+                },
+                None => println!("container: absent"),
+            }
+            println!("publish: {}", summary.publish);
+        }
+        Backend::Native { .. } => {
+            println!("backend: native");
+            println!("front: {}", summary.publish);
+        }
     }
-    println!("publish: {}", summary.publish);
     match report.health {
+        Some(code) if report.asleep => println!("health: {code} (asleep)"),
         Some(code) => println!("health: {code}"),
         None => println!("health: unreachable"),
     }

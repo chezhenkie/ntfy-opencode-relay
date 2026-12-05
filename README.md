@@ -35,7 +35,7 @@ Four binaries ship for each platform. Only `ntfy-relay` stays running; the other
 
 | binary | what it does |
 |---|---|
-| `ntfy-deploy` | installs the stack into its root, places the pinned ntfy binary, writes the configs, and switches the network mode; the container shape also creates or updates the container |
+| `ntfy-deploy` | installs the stack into its root, places the pinned ntfy binary, writes the configs, and switches the network mode; it creates or updates a container, or on a native root reconciles the route to the relay front |
 | `ntfy-auth` | creates the `phone` user, the wildcard row and the token file |
 | `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and plans a mode |
 

@@ -4,16 +4,15 @@
 //! command runner performs the result; tests cover both platforms on any host.
 
 use std::fmt;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::config::{ConfigError, DeployConfig, Mode};
 
 /// Port ntfy listens on inside the container.
 pub const CONTAINER_PORT: u16 = 8080;
-/// Windows loopback bridge listener used by the TLS terminator and the relay.
+/// Listen on ipv4: the Windows portproxy forwards to the IPv6 loopback the
+/// container or the front listens on.
 pub const LOOPBACK_ADDRESS: &str = "127.0.0.1";
-/// IPv6 target inside WSL; the Windows portproxy forwards to it.
-pub const WSL_TARGET_ADDRESS: &str = "::1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -96,22 +95,29 @@ pub fn publish_spec(platform: Platform, config: &DeployConfig) -> Result<String,
     }
 }
 
-/// Portproxy rules that must exist for the mode. The loopback bridge stays in
-/// every mode; only `vpn` adds the VPN listener.
-pub fn expected_portproxy(config: &DeployConfig) -> Vec<PortproxyEntry> {
+/// The container shape publishes inside WSL, so the Windows portproxy connects
+/// to the VM's IPv6 loopback. The native front supplies its own address.
+pub fn container_target(config: &DeployConfig) -> SocketAddr {
+    SocketAddr::from((Ipv6Addr::LOCALHOST, config.port))
+}
+
+/// Portproxy rules that must exist for the mode, forwarding to `target`. The
+/// loopback bridge stays in every mode; only `vpn` adds the VPN listener. The
+/// front and the container both listen on the deploy port.
+pub fn expected_portproxy(config: &DeployConfig, target: SocketAddr) -> Vec<PortproxyEntry> {
     let mut entries = vec![PortproxyEntry {
         listen_address: LOOPBACK_ADDRESS.to_string(),
         listen_port: config.port,
-        connect_address: WSL_TARGET_ADDRESS.to_string(),
-        connect_port: config.port,
+        connect_address: target.ip().to_string(),
+        connect_port: target.port(),
     }];
     if config.mode == Mode::Vpn {
         if let Some(vpn) = config.vpn_ip() {
             entries.push(PortproxyEntry {
                 listen_address: vpn.to_string(),
                 listen_port: config.port,
-                connect_address: WSL_TARGET_ADDRESS.to_string(),
-                connect_port: config.port,
+                connect_address: target.ip().to_string(),
+                connect_port: target.port(),
             });
         }
     }
@@ -286,20 +292,25 @@ Address         Port        Address         Port
         assert_eq!(publish_spec(Platform::Linux, &lan).unwrap(), "8810:8080");
     }
 
+    fn rules(config: &DeployConfig) -> Vec<PortproxyEntry> {
+        expected_portproxy(config, container_target(config))
+    }
+
     #[test]
     fn expected_rules_follow_the_mode() {
         let proxy = config("proxy", "https://ntfy.example.ts.net");
-        let expected = expected_portproxy(&proxy);
+        let expected = rules(&proxy);
         assert_eq!(expected.len(), 1);
         assert_eq!(expected[0].listen_address, "127.0.0.1");
+        assert_eq!(expected[0].connect_address, "::1");
 
         let vpn = config("vpn", "http://100.64.0.10:8810");
-        let expected = expected_portproxy(&vpn);
+        let expected = rules(&vpn);
         assert_eq!(expected.len(), 2);
         assert_eq!(expected[1].listen_address, "100.64.0.10");
 
         let lan = config("lan", "http://192.168.1.20:8810");
-        assert_eq!(expected_portproxy(&lan).len(), 1);
+        assert_eq!(rules(&lan).len(), 1);
     }
 
     #[test]
@@ -316,7 +327,7 @@ Address         Port        Address         Port
         let proxy = config("proxy", "https://ntfy.example.ts.net");
         let commands = portproxy_commands(
             &parse_portproxy_show(SHOW),
-            &expected_portproxy(&proxy),
+            &rules(&proxy),
             &managed_addresses(&proxy),
             proxy.port,
         );
@@ -332,7 +343,7 @@ Address         Port        Address         Port
         let vpn = config("vpn", "http://100.64.0.10:8810");
         let commands = portproxy_commands(
             &parse_portproxy_show(""),
-            &expected_portproxy(&vpn),
+            &rules(&vpn),
             &managed_addresses(&vpn),
             vpn.port,
         );
@@ -348,7 +359,7 @@ Address         Port        Address         Port
         let lan = config("lan", "http://192.168.1.20:8810");
         let commands = portproxy_commands(
             &parse_portproxy_show(SHOW),
-            &expected_portproxy(&lan),
+            &rules(&lan),
             &managed_addresses(&lan),
             lan.port,
         );
@@ -361,7 +372,7 @@ Address         Port        Address         Port
         let vpn = config("vpn", "http://100.64.0.10:8810");
         let commands = portproxy_commands(
             &parse_portproxy_show(SHOW),
-            &expected_portproxy(&vpn),
+            &rules(&vpn),
             &managed_addresses(&vpn),
             vpn.port,
         );
@@ -374,7 +385,7 @@ Address         Port        Address         Port
         let proxy = config("proxy", "https://ntfy.example.ts.net");
         let commands = portproxy_commands(
             &parse_portproxy_show(text),
-            &expected_portproxy(&proxy),
+            &rules(&proxy),
             &managed_addresses(&proxy),
             proxy.port,
         );

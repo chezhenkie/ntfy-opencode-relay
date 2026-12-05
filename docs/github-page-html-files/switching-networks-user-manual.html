@@ -324,18 +324,18 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local network. The tool is <code>ntfy-deploy</code>, which sits beside the relay and never touches it. Install and first-run steps are in <a href="operations.html">operations.md</a>; the phone side is in <a href="phone-app-user-manual.html">phone-app-user-manual.md</a>.</p>
 <h2><span class="num">1</span>1. What a switch does</h2>
 <div class="rule"></div>
-<p><code>ntfy-deploy mode</code> detects the network paths that exist on this host, rewrites <code>ntfy-deploy.json</code> for the one you pick, recreates the container with that base URL, and prints the phone URL. The file must already exist; <code>mode</code> does not create it.</p>
+<p><code>ntfy-deploy mode</code> detects the network paths that exist on this host, rewrites <code>ntfy-deploy.json</code> for the one you pick, applies it, and prints the phone URL. The file must already exist; <code>mode</code> does not create it. On a container root the apply recreates the container with the new base URL. On a native root the relay owns ntfy and the front, and the apply only reconciles the network rule around them.</p>
 <table><thead><tr><th></th><th>proxy (Tailscale)</th><th>vpn (Nord Meshnet)</th><th>lan</th></tr></thead><tbody>
 <tr><td>server URL</td><td><code>https://&lt;name&gt;</code></td><td><code>http://&lt;private ip&gt;:8810</code></td><td><code>http://&lt;lan ip&gt;:8810</code></td></tr>
 <tr><td>TLS terminator</td><td>required</td><td>not used</td><td>not used</td></tr>
 <tr><td>Windows portproxy</td><td>loopback</td><td>loopback plus the mesh address</td><td>loopback</td></tr>
 <tr><td>phone network</td><td>tailnet</td><td>Meshnet</td><td>same LAN</td></tr>
 </tbody></table>
-<p>A switch does not rebuild the image, restart the relay, change the token, or edit the relay config. The container is replaced, which takes a few seconds; the cache volume and all messages survive. The relay keeps talking to <code>http://127.0.0.1:8810</code> through the whole switch.</p>
+<p>A switch does not rebuild the image, restart the relay, change the token, or edit the relay config. On a container root the container is replaced, which takes a few seconds; the cache volume and all messages survive. On a native root nothing is replaced: the relay keeps its ntfy child and the front on 8810, and only the Windows portproxy and the base URL change. The relay&#39;s own server address stays on the backend port in both shapes.</p>
 <h2><span class="num">2</span>2. Before you start</h2>
 <div class="rule"></div>
 <ul>
-<li>The relay is running and <code>curl.exe -sS http://127.0.0.1:8810/v1/health</code> returns 200.</li>
+<li>The relay is running and <code>curl.exe -sS http://127.0.0.1:8810/v1/health</code> returns 200; on a native root that is asleep it returns 503 with <code>&quot;healthy&quot;:false</code>, which still means the front is up.</li>
 <li>Exactly one private network is active on the host: Tailscale or Nord Meshnet. Both use <code>100.64/10</code>, and two routes over that range make the phone path unpredictable.</li>
 <li>On Windows, open an elevated PowerShell. The portproxy step uses <code>netsh</code> and fails with exit 4 without administrator rights.</li>
 <li>The phone is on the same private network and you can reach its ntfy settings.</li>
@@ -359,19 +359,20 @@ pre code{background:none;color:inherit;border:0;padding:0}
 
 select 1-3 or press Enter to cancel:</code></pre>
 <p>An empty line cancels and writes nothing. A path is listed only when its address exists, so a stopped VPN is simply absent.</p>
-<p>After the pick it prints the written config path, the apply report, and the phone URL:</p>
+<p>After the pick it prints the written config path, the apply report, and the phone URL. A native root looks like this:</p>
 <pre><code>config written: %LOCALAPPDATA%\ntfy-relay\ntfy-deploy.json
 mode: proxy
 base url: https://ntfy.example.ts.net
-container: ntfy (localhost/ntfy:server)
-publish: 8810:8080
-container state: recreated
+platform: windows
+backend: native
+front: [::1]:8810
+route: applied
 health: 200
 portproxy: 127.0.0.1:8810 -&gt; ::1:8810
 result: applied
 phone server URL: https://ntfy.example.ts.net
 set this URL in the app if it changed; the token stays the same.</code></pre>
-<p><code>container state: reused</code> means the running container already matched, so nothing was replaced. The sample is abridged: a real run also prints <code>platform: &lt;name&gt;</code>, an <code>env: NTFY_BASE_URL=... NTFY_BEHIND_PROXY=...</code> line, and one <code>changed:</code> line per rule it writes.</p>
+<p><code>health: 503 (asleep)</code> means the relay is holding ntfy down until the next publish; the route is still healthy and the phone wakes it. A container root prints <code>backend: container</code>, the <code>container:</code> and <code>publish:</code> lines, the <code>env:</code> pair, and <code>container state: reused</code> or <code>recreated</code> instead of <code>route: applied</code>. The sample is abridged: a real run also prints one <code>changed:</code> line per rule it writes.</p>
 <h2><span class="num">5</span>5. Switch with a name</h2>
 <div class="rule"></div>
 <p>Named targets skip the menu and are safe in a script:</p>
@@ -395,7 +396,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <h2><span class="num">7</span>7. Check and roll back</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
-<p><code>status</code> prints mode, base URL, container, publish, health, and the active portproxy or listener. Exit 0 means the container runs, loopback health is 200, and the rules the mode requires exist: on Windows the portproxy entries, on Linux the publish binding. Exit 3 means one of those is missing.</p>
+<p><code>status</code> prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with <code>&quot;healthy&quot;:false</code> as a healthy route. Exit 0 means the active shape is up and the rules the mode requires exist: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.</p>
 <p>Rolling back is the same command with the other path, for example <code>mode tailscale</code> after a Nord session. Going back to proxy removes the mesh portproxy entry. The relay pid and the token do not change.</p>
 <h2><span class="num">8</span>8. When it fails</h2>
 <div class="rule"></div>
@@ -403,16 +404,17 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <tr><td><code>no network path detected</code></td><td>no VPN connected, no LAN address</td><td>connect the VPN, or check <code>ipconfig</code>; every path needs an address</td></tr>
 <tr><td>target exited 2 as unavailable</td><td>that VPN is down</td><td>connect it, then rerun with no target to see what is listed</td></tr>
 <tr><td><code>FAIL ... netsh ...</code> exit 4</td><td>shell is not elevated</td><td>rerun from PowerShell started as administrator</td></tr>
-<tr><td><code>Cannot connect to Podman</code> exit 4</td><td>the Podman machine is down</td><td>run <code>podman machine start</code>, then rerun the switch</td></tr>
+<tr><td><code>Cannot connect to Podman</code> exit 4</td><td>a container root and the Podman machine is down</td><td>run <code>podman machine start</code>, then rerun the switch</td></tr>
 <tr><td>the phone cannot connect, health is 200</td><td>phone URL or firewall</td><td>check the URL, then allow inbound TCP 8810 on the private interface</td></tr>
+<tr><td><code>status</code> prints <code>health: 503 (asleep)</code></td><td>the relay stopped ntfy after its idle window</td><td>send one phone message or publish; an authenticated write wakes it</td></tr>
 <tr><td>both <code>tailscale</code> and <code>nord</code> are listed</td><td>both VPNs are up</td><td>disconnect one; the note on the Nord entry says the same</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td><code>baseUrl</code> does not match the phone&#39;s network</td><td>switch to the path the phone is on; links follow <code>baseUrl</code></td></tr>
 <tr><td><code>status</code> exits 3 in vpn mode</td><td>the mesh portproxy entry is absent</td><td>run <code>apply</code> in an elevated shell; nothing else is wrong</td></tr>
 </tbody></table>
-<p>If a switch writes a config and then fails at the health wait, the container is down but the config names the new path. Fix the cause, then run <code>apply</code> again; there is no separate undo step. The switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4.</p>
+<p>If a switch writes a config and then fails at the health wait, the server is down but the config names the new path. Fix the cause, then run <code>apply</code> again; there is no separate undo step. A container switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4. A native switch runs no podman command; it fails only on the portproxy or the front.</p>
 <h2><span class="num">9</span>9. Exit codes</h2>
 <div class="rule"></div>
-<p><code>0</code> ok. <code>2</code> invalid config, unknown argument, or unavailable path. <code>3</code> container unhealthy after a switch. <code>4</code> a platform command failed, most often <code>netsh</code> without elevation.</p>
+<p><code>0</code> ok. <code>2</code> invalid config, unknown argument, or unavailable path. <code>3</code> unhealthy: the container is down or the front does not answer. <code>4</code> a platform command failed, most often <code>netsh</code> without elevation.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

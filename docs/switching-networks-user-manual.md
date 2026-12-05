@@ -4,7 +4,7 @@ How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local ne
 
 ## 1. What a switch does
 
-`ntfy-deploy mode` detects the network paths that exist on this host, rewrites `ntfy-deploy.json` for the one you pick, recreates the container with that base URL, and prints the phone URL. The file must already exist; `mode` does not create it.
+`ntfy-deploy mode` detects the network paths that exist on this host, rewrites `ntfy-deploy.json` for the one you pick, applies it, and prints the phone URL. The file must already exist; `mode` does not create it. On a container root the apply recreates the container with the new base URL. On a native root the relay owns ntfy and the front, and the apply only reconciles the network rule around them.
 
 | | proxy (Tailscale) | vpn (Nord Meshnet) | lan |
 |---|---|---|---|
@@ -13,11 +13,11 @@ How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local ne
 | Windows portproxy | loopback | loopback plus the mesh address | loopback |
 | phone network | tailnet | Meshnet | same LAN |
 
-A switch does not rebuild the image, restart the relay, change the token, or edit the relay config. The container is replaced, which takes a few seconds; the cache volume and all messages survive. The relay keeps talking to `http://127.0.0.1:8810` through the whole switch.
+A switch does not rebuild the image, restart the relay, change the token, or edit the relay config. On a container root the container is replaced, which takes a few seconds; the cache volume and all messages survive. On a native root nothing is replaced: the relay keeps its ntfy child and the front on 8810, and only the Windows portproxy and the base URL change. The relay's own server address stays on the backend port in both shapes.
 
 ## 2. Before you start
 
-- The relay is running and `curl.exe -sS http://127.0.0.1:8810/v1/health` returns 200.
+- The relay is running and `curl.exe -sS http://127.0.0.1:8810/v1/health` returns 200; on a native root that is asleep it returns 503 with `"healthy":false`, which still means the front is up.
 - Exactly one private network is active on the host: Tailscale or Nord Meshnet. Both use `100.64/10`, and two routes over that range make the phone path unpredictable.
 - On Windows, open an elevated PowerShell. The portproxy step uses `netsh` and fails with exit 4 without administrator rights.
 - The phone is on the same private network and you can reach its ntfy settings.
@@ -53,15 +53,16 @@ select 1-3 or press Enter to cancel:
 
 An empty line cancels and writes nothing. A path is listed only when its address exists, so a stopped VPN is simply absent.
 
-After the pick it prints the written config path, the apply report, and the phone URL:
+After the pick it prints the written config path, the apply report, and the phone URL. A native root looks like this:
 
 ```
 config written: %LOCALAPPDATA%\ntfy-relay\ntfy-deploy.json
 mode: proxy
 base url: https://ntfy.example.ts.net
-container: ntfy (localhost/ntfy:server)
-publish: 8810:8080
-container state: recreated
+platform: windows
+backend: native
+front: [::1]:8810
+route: applied
 health: 200
 portproxy: 127.0.0.1:8810 -> ::1:8810
 result: applied
@@ -69,7 +70,7 @@ phone server URL: https://ntfy.example.ts.net
 set this URL in the app if it changed; the token stays the same.
 ```
 
-`container state: reused` means the running container already matched, so nothing was replaced. The sample is abridged: a real run also prints `platform: <name>`, an `env: NTFY_BASE_URL=... NTFY_BEHIND_PROXY=...` line, and one `changed:` line per rule it writes.
+`health: 503 (asleep)` means the relay is holding ntfy down until the next publish; the route is still healthy and the phone wakes it. A container root prints `backend: container`, the `container:` and `publish:` lines, the `env:` pair, and `container state: reused` or `recreated` instead of `route: applied`. The sample is abridged: a real run also prints one `changed:` line per rule it writes.
 
 ## 5. Switch with a name
 
@@ -111,7 +112,7 @@ On the Tailscale path the app reconnects over `wss://`; on the other two it uses
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-`status` prints mode, base URL, container, publish, health, and the active portproxy or listener. Exit 0 means the container runs, loopback health is 200, and the rules the mode requires exist: on Windows the portproxy entries, on Linux the publish binding. Exit 3 means one of those is missing.
+`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. Exit 0 means the active shape is up and the rules the mode requires exist: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
 
 Rolling back is the same command with the other path, for example `mode tailscale` after a Nord session. Going back to proxy removes the mesh portproxy entry. The relay pid and the token do not change.
 
@@ -122,14 +123,15 @@ Rolling back is the same command with the other path, for example `mode tailscal
 | `no network path detected` | no VPN connected, no LAN address | connect the VPN, or check `ipconfig`; every path needs an address |
 | target exited 2 as unavailable | that VPN is down | connect it, then rerun with no target to see what is listed |
 | `FAIL ... netsh ...` exit 4 | shell is not elevated | rerun from PowerShell started as administrator |
-| `Cannot connect to Podman` exit 4 | the Podman machine is down | run `podman machine start`, then rerun the switch |
+| `Cannot connect to Podman` exit 4 | a container root and the Podman machine is down | run `podman machine start`, then rerun the switch |
 | the phone cannot connect, health is 200 | phone URL or firewall | check the URL, then allow inbound TCP 8810 on the private interface |
+| `status` prints `health: 503 (asleep)` | the relay stopped ntfy after its idle window | send one phone message or publish; an authenticated write wakes it |
 | both `tailscale` and `nord` are listed | both VPNs are up | disconnect one; the note on the Nord entry says the same |
 | messages arrive, attachments do not open | `baseUrl` does not match the phone's network | switch to the path the phone is on; links follow `baseUrl` |
 | `status` exits 3 in vpn mode | the mesh portproxy entry is absent | run `apply` in an elevated shell; nothing else is wrong |
 
-If a switch writes a config and then fails at the health wait, the container is down but the config names the new path. Fix the cause, then run `apply` again; there is no separate undo step. The switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4.
+If a switch writes a config and then fails at the health wait, the server is down but the config names the new path. Fix the cause, then run `apply` again; there is no separate undo step. A container switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4. A native switch runs no podman command; it fails only on the portproxy or the front.
 
 ## 9. Exit codes
 
-`0` ok. `2` invalid config, unknown argument, or unavailable path. `3` container unhealthy after a switch. `4` a platform command failed, most often `netsh` without elevation.
+`0` ok. `2` invalid config, unknown argument, or unavailable path. `3` unhealthy: the container is down or the front does not answer. `4` a platform command failed, most often `netsh` without elevation.

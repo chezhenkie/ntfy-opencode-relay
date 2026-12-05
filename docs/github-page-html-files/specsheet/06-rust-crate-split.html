@@ -349,7 +349,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     control/    lib: endpoint types, root policy, runtime file, pid liveness, blocking client
     native/     lib: ntfy pin, archive verify and extract, server config, ntfy child, front listener
     app/        bin: CLI, supervisor, lock, logging, signal handling, MCP stdio loop
-    deploy/     bin: ntfy-deploy, deploy config, container apply, network mode
+    deploy/     bin: ntfy-deploy, deploy config, container apply or native route, network mode
     auth/       bin: ntfy-auth, auth config, user, wildcard row, and token bootstrap
     admin/      bin: ntfy-admin, control CLI: topics, add, remove, status, stop, mode</code></pre>
 <p>Dependency direction:</p>
@@ -375,7 +375,7 @@ auth     -&gt; none</code></pre>
 <li><code>inbound</code> owns the control table, confirm holds, and cooldowns. Modules, not crates.</li>
 <li><code>app</code> is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.</li>
 <li><code>control</code> owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in <code>app</code>.</li>
-<li><code>deploy</code> and <code>auth</code> are standalone binaries. <code>deploy</code> links <code>native</code> for the pinned ntfy binary it places; otherwise both own their config in the relay root and never read the relay config or an OpenCode file. <code>deploy</code> creates and reconciles the container and owns the network path; <code>auth</code> owns the principal, its row, and the token file; <code>admin</code> owns the command line over the control endpoint and links <code>control</code> only.</li>
+<li><code>deploy</code> and <code>auth</code> are standalone binaries. <code>deploy</code> links <code>native</code> for the pinned ntfy binary it places; otherwise both own their config in the relay root. <code>deploy</code> reads <code>ntfy-relay.json</code> for the runtime shape (<code>ntfy.native</code> and <code>front.listen</code>) and no other key; it never writes that file and never reads an OpenCode file. It creates and reconciles the container, or on a native root the route to the front, and owns the network path; <code>auth</code> owns the principal, its row, and the token file; <code>admin</code> owns the command line over the control endpoint and links <code>control</code> only.</li>
 </ul>
 <h2><span class="num">4</span>The control crate and its CLI</h2>
 <div class="rule"></div>

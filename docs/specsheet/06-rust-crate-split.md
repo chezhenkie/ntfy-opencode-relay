@@ -35,7 +35,7 @@ rust/
     control/    lib: endpoint types, root policy, runtime file, pid liveness, blocking client
     native/     lib: ntfy pin, archive verify and extract, server config, ntfy child, front listener
     app/        bin: CLI, supervisor, lock, logging, signal handling, MCP stdio loop
-    deploy/     bin: ntfy-deploy, deploy config, container apply, network mode
+    deploy/     bin: ntfy-deploy, deploy config, container apply or native route, network mode
     auth/       bin: ntfy-auth, auth config, user, wildcard row, and token bootstrap
     admin/      bin: ntfy-admin, control CLI: topics, add, remove, status, stop, mode
 ```
@@ -68,7 +68,7 @@ The `ntfy-forwarder` plugin and its loopback ingest were removed in 0.7.4. Outbo
 - `inbound` owns the control table, confirm holds, and cooldowns. Modules, not crates.
 - `app` is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.
 - `control` owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in `app`.
-- `deploy` and `auth` are standalone binaries. `deploy` links `native` for the pinned ntfy binary it places; otherwise both own their config in the relay root and never read the relay config or an OpenCode file. `deploy` creates and reconciles the container and owns the network path; `auth` owns the principal, its row, and the token file; `admin` owns the command line over the control endpoint and links `control` only.
+- `deploy` and `auth` are standalone binaries. `deploy` links `native` for the pinned ntfy binary it places; otherwise both own their config in the relay root. `deploy` reads `ntfy-relay.json` for the runtime shape (`ntfy.native` and `front.listen`) and no other key; it never writes that file and never reads an OpenCode file. It creates and reconciles the container, or on a native root the route to the front, and owns the network path; `auth` owns the principal, its row, and the token file; `admin` owns the command line over the control endpoint and links `control` only.
 
 ## The control crate and its CLI
 

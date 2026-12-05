@@ -70,7 +70,7 @@ In bridge mode, routing ownership is closed: the bridge decides, the relay execu
 
 ## Current state
 
-The managed shape is implemented and released in 0.6.14. The live root is standalone and native: the relay owns ntfy on 8811 and runs the front on 8810, so the container restart policy no longer carries the live path. The bridge controller, the OpenCode child start, the standalone power module and the native route and mode commands are not built. The relation above is the target; the container shape remains supported. Source: `relay-front-plan.md`, the bridge decision record, relay specsheet 00 and 08, and open work 10.6.
+The managed shape is implemented and released in 0.6.14. The live root is standalone and native: the relay owns ntfy on 8811 and runs the front on 8810, so the container restart policy no longer carries the live path. The native route and mode commands are built: `ntfy-deploy apply`, `status` and `mode` read `ntfy.native` and `front.listen` and reconcile the portproxy to the front without touching the relay. The bridge controller, the OpenCode child start and the standalone power module are not built. The relation above is the target; the container shape remains supported. Source: `relay-front-plan.md`, the bridge decision record, relay specsheet 00 and 08, and open work 10.6.
 
 ## Open
 

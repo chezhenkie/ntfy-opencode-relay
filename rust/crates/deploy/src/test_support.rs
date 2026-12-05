@@ -253,7 +253,7 @@ impl FakeProbe {
 }
 
 impl HealthProbe for FakeProbe {
-    fn get(&self, _port: u16) -> Result<HealthReply, String> {
+    fn get(&self, _address: std::net::SocketAddr) -> Result<HealthReply, String> {
         let mut state = self.state.lock().unwrap();
         let reply = state
             .replies

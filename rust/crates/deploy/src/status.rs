@@ -1,9 +1,12 @@
-//! `ntfy-deploy status`: config, container, health, and the active listener.
+//! `ntfy-deploy status`: config, the backend, health, and the active listener.
 //!
 //! Exit 0 when the container runs, loopback health is 200, and the rules the
-//! mode requires are present; exit 3 otherwise. A platform command that cannot
-//! run is exit 4.
+//! mode requires are present; exit 3 otherwise. A native root has no container
+//! and reports the front: a 200 with `"healthy":true` is awake, a 503 with
+//! `"healthy":false` is asleep, and both are healthy routes for the mode. A
+//! platform command that cannot run is exit 4.
 
+use crate::backend::Backend;
 use crate::config::DeployConfig;
 use crate::deploy::{parse_inspect, DeployError, HealthProbe, HealthReply, Plan, PlanSummary};
 use crate::platform::{netsh_show, parse_portproxy_show, Platform, PortproxyEntry};
@@ -40,8 +43,11 @@ impl ContainerState {
 #[derive(Debug, Clone)]
 pub struct StatusReport {
     pub summary: PlanSummary,
-    pub container: ContainerState,
+    /// None on a native root: the relay owns the child and the front.
+    pub container: Option<ContainerState>,
     pub health: Option<u16>,
+    /// The native front answered 503 with `"healthy":false`.
+    pub asleep: bool,
     pub listeners: Vec<String>,
     pub active_portproxy: Vec<PortproxyEntry>,
     pub ok: bool,
@@ -52,23 +58,39 @@ pub fn gather(
     probe: &dyn HealthProbe,
     platform: Platform,
     config: &DeployConfig,
+    backend: Backend,
 ) -> Result<StatusReport, DeployError> {
-    let plan = Plan::new(config, platform)?;
-    let args = vec!["inspect".to_string(), config.container.name.clone()];
-    let output = runner.run("podman", &args)?;
-    let info = if output.status == 0 {
-        parse_inspect(&output.stdout)
+    let plan = Plan::new(config, platform, backend)?;
+    let mut container = None;
+    let mut info = None;
+    let health_reply = if plan.backend.is_native() {
+        probe.get(plan.probe).ok()
     } else {
-        None
+        let args = vec!["inspect".to_string(), config.container.name.clone()];
+        let output = runner.run("podman", &args)?;
+        let inspected = if output.status == 0 {
+            parse_inspect(&output.stdout)
+        } else {
+            None
+        };
+        container = Some(match &inspected {
+            Some(inspected) if inspected.running => {
+                ContainerState::Running(inspected.image.clone())
+            }
+            Some(inspected) => ContainerState::Stopped(inspected.image.clone()),
+            None => ContainerState::Absent,
+        });
+        info = inspected;
+        probe.get(plan.probe).ok()
     };
-    let container = match &info {
-        Some(info) if info.running => ContainerState::Running(info.image.clone()),
-        Some(info) => ContainerState::Stopped(info.image.clone()),
-        None => ContainerState::Absent,
-    };
-    let health_reply = probe.get(config.port).ok();
     let health = health_reply.as_ref().map(|reply| reply.code);
-    let health_ok = health_reply.as_ref().is_some_and(HealthReply::is_healthy);
+    let asleep = health_reply.as_ref().is_some_and(HealthReply::is_asleep);
+    let health_ok = match plan.backend {
+        Backend::Container => health_reply.as_ref().is_some_and(HealthReply::is_healthy),
+        Backend::Native { .. } => health_reply
+            .as_ref()
+            .is_some_and(|reply| reply.is_healthy() || reply.is_asleep()),
+    };
 
     let mut listeners = Vec::new();
     let mut active_portproxy = Vec::new();
@@ -97,8 +119,8 @@ pub fn gather(
                 .iter()
                 .all(|expected| active_portproxy.contains(expected));
         }
-        Platform::Linux => {
-            if let Some(info) = &info {
+        Platform::Linux => match &info {
+            Some(info) => {
                 for (host, port) in &info.port_bindings {
                     let address = if host.is_empty() {
                         "all"
@@ -111,14 +133,25 @@ pub fn gather(
                     plan.host_allowed(host) && port == &config.port.to_string()
                 });
             }
-        }
+            None => {
+                if let Some(front) = plan.backend.front() {
+                    listeners.push(front.to_string());
+                }
+            }
+        },
     }
 
-    let ok = container.is_running() && health_ok && rules_ok;
+    let ok = match plan.backend {
+        Backend::Container => {
+            container.as_ref().is_some_and(ContainerState::is_running) && health_ok && rules_ok
+        }
+        Backend::Native { .. } => health_ok && rules_ok,
+    };
     Ok(StatusReport {
         summary: plan.summary(),
         container,
         health,
+        asleep,
         listeners,
         active_portproxy,
         ok,
@@ -159,6 +192,12 @@ Address         Port        Address         Port
         DeployConfig::parse_text(&data).unwrap()
     }
 
+    fn native(front: &str) -> Backend {
+        Backend::Native {
+            front: front.parse().unwrap(),
+        }
+    }
+
     fn inspect(running: bool) -> String {
         serde_json::json!([{
             "ImageName": "localhost/ntfy:server",
@@ -184,10 +223,11 @@ Address         Port        Address         Port
             &FakeProbe::always(200),
             Platform::Windows,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap();
         assert!(report.ok);
-        assert_eq!(report.container.label(), "running");
+        assert_eq!(report.container.as_ref().unwrap().label(), "running");
         assert_eq!(report.health, Some(200));
         assert_eq!(report.listeners.len(), 1);
     }
@@ -201,10 +241,11 @@ Address         Port        Address         Port
             &FakeProbe::always_body(200, "{\"healthy\":false,\"role\":\"active\"}"),
             Platform::Windows,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap();
         assert_eq!(report.health, Some(200));
-        assert!(report.container.is_running());
+        assert!(report.container.as_ref().unwrap().is_running());
         assert!(!report.ok, "a 200 with healthy:false is not a healthy gate");
     }
 
@@ -217,6 +258,7 @@ Address         Port        Address         Port
             &FakeProbe::always_body(200, "ok"),
             Platform::Windows,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap();
         assert!(!report.ok);
@@ -231,6 +273,7 @@ Address         Port        Address         Port
             &FakeProbe::always(200),
             Platform::Windows,
             &config("vpn", "http://100.64.0.10:8810"),
+            Backend::Container,
         )
         .unwrap();
         assert!(!report.ok);
@@ -245,10 +288,11 @@ Address         Port        Address         Port
             &FakeProbe::always(503),
             Platform::Windows,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap();
         assert!(!report.ok);
-        assert_eq!(report.container, ContainerState::Absent);
+        assert_eq!(report.container, Some(ContainerState::Absent));
         assert_eq!(report.health, Some(503));
     }
 
@@ -261,11 +305,13 @@ Address         Port        Address         Port
             &FakeProbe::always(503),
             Platform::Windows,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap();
         assert!(!report.ok);
-        assert_eq!(report.container.label(), "stopped");
-        assert_eq!(report.container.image(), Some("localhost/ntfy:server"));
+        let container = report.container.as_ref().unwrap();
+        assert_eq!(container.label(), "stopped");
+        assert_eq!(container.image(), Some("localhost/ntfy:server"));
     }
 
     #[test]
@@ -277,6 +323,7 @@ Address         Port        Address         Port
             &FakeProbe::always(200),
             Platform::Windows,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap_err();
         assert_eq!(error.exit_code(), 4);
@@ -290,6 +337,7 @@ Address         Port        Address         Port
             &FakeProbe::always(200),
             Platform::Linux,
             &config("lan", "http://192.168.1.20:8810"),
+            Backend::Container,
         )
         .unwrap();
         assert!(report.ok);
@@ -305,6 +353,7 @@ Address         Port        Address         Port
             &FakeProbe::always(200),
             Platform::Linux,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap();
         assert!(!report.ok);
@@ -319,9 +368,77 @@ Address         Port        Address         Port
             &FakeProbe::always(200),
             Platform::Linux,
             &config("proxy", "https://ntfy.example.ts.net"),
+            Backend::Container,
         )
         .unwrap();
         assert_eq!(report.summary.mode.as_str(), "proxy");
         assert_eq!(report.summary.publish, "127.0.0.1:8810:8080");
+    }
+
+    #[test]
+    fn a_native_status_reports_the_asleep_front_without_podman() {
+        let runner = FakeRunner::with_show(SHOW_LOOPBACK);
+        let report = gather(
+            &runner,
+            &FakeProbe::always_body(503, "{\"healthy\":false}"),
+            Platform::Windows,
+            &config("proxy", "https://ntfy.example.ts.net"),
+            native("[::1]:8810"),
+        )
+        .unwrap();
+        assert!(report.ok);
+        assert!(report.asleep);
+        assert_eq!(report.health, Some(503));
+        assert_eq!(report.container, None);
+        assert_eq!(report.summary.publish, "[::1]:8810");
+        assert!(runner.calls().iter().all(|(program, _)| program == "netsh"));
+    }
+
+    #[test]
+    fn a_native_vpn_status_names_the_missing_mesh_rule() {
+        let runner = FakeRunner::with_show(SHOW_LOOPBACK);
+        let report = gather(
+            &runner,
+            &FakeProbe::always(200),
+            Platform::Windows,
+            &config("vpn", "http://100.64.0.10:8810"),
+            native("[::1]:8810"),
+        )
+        .unwrap();
+        assert!(!report.ok);
+        assert_eq!(report.active_portproxy.len(), 1);
+    }
+
+    #[test]
+    fn a_linux_native_status_lists_the_front() {
+        let runner = FakeRunner::new();
+        let report = gather(
+            &runner,
+            &FakeProbe::always(200),
+            Platform::Linux,
+            &config("lan", "http://192.168.1.20:8810"),
+            native("127.0.0.1:8810"),
+        )
+        .unwrap();
+        assert!(report.ok);
+        assert_eq!(report.listeners, vec!["127.0.0.1:8810".to_string()]);
+        assert!(report.active_portproxy.is_empty());
+        assert_eq!(runner.count(), 0);
+    }
+
+    #[test]
+    fn a_native_status_with_no_front_answer_is_unhealthy() {
+        let runner = FakeRunner::with_show(SHOW_LOOPBACK);
+        let report = gather(
+            &runner,
+            &FakeProbe::always(500),
+            Platform::Windows,
+            &config("proxy", "https://ntfy.example.ts.net"),
+            native("[::1]:8810"),
+        )
+        .unwrap();
+        assert!(!report.ok);
+        assert!(!report.asleep);
+        assert_eq!(report.health, Some(500));
     }
 }
