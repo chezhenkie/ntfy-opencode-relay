@@ -145,6 +145,10 @@ impl State {
         if time > entry.last_time {
             entry.last_time = time;
         }
+        // A repeated id moves to the end instead of consuming a second slot.
+        if let Some(index) = entry.last_ids.iter().position(|held| held == id) {
+            entry.last_ids.remove(index);
+        }
         entry.last_ids.push(id.to_string());
         if entry.last_ids.len() > cap {
             let drop = entry.last_ids.len() - cap;
@@ -216,6 +220,18 @@ pub fn read_state_report(path: &Path) -> Result<(State, LoadReport), StateError>
 fn normalize(state: &mut State) -> LoadReport {
     let mut report = LoadReport::default();
     for topic in state.topics.values_mut() {
+        // Keep the newest occurrence of each id; a hand-edited file can repeat one.
+        let before = topic.last_ids.len();
+        let mut seen = BTreeSet::new();
+        let mut kept = Vec::with_capacity(before);
+        for id in topic.last_ids.drain(..).rev() {
+            if seen.insert(id.clone()) {
+                kept.push(id);
+            }
+        }
+        kept.reverse();
+        topic.last_ids = kept;
+        report.truncated_ids += before - topic.last_ids.len();
         if topic.last_ids.len() > MAX_PROCESSED_IDS {
             let drop = topic.last_ids.len() - MAX_PROCESSED_IDS;
             topic.last_ids.drain(..drop);
@@ -390,6 +406,34 @@ mod tests {
         let topic = &state.topics["oc-x"];
         assert_eq!(topic.last_ids.len(), MAX_PROCESSED_IDS);
         assert_eq!(topic.last_ids[0], "m100");
+    }
+
+    #[test]
+    fn a_repeated_id_does_not_consume_a_window_slot() {
+        let mut state = State::new();
+        state.record_processed_with_cap("oc-x", "m1", 1, 3);
+        state.record_processed_with_cap("oc-x", "m2", 2, 3);
+        state.record_processed_with_cap("oc-x", "m2", 3, 3);
+        state.record_processed_with_cap("oc-x", "m3", 4, 3);
+        assert_eq!(state.topics["oc-x"].last_ids, vec!["m1", "m2", "m3"]);
+    }
+
+    #[test]
+    fn a_loaded_window_is_deduplicated_in_newest_order() {
+        let mut state = State::new();
+        state.topics.insert(
+            "oc-x".to_string(),
+            TopicState {
+                last_time: 5,
+                last_ids: vec!["m1", "m2", "m1", "m3"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+            },
+        );
+        let report = normalize(&mut state);
+        assert_eq!(state.topics["oc-x"].last_ids, vec!["m2", "m1", "m3"]);
+        assert_eq!(report.truncated_ids, 1);
     }
 
     #[test]
