@@ -133,8 +133,13 @@ impl TopicOwners {
 
     pub fn insert(&mut self, topic: &str, canonical: PathBuf) {
         let key = canonical_key(&resolve(&canonical));
-        self.owners
-            .insert(topic.to_string(), Owner { path: canonical, key });
+        self.owners.insert(
+            topic.to_string(),
+            Owner {
+                path: canonical,
+                key,
+            },
+        );
     }
 
     pub fn owner(&self, topic: &str) -> Option<&Path> {
