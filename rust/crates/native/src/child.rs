@@ -158,6 +158,8 @@ impl Child {
                 });
             }
         }
+        // Only the Windows branch needs the handle mutably.
+        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut process = command
             .spawn()
             .map_err(|error| format!("ntfy: spawn {}: {error}", self.spec.binary.display()))?;
