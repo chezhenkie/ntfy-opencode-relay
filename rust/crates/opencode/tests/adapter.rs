@@ -346,6 +346,36 @@ async fn list_sessions_merges_project_rows_sorts_and_marks_running() {
 }
 
 #[tokio::test]
+async fn the_session_limit_bounds_the_merged_list() {
+    let rows: Vec<(&str, Vec<SessionInfo>)> = ["p1", "p2", "p3"]
+        .into_iter()
+        .enumerate()
+        .map(|(project, id)| {
+            let list = (0..5)
+                .map(|index| {
+                    info(
+                        &format!("ses_{id}_{index}"),
+                        (project as i64 * 100) + index,
+                        "t",
+                    )
+                })
+                .collect();
+            (id, list)
+        })
+        .collect();
+    let api = Arc::new(FakeApi::with_sessions(&rows));
+    let adapter = adapter(api, true);
+
+    let sessions = adapter
+        .list_sessions(&entry(&["p1", "p2", "p3"]), 4)
+        .await
+        .unwrap();
+    assert_eq!(sessions.len(), 4);
+    let ids: Vec<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
+    assert_eq!(ids, vec!["ses_p3_4", "ses_p3_3", "ses_p3_2", "ses_p3_1"]);
+}
+
+#[tokio::test]
 async fn session_signals_carry_viewed_and_parent() {
     let mut parent = info("ses_parent", 100, "parent");
     parent.time.viewed = 900;

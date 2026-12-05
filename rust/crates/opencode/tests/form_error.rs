@@ -46,3 +46,30 @@ async fn a_failed_cancel_names_the_route_and_not_the_answer() {
     assert!(request.starts_with("DELETE /api/session/ses_1/form/frm_1?"));
     assert!(request.contains("message=hunter2-secret"), "{request}");
 }
+
+#[tokio::test]
+async fn a_transport_failure_does_not_echo_the_answer() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+
+    let base = BaseUrl::parse(&format!("http://{address}")).unwrap();
+    let api = HttpApi::new(base).unwrap();
+    let error = api
+        .cancel_form("ses_1", "frm_1", "hunter2-secret")
+        .await
+        .unwrap_err();
+    assert!(error.is_connect(), "{}", error.message());
+    assert!(
+        error
+            .message()
+            .starts_with("DELETE /api/session/ses_1/form/frm_1:"),
+        "{}",
+        error.message()
+    );
+    assert!(
+        !error.message().contains("hunter2-secret"),
+        "{}",
+        error.message()
+    );
+}

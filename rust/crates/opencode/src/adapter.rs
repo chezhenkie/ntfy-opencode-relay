@@ -90,6 +90,7 @@ impl OpenCodeAdapter {
             }
         }
         merged.sort_by_key(|session| std::cmp::Reverse(session.time.updated));
+        merged.truncate(limit);
         Ok(merged)
     }
 

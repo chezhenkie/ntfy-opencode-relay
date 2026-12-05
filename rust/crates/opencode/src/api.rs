@@ -11,6 +11,7 @@
 
 use std::fmt;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -27,6 +28,9 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Bound for any single JSON response. Session lists are small; this only
 /// stops a broken server from streaming without limit.
 pub const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Bound for the local `service.json`; the real file is a few hundred bytes.
+pub const MAX_SERVICE_BYTES: u64 = 64 * 1024;
 
 /// Error detail kept from a non-2xx body.
 const ERROR_DETAIL_CHARS: usize = 200;
@@ -161,8 +165,25 @@ impl ServiceRegistration {
     /// Reads a registration file. A missing file is `None`; malformed content
     /// or a missing URL, pid, or password is an error.
     pub fn load(path: &Path) -> Result<Option<Self>, ApiError> {
-        let bytes = match fs::read(path) {
-            Ok(bytes) => bytes,
+        let bytes = match fs::File::open(path) {
+            Ok(file) => {
+                let mut bytes = Vec::with_capacity(MAX_SERVICE_BYTES as usize + 1);
+                file.take(MAX_SERVICE_BYTES + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|error| {
+                        ApiError::new(format!(
+                            "cannot read service registration {}: {error}",
+                            path.display()
+                        ))
+                    })?;
+                if bytes.len() as u64 > MAX_SERVICE_BYTES {
+                    return Err(ApiError::new(format!(
+                        "service registration {} is larger than {MAX_SERVICE_BYTES} bytes",
+                        path.display()
+                    )));
+                }
+                bytes
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => {
                 return Err(ApiError::new(format!(
@@ -540,8 +561,11 @@ impl HttpApi {
                 .body(body);
         }
         let response = builder.send().await.map_err(|error| {
-            let message = format!("{label}: {error}");
-            if error.is_connect() {
+            // reqwest appends the full request URL, query included; the label
+            // already names the route, so the URL is dropped.
+            let connect = error.is_connect();
+            let message = format!("{label}: {}", error.without_url());
+            if connect {
                 ApiError::connect(message)
             } else {
                 ApiError::new(message)
@@ -878,7 +902,8 @@ fn clip(value: &str, max_chars: usize) -> &str {
 }
 
 /// Error labels name the route only. A form answer travels in the query
-/// string, and it must not reach an error message or a log line.
+/// string, and it must not reach an error message or a log line; the transport
+/// branch drops reqwest's URL for the same reason.
 fn request_label(method: &reqwest::Method, path: &str) -> String {
     let route = path.split('?').next().unwrap_or_default();
     format!("{method} {route}")
@@ -973,6 +998,21 @@ mod tests {
             error.message()
         );
         assert!(error.message().contains("HTTPS"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_oversized_service_file_is_refused_by_the_cap() {
+        let dir = std::env::temp_dir().join(format!("ntfy-service-big-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("service.json");
+        fs::write(&path, vec![b'x'; MAX_SERVICE_BYTES as usize + 1]).unwrap();
+        let error = ServiceRegistration::load(&path).unwrap_err();
+        assert!(
+            error.message().contains("larger than"),
+            "{}",
+            error.message()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
