@@ -239,6 +239,24 @@ const TOP_LEVEL_KEYS: &[&str] = &[
     "stateFile",
 ];
 
+/// Nested keys this loader reads by name. A key outside these sets is reported
+/// in `unknown_keys` instead of failing, so a typo is visible without a
+/// rejected start. `ntfy.native`, `front` and the `outbound` objects stay
+/// strict because a wrong value there changes the listener or the wire path.
+const NTFY_KEYS: &[&str] = &[
+    "server",
+    "tokenFile",
+    "replayWindowMinutes",
+    "maxMessageBytes",
+    "native",
+];
+const OPENCODE_KEYS: &[&str] = &["baseUrl", "timeoutMs"];
+const ADAPTER_KEYS: &[&str] = &["name", "agent", "model"];
+const MODEL_KEYS: &[&str] = &["providerID", "id", "variant"];
+const ROUTING_KEYS: &[&str] = &["delivery", "preferRunning"];
+const FILES_KEYS: &[&str] = &["inboxDir", "maxFileBytes"];
+const LOGGING_KEYS: &[&str] = &["file", "heartbeatMinutes", "level", "echo"];
+
 /// `~` and `~/` expansion. Absolute and other values are returned unchanged.
 pub fn expand_home(value: &str, home: &Path) -> PathBuf {
     if value == "~" {
@@ -444,6 +462,14 @@ fn host_is_loopback(url: &url::Url) -> bool {
 }
 
 fn validate_server(value: &str) -> Result<(), ConfigError> {
+    if value.is_empty() {
+        return Err(ConfigError::new("config: ntfy.server must not be empty"));
+    }
+    if value.chars().any(|c| c.is_whitespace() || c == '\u{feff}') {
+        return Err(ConfigError::new(
+            "config: ntfy.server must not contain whitespace",
+        ));
+    }
     if !value.contains("://") {
         return Err(ConfigError::new(
             "config: ntfy.server must start with http:// or https://",
@@ -461,7 +487,32 @@ fn validate_server(value: &str) -> Result<(), ConfigError> {
             "config: ntfy.server must use https unless the host is loopback",
         ));
     }
+    if url.host_str().is_none() {
+        return Err(ConfigError::new("config: ntfy.server must include a host"));
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(ConfigError::new(
+            "config: ntfy.server must not contain a query or fragment",
+        ));
+    }
+    if !url.username().is_empty() || url.password().is_some() || has_credentials(value) {
+        return Err(ConfigError::new(
+            "config: ntfy.server must not contain credentials",
+        ));
+    }
     Ok(())
+}
+
+/// Mirrors the wire helper of the same name: an `@` in the authority before
+/// the first path separator. The URL parser drops some forms, so the raw text
+/// is checked as well.
+fn has_credentials(raw: &str) -> bool {
+    let Some(scheme_end) = raw.find("://") else {
+        return false;
+    };
+    let authority = &raw[scheme_end + 3..];
+    let end = authority.find('/').unwrap_or(authority.len());
+    authority[..end].contains('@')
 }
 
 /// A plain relative path: no root, no Windows drive or prefix, no `.` or `..`.
@@ -651,6 +702,26 @@ fn resolve(
                 .collect()
         })
         .unwrap_or_default();
+    for (name, allowed) in [
+        ("ntfy", NTFY_KEYS),
+        ("opencode", OPENCODE_KEYS),
+        ("adapter", ADAPTER_KEYS),
+        ("routing", ROUTING_KEYS),
+        ("files", FILES_KEYS),
+        ("logging", LOGGING_KEYS),
+    ] {
+        if let Some(object) = raw.get(name).and_then(Value::as_object) {
+            collect_unknown_keys(object, allowed, name, &mut unknown_keys);
+        }
+    }
+    if let Some(model) = raw
+        .get("adapter")
+        .and_then(Value::as_object)
+        .and_then(|adapter| adapter.get("model"))
+        .and_then(Value::as_object)
+    {
+        collect_unknown_keys(model, MODEL_KEYS, "adapter.model", &mut unknown_keys);
+    }
     unknown_keys.sort();
 
     Ok(Config {
@@ -811,6 +882,19 @@ fn require_object<'a>(
     value
         .and_then(Value::as_object)
         .ok_or_else(|| ConfigError::new(format!("config: {name} must be an object")))
+}
+
+fn collect_unknown_keys(
+    object: &serde_json::Map<String, Value>,
+    allowed: &[&str],
+    prefix: &str,
+    out: &mut Vec<String>,
+) {
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            out.push(format!("{prefix}.{key}"));
+        }
+    }
 }
 
 fn reject_unknown_keys(
@@ -1108,6 +1192,64 @@ mod tests {
 
         let plain = load_config_from_text(&minimal().to_string(), None, &home()).unwrap();
         assert!(plain.unknown_keys.is_empty());
+    }
+
+    #[test]
+    fn nested_unknown_keys_are_reported_and_do_not_block() {
+        let mut raw = minimal();
+        raw["ntfy"]["tokenfile"] = json!("typo");
+        raw["opencode"] = json!({ "timeoutMS": 30_000 });
+        raw["adapter"] = json!({
+            "name": "opencode",
+            "mode": "subagent",
+            "model": { "providerID": "p", "id": "m", "temperature": 0.2 }
+        });
+        raw["routing"] = json!({ "preferrunning": true });
+        raw["files"] = json!({ "inboxdir": ".inbox" });
+        raw["logging"] = json!({ "heartbeatminutes": 5 });
+        let config = load_config_from_text(&raw.to_string(), None, &home()).unwrap();
+        assert_eq!(
+            config.unknown_keys,
+            vec![
+                "adapter.mode",
+                "adapter.model.temperature",
+                "files.inboxdir",
+                "logging.heartbeatminutes",
+                "ntfy.tokenfile",
+                "opencode.timeoutMS",
+                "routing.preferrunning",
+            ]
+        );
+    }
+
+    #[test]
+    fn server_url_rules_match_the_wire_layer() {
+        for bad in [
+            "https://ntfy.example/?x=1",
+            "https://ntfy.example/#f",
+            "https://user:pw@ntfy.example",
+            "https://user@ntfy.example",
+            "https://ntfy .example",
+            "\u{feff}https://ntfy.example",
+        ] {
+            let mut raw = minimal();
+            raw["ntfy"]["server"] = json!(bad);
+            let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+            assert!(error.message().contains("ntfy.server"), "{bad:?}: {error}");
+        }
+        for good in [
+            "https://ntfy.example",
+            "https://ntfy.example/base",
+            "http://127.0.0.1:8811",
+            "http://[::1]:8811",
+        ] {
+            let mut raw = minimal();
+            raw["ntfy"]["server"] = json!(good);
+            assert!(
+                load_config_from_text(&raw.to_string(), None, &home()).is_ok(),
+                "{good}"
+            );
+        }
     }
 
     #[test]
