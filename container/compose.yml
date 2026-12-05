@@ -1,7 +1,7 @@
 # ntfy server for the relay. The image comes from the release tarball and
 # carries the stable local tag:
-#   podman load -i ntfy-image-<version>-amd64.tar
-#   docker load -i ntfy-image-<version>-amd64.tar
+#   podman load -i ntfy-server-<version>-x86_64-docker-podman.tar
+#   docker load -i ntfy-server-<version>-x86_64-docker-podman.tar
 # The relay itself runs on the host, not here; it needs the OpenCode
 # registration, the token file, and the project roots.
 services:
