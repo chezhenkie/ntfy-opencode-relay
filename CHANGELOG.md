@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.15
 
 ### Changes
 
@@ -16,6 +16,20 @@
 * `e2e-smoke-tests/front.mjs` checks the native front: a raw WebSocket upgrade, a 16 MiB attachment round trip, and a second request answered while the first write wakes a sleeping ntfy.
 * `node tools/update-ntfy-pin.mjs <version>` rewrites the pin from the upstream checksums and the extracted binaries; the release workflow uses it for the `ntfy_version` input and keeps the container image pin on the same version.
 * `tools/stage-release.sh` and `tools/verify-release.sh` assemble and check the release archives; the new `Release check` workflow runs them on demand and uploads the archives without publishing.
+
+### Fixes
+
+* Audit round 2 re-read the code and every document claim against it: 40 of 42 findings are closed, and the two rejections are recorded in the plan. The fixes below carry the behaviour changes.
+* `ntfy-relay mcp` re-reads `ntfy-relay.json` and the token on every `tools/call` and publishes to `http://<front.listen>` when a front exists, so a file send is an authenticated write that wakes ntfy, with no OpenCode reload.
+* The ntfy child dies with the relay: a Windows job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and `PR_SET_PDEATHSIG` SIGTERM on Unix; `stop` names the Windows `TerminateProcess` path, because the relay shares no console with the child.
+* A native binary replacement hashes the new file at a temporary path, moves the current binary to `native/<binary>.previous`, renames the verified file into place and restores the previous copy if the rename fails; `remove` deletes it.
+* The front caps open connections at 256 and refuses the next with 503 and `Retry-After`; an open tunnel holds the idle clock at zero, so the idle window starts when the last tunnel closes.
+* The native health gate reads the JSON field, a lost health probe is retried before a second child starts, the pin carries one arch label, and the generated `server.yml` strips control characters.
+* `run` exits 4 on a held lock; `ntfy-deploy status` probes by shape and counts the front's 503 with `"healthy":false` as asleep; the native auth path and behind-proxy follow the configured shape.
+* Configuration reports a nested typo under `ntfy`, `opencode`, `adapter`, `adapter.model`, `routing`, `files` and `logging` by dotted name, and validates server URLs against the wire rules: whitespace, BOM, query, fragment and user info are refused.
+* Asks and forms: a caller with no topic no longer matches a named record, a failed registry write is an error that keeps the record, registry writes are bounded by the read caps, and a repeated target id keeps one window slot.
+* A long title is shortened before encoding, an attachment origin must match host and port, created files are owner-only, and the upload body is written back through `fs::write`.
+* The Windows logon task names only the relay.
 
 ## 0.6.14
 
