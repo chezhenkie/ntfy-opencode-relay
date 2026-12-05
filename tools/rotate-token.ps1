@@ -6,7 +6,11 @@
 # failed restart never locks the phone or the relay out.
 # Temporary: -Expires issues a token that expires and writes no consumer file;
 #            it is refused for a relay restart or the live consumer path.
-# The container and the default user come from ntfy-auth.json in the relay root.
+# The backend comes from ntfy-auth.json in the relay root: a container runs the
+# CLI through `podman exec`, a native root runs the pinned binary with
+# NTFY_CONFIG_FILE. The container path keeps the token off the host command
+# line; the native remove passes it as an argument because that CLI has no
+# stdin form.
 
 [CmdletBinding()]
 param(
@@ -89,6 +93,16 @@ function Get-RelayServer {
     return $null
 }
 
+# The phone-facing address. On a native root that is the front, so the probe
+# also proves the published path and can wake a sleeping backend.
+function Get-PhoneServer {
+    $cfg = Read-RelayConfig
+    if ($cfg -and $cfg.front -and $cfg.front.listen) {
+        return ('http://' + [string]$cfg.front.listen).TrimEnd('/')
+    }
+    return Get-RelayServer
+}
+
 function Get-RelayLogFile {
     $cfg = Read-RelayConfig
     $value = ''
@@ -117,9 +131,39 @@ function Read-AuthConfig {
 
 $Auth = Read-AuthConfig
 $Container = [string]$Auth.container
-if (-not $Container) { Fail 'container not found in ntfy-auth.json' }
+$NativeBinary = ''
+$NativeConfig = ''
+if ($Auth.native -and $Container) { Fail 'container and native both set in ntfy-auth.json' }
+if ($Auth.native) {
+    if (-not [string]$Auth.native.binary) { Fail 'native.binary missing in ntfy-auth.json' }
+    if (-not [string]$Auth.native.config) { Fail 'native.config missing in ntfy-auth.json' }
+    $NativeBinary = Get-RelayPath ([string]$Auth.native.binary) ''
+    $NativeConfig = Get-RelayPath ([string]$Auth.native.config) ''
+    if (-not (Test-Path -LiteralPath $NativeBinary)) { Fail "native-binary missing path=$NativeBinary" }
+    if (-not (Test-Path -LiteralPath $NativeConfig)) { Fail "native-config missing path=$NativeConfig; start the relay once" }
+} elseif (-not $Container) {
+    Fail 'container or native not found in ntfy-auth.json'
+}
 if (-not $User) { $User = [string]$Auth.user }
 if (-not $User) { Fail 'user not found in ntfy-auth.json' }
+
+# One seam for the three CLI calls. The native binary reads the relay-written
+# server config; the container keeps the command inside the running server.
+function Invoke-Ntfy([string[]]$NtfyArgs) {
+    if ($NativeBinary) {
+        $previous = $env:NTFY_CONFIG_FILE
+        $env:NTFY_CONFIG_FILE = $NativeConfig
+        try {
+            $out = & $NativeBinary @NtfyArgs 2>&1 | Out-String
+            $code = $LASTEXITCODE
+        } finally {
+            $env:NTFY_CONFIG_FILE = $previous
+        }
+        return [pscustomobject]@{ Output = $out; Code = [int]$code }
+    }
+    $out = & podman exec $Container ntfy @NtfyArgs 2>&1 | Out-String
+    return [pscustomobject]@{ Output = $out; Code = [int]$LASTEXITCODE }
+}
 
 function ConvertTo-ExpirySpan([string]$Text) {
     if ($Text -notmatch '^([1-9][0-9]{0,3})([mhdw])$') { return $null }
@@ -133,10 +177,10 @@ function ConvertTo-ExpirySpan([string]$Text) {
 }
 
 function Get-UserTokens([string]$Name) {
-    $out = & podman exec $Container ntfy token list $Name 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { Fail "token-list user=$Name exit=$LASTEXITCODE" }
+    $result = Invoke-Ntfy @('token', 'list', $Name)
+    if ($result.Code -ne 0) { Fail "token-list user=$Name exit=$($result.Code)" }
     $tokens = @()
-    foreach ($line in ($out -split "`n")) {
+    foreach ($line in ($result.Output -split "`n")) {
         $trim = $line.Trim()
         if ($trim -match '^-\s+(tk_[A-Za-z0-9]+)') { $tokens += $Matches[1] }
     }
@@ -171,12 +215,21 @@ if ($RevokeOld) {
     if (Test-Path $File) { $Keep = (Get-Content $File -Raw).Trim() }
     if ($Keep -and $Old -eq $Keep) { Fail 'revoke-refused token is the consumer file token' }
     if ($DryRun) {
-        Write-Host "DRY-RUN podman exec $Container ntfy token remove $User $($Old.Substring(0, 8))..."
+        if ($NativeBinary) {
+            Write-Host "DRY-RUN ntfy token remove $User $($Old.Substring(0, 8))... config=$NativeConfig"
+        } else {
+            Write-Host "DRY-RUN podman exec $Container ntfy token remove $User $($Old.Substring(0, 8))..."
+        }
         exit 0
     }
-    $payload = $Old + "`n"
-    $payload | & podman exec -i $Container sh -c 'IFS= read -r t; ntfy token remove "$1" "$(printf %s "$t" | tr -d "\r")"' sh $User 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Fail "token-remove user=$User exit=$LASTEXITCODE" }
+    if ($NativeBinary) {
+        $result = Invoke-Ntfy @('token', 'remove', $User, $Old)
+        if ($result.Code -ne 0) { Fail "token-remove user=$User exit=$($result.Code)" }
+    } else {
+        $payload = $Old + "`n"
+        $payload | & podman exec -i $Container sh -c 'IFS= read -r t; ntfy token remove "$1" "$(printf %s "$t" | tr -d "\r")"' sh $User 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail "token-remove user=$User exit=$LASTEXITCODE" }
+    }
     $After = Get-UserTokens $User
     if ($After -contains $Old) { Fail 'revoke-still-present' }
     if ($Keep -and -not ($After -contains $Keep)) { Fail 'revoke-current-token-missing' }
@@ -185,7 +238,8 @@ if ($RevokeOld) {
 }
 
 if ($DryRun) {
-    $plan = "DRY-RUN podman exec $Container ntfy token add --label=$Label"
+    if ($NativeBinary) { $plan = "DRY-RUN ntfy token add --label=$Label config=$NativeConfig" }
+    else { $plan = "DRY-RUN podman exec $Container ntfy token add --label=$Label" }
     if ($Expires) { $plan += " --expires=$Expires" }
     Write-Host "$plan $User"
     if ($Expires) {
@@ -200,17 +254,17 @@ if ($DryRun) {
     exit 0
 }
 
-$addArgs = @('exec', $Container, 'ntfy', 'token', 'add', "--label=$Label")
+$addArgs = @('token', 'add', "--label=$Label")
 if ($Expires) { $addArgs += "--expires=$Expires" }
 $addArgs += $User
-$out = & podman @addArgs 2>&1 | Out-String
-if ($LASTEXITCODE -ne 0) { Fail "token-add user=$User exit=$LASTEXITCODE" }
-if ($out -notmatch '(tk_[A-Za-z0-9]+)') { Fail 'token-add output has no token' }
+$result = Invoke-Ntfy $addArgs
+if ($result.Code -ne 0) { Fail "token-add user=$User exit=$($result.Code)" }
+if ($result.Output -notmatch '(tk_[A-Za-z0-9]+)') { Fail 'token-add output has no token' }
 $New = $Matches[1]
 
-$listOut = & podman exec $Container ntfy token list $User 2>&1 | Out-String
-if ($LASTEXITCODE -ne 0) { Fail "token-list user=$User exit=$LASTEXITCODE" }
-$line = (@($listOut -split "`n") | Where-Object { $_ -match [regex]::Escape($New) } | Select-Object -First 1)
+$result = Invoke-Ntfy @('token', 'list', $User)
+if ($result.Code -ne 0) { Fail "token-list user=$User exit=$($result.Code)" }
+$line = (@($result.Output -split "`n") | Where-Object { $_ -match [regex]::Escape($New) } | Select-Object -First 1)
 if (-not $line) { Fail 'token-list missing the new token' }
 if ($Expires -and $line -match 'never expires') { Fail 'expires-not-applied' }
 if (-not $Expires -and $line -notmatch 'never expires') { Fail 'expiry-unexpected on a live token' }
@@ -248,7 +302,7 @@ if ($RestartRelay) {
     if (-not (Test-RelayProcess $newPid)) { Fail 'relay-start no live process' }
     Write-Host "PASS relay-started pid=$newPid"
 
-    $server = Get-RelayServer
+    $server = Get-PhoneServer
     if (-not $server) { Fail 'relay-server missing in config' }
     $codes = @()
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('ntfy-rotate-' + [guid]::NewGuid().ToString('N') + '.curl')

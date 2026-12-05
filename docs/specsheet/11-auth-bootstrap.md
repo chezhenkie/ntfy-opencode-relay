@@ -130,7 +130,7 @@ A native dry run with no `auth-file` starts nothing and reports the plan against
 - The native start uses the relay's own server config and data folder; the tool writes no server config and no cache file.
 - The tool reads no relay config, deploy config, or OpenCode file, and never restarts the relay. The relay does not run this tool either: it waits for the token file and attaches it on its own.
 - It does not create a user with a password that anything uses, and it does not print a secret.
-- Rotation, expiry, and revocation stay in `tools\rotate-token.ps1`, which is phone-only since 0.14.0. It still drives `podman exec` and needs the native path before a native root rotates a token.
+- Rotation, expiry, and revocation stay in `tools\rotate-token.ps1`, which is phone-only since 0.14.0. It reads `container` or `native` from `ntfy-auth.json`: a container runs the CLI through `podman exec`, a native root runs the pinned binary with `NTFY_CONFIG_FILE`. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so `server.yml` and `auth.db` exist.
 - The relay stays the only publisher; this tool writes auth state and the token file, nothing else.
 
 ## Tests
