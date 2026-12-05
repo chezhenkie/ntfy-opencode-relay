@@ -360,7 +360,7 @@ The selected session title is used in acks and titles. Fall back to the first 8 
 - `/steer <text>`: same call with `delivery: "steer"`.
 - `/compact`: `POST /api/session/<id>/compact` with `{"delivery": "steer"}` on the routed session; ack `compaction queued to <session title>`.
 - With files: add `files: [{"uri": "file:///C:/...", "name": "<original name>"}]` and append `Attached file: <absolute path>` to the text. Always send a `file://` URI, built from the saved absolute path.
-- `@skill-id`: when the text contains `@`, list the project skills with `GET /api/skill?location[directory]=<entry canonical>`, then add `skills: [{"id": "<id>", "mention": {"start": <n>, "end": <n>, "text": "@<id>"}}]`. The id is matched exactly, the longest id wins, a mention may not follow a word character, and duplicates attach once. Offsets are UTF-16 units into the text, the form the web composer stores; an unknown id stays text, and a failed list fails the delivery with the adapter status.
+- `@skill-id`: when the text contains `@`, list the project skills with `GET /api/skill?location[directory]=<entry canonical>`, then add `skills: [{"id": "<id>", "mention": {"start": <n>, "end": <n>, "text": "@<id>"}}]`. The id is matched exactly, the longest id wins, duplicates attach once, and neither the character before the mention nor the character after the id may be an id character (alphanumeric, `-` or `_`). Offsets are UTF-16 units into the text, the form the web composer stores; an unknown id stays text, and a failed list fails the delivery with the adapter status.
 - A file-only message carries `Attached file: <absolute path>` as its text.
 - Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.
 - Ack on success with min priority, title `<project> - queued`, body `queued to <session title>` or `steering <session title>`, tags `oc-out`. Ack bodies are capped at 3400 bytes.
@@ -435,6 +435,8 @@ These OpenCode desktop commands, with their aliases, answer the unknown-action a
 | Permission ask | `lock,oc-out` | default | `<project> - permission requested` | action, patterns, and reply line |
 | Session error | `warning,oc-out` | default | `<project> - session error` | error type and message |
 | Relay ack | `oc-out` | min | `<project> - queued` | target session |
+| Compaction ack | `oc-out` | min | `<project> - compaction` | `compaction queued to <title>` |
+| Control ack | `oc-out` | high | `<project> - control` | `unknown action; send /help for the list` |
 | Relay error | `oc-out` | high | `<project> - relay error` | short failure |
 
 The relay ignores every message with `oc-out`. That is the only direction marker. Phone messages never carry it.
