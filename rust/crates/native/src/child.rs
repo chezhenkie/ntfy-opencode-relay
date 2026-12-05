@@ -101,21 +101,19 @@ impl Child {
         }
     }
 
-    /// `/v1/health` answering 200. A non-200 or an unreachable port is not
-    /// healthy; ntfy reports `"healthy":false` inside a 200 only when its own
-    /// check fails, which the relay treats as unhealthy too.
+    /// `/v1/health` answering 200 with `"healthy":true`. A non-200, an
+    /// unreachable port, an unparsable body or `"healthy":false` is unhealthy.
+    /// The field is read, not the text, so a detail string cannot pass.
     pub fn healthy(&self) -> bool {
         let Some(url) = &self.spec.health_url else {
             return false;
         };
         match self.client.get(url).send() {
-            Ok(response) => {
-                response.status().is_success()
-                    && response
-                        .text()
-                        .is_ok_and(|body| body.contains("\"healthy\"") && body.contains("true"))
-            }
-            Err(_) => false,
+            Ok(response) if response.status().is_success() => response.text().is_ok_and(|body| {
+                serde_json::from_str::<serde_json::Value>(&body)
+                    .is_ok_and(|value| value.get("healthy") == Some(&serde_json::Value::Bool(true)))
+            }),
+            _ => false,
         }
     }
 
@@ -453,6 +451,15 @@ mod tests {
 
         let unhealthy = HealthServer::start("{\"healthy\":false}");
         let child = Child::new(spec(&dir, sleeper(), unhealthy.url())).unwrap();
+        assert!(!child.healthy());
+
+        // The word appears only in a detail string; the field decides.
+        let detail = HealthServer::start("{\"healthy\":false,\"detail\":\"healthy true\"}");
+        let child = Child::new(spec(&dir, sleeper(), detail.url())).unwrap();
+        assert!(!child.healthy());
+
+        let unparsable = HealthServer::start("healthy");
+        let child = Child::new(spec(&dir, sleeper(), unparsable.url())).unwrap();
         assert!(!child.healthy());
         let _ = fs::remove_dir_all(&dir);
     }
