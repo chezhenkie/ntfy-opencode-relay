@@ -8,16 +8,21 @@
 use std::env;
 use std::fs;
 use std::io::Read;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ntfy_relay_core::config::Config;
 use ntfy_relay_ntfy::http::{HttpRequest, Method, ReqwestTransport, Transport};
 use ntfy_relay_outbound::scope::is_inside;
 
 const HEALTH_TIMEOUT_SECS: u64 = 8;
 const HEALTH_MAX_BYTES: u64 = 16 * 1024;
+/// A bound front answers a connect locally; a busy host must not hold the
+/// report for more than this.
+const FRONT_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// A hung podman machine, tailscale daemon, or network stack must not hold
 /// `status` open; each platform command gets this long.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
@@ -94,6 +99,15 @@ impl Row {
     }
 }
 
+/// The native backend as the report reads it: the pinned binary, its data
+/// folder, and the idle window.
+#[derive(Debug, Clone)]
+pub struct NativeTools {
+    pub binary: PathBuf,
+    pub data_dir: PathBuf,
+    pub idle_minutes: u32,
+}
+
 /// Local paths and the URL the checks read. `NTFY_PODMAN_BIN`,
 /// `NTFY_TAILSCALE_BIN`, and `NTFY_HEALTH_URL` override the defaults, as the
 /// startup check does.
@@ -102,34 +116,73 @@ pub struct Tools {
     pub podman: PathBuf,
     pub tailscale: PathBuf,
     pub opencode_dirs: Vec<PathBuf>,
+    /// The phone-facing port: the front on a native root, the server port on
+    /// a container root.
     pub port: u16,
     pub health_url: String,
+    /// The upstream server address without the scheme, for the front detail.
+    pub upstream: String,
     pub elevated: bool,
     /// The install root, named by the `acl` row.
     pub root: PathBuf,
     /// `%LOCALAPPDATA%` on Windows, the user's home on Unix: the folder whose
     /// inherited ACLs the root relies on.
     pub profile: Option<PathBuf>,
+    /// The configured front listener; none on a container root.
+    pub front: Option<SocketAddr>,
+    /// Whether the front address accepted a local connect when the report was
+    /// assembled.
+    pub front_bound: bool,
+    pub native: Option<NativeTools>,
 }
 
 impl Tools {
-    pub fn from_env(server: &str) -> Self {
-        let server = server.trim_end_matches('/');
+    pub fn from_env(config: &Config) -> Self {
+        let server = config.ntfy.server.trim_end_matches('/');
+        let front = config
+            .front
+            .as_ref()
+            .and_then(|front| front.listen.parse::<SocketAddr>().ok());
+        let port = front
+            .map(|front| front.port())
+            .unwrap_or_else(|| server_port(server));
         let health_url = env::var("NTFY_HEALTH_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| format!("{server}/v1/health"));
+            .unwrap_or_else(|| match front {
+                Some(front) => format!("http://{front}/v1/health"),
+                None => format!("{server}/v1/health"),
+            });
+        let native = config.ntfy.native.as_ref().map(|native| NativeTools {
+            binary: native.binary.clone(),
+            data_dir: native.data_dir.clone(),
+            idle_minutes: native.idle_minutes,
+        });
+        let upstream = server
+            .split_once("://")
+            .map(|(_, rest)| rest)
+            .unwrap_or(server)
+            .trim_end_matches('/')
+            .to_string();
         Self {
             podman: env_program("NTFY_PODMAN_BIN", podman_default()),
             tailscale: env_program("NTFY_TAILSCALE_BIN", tailscale_default()),
             opencode_dirs: opencode_dirs(),
-            port: server_port(server),
+            port,
             health_url,
+            upstream,
             elevated: is_elevated(),
             root: ntfy_relay_core::config::install_root().unwrap_or_default(),
             profile: user_profile(),
+            front,
+            front_bound: front.is_some_and(front_is_bound),
+            native,
         }
     }
+}
+
+fn front_is_bound(front: SocketAddr) -> bool {
+    TcpStream::connect_timeout(&front, FRONT_CONNECT_TIMEOUT).is_ok()
 }
 
 /// The folder whose inherited ACLs the root and its files rely on.
@@ -370,90 +423,112 @@ pub fn gather(
     runner: &dyn CommandRunner,
     health: Health,
 ) -> Vec<Row> {
-    let mut rows = Vec::with_capacity(9);
+    let mut rows = Vec::with_capacity(12);
 
-    let podman_ok = match runner.run(&tools.podman, &["--version"]) {
-        Ok(version) => {
-            rows.push(Row::pass("podman-binary", version));
-            true
+    let native_shape = tools.native.is_some();
+    if native_shape {
+        // The relay owns the child; a podman probe would report the other
+        // shape's absence as a fault on a healthy native root.
+        for name in [
+            "podman-binary",
+            "podman-machine",
+            "container-present",
+            "container-health",
+        ] {
+            rows.push(Row::skip(name, "native shape"));
         }
-        Err(error) => {
-            rows.push(Row::fail("podman-binary", error));
+    } else {
+        let podman_ok = match runner.run(&tools.podman, &["--version"]) {
+            Ok(version) => {
+                rows.push(Row::pass("podman-binary", version));
+                true
+            }
+            Err(error) => {
+                rows.push(Row::fail("podman-binary", error));
+                false
+            }
+        };
+
+        let machine_running = if !podman_ok {
+            rows.push(Row::skip("podman-machine", "podman unavailable"));
             false
-        }
-    };
+        } else if platform == Platform::Linux {
+            rows.push(Row::pass("podman-machine", "native, no machine"));
+            true
+        } else {
+            let args = ["machine", "list", "--format", "{{.Running}}"];
+            match runner.run(&tools.podman, &args) {
+                Ok(text) if machine_is_running(&text) => {
+                    rows.push(Row::pass("podman-machine", "running"));
+                    true
+                }
+                Ok(_) => {
+                    rows.push(Row::fail("podman-machine", "stopped"));
+                    false
+                }
+                Err(error) => {
+                    rows.push(Row::fail("podman-machine", error));
+                    false
+                }
+            }
+        };
 
-    let machine_running = if !podman_ok {
-        rows.push(Row::skip("podman-machine", "podman unavailable"));
-        false
-    } else if platform == Platform::Linux {
-        rows.push(Row::pass("podman-machine", "native, no machine"));
-        true
-    } else {
-        let args = ["machine", "list", "--format", "{{.Running}}"];
-        match runner.run(&tools.podman, &args) {
-            Ok(text) if machine_is_running(&text) => {
-                rows.push(Row::pass("podman-machine", "running"));
-                true
+        let mut container_reason = "container not reachable";
+        let container_present = if !podman_ok {
+            container_reason = "podman unavailable";
+            rows.push(Row::skip("container-present", container_reason));
+            false
+        } else if !machine_running {
+            container_reason = "machine stopped";
+            rows.push(Row::skip("container-present", container_reason));
+            false
+        } else {
+            let args = [
+                "ps",
+                "-a",
+                "--filter",
+                "name=^ntfy$",
+                "--format",
+                "{{.Names}}",
+            ];
+            match runner.run(&tools.podman, &args) {
+                Ok(text) if container_present(&text, "ntfy") => {
+                    rows.push(Row::pass("container-present", "ntfy"));
+                    true
+                }
+                Ok(_) => {
+                    container_reason = "container absent";
+                    rows.push(Row::fail("container-present", "absent"));
+                    false
+                }
+                Err(error) => {
+                    container_reason = "podman ps failed";
+                    rows.push(Row::fail("container-present", error));
+                    false
+                }
             }
-            Ok(_) => {
-                rows.push(Row::fail("podman-machine", "stopped"));
-                false
-            }
-            Err(error) => {
-                rows.push(Row::fail("podman-machine", error));
-                false
-            }
-        }
-    };
+        };
 
-    let mut container_reason = "container not reachable";
-    let container_present = if !podman_ok {
-        container_reason = "podman unavailable";
-        rows.push(Row::skip("container-present", container_reason));
-        false
-    } else if !machine_running {
-        container_reason = "machine stopped";
-        rows.push(Row::skip("container-present", container_reason));
-        false
-    } else {
-        let args = [
-            "ps",
-            "-a",
-            "--filter",
-            "name=^ntfy$",
-            "--format",
-            "{{.Names}}",
-        ];
-        match runner.run(&tools.podman, &args) {
-            Ok(text) if container_present(&text, "ntfy") => {
-                rows.push(Row::pass("container-present", "ntfy"));
-                true
+        if !container_present {
+            rows.push(Row::skip("container-health", container_reason));
+        } else {
+            let format =
+                "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}";
+            match runner.run(&tools.podman, &["inspect", "ntfy", "--format", format]) {
+                Ok(text) if text == "healthy" => {
+                    rows.push(Row::pass("container-health", "healthy"))
+                }
+                Ok(text) if text.is_empty() => {
+                    rows.push(Row::fail("container-health", "no status"))
+                }
+                Ok(text) => rows.push(Row::fail("container-health", text)),
+                Err(error) => rows.push(Row::fail("container-health", error)),
             }
-            Ok(_) => {
-                container_reason = "container absent";
-                rows.push(Row::fail("container-present", "absent"));
-                false
-            }
-            Err(error) => {
-                container_reason = "podman ps failed";
-                rows.push(Row::fail("container-present", error));
-                false
-            }
-        }
-    };
-
-    if !container_present {
-        rows.push(Row::skip("container-health", container_reason));
-    } else {
-        let format = "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}";
-        match runner.run(&tools.podman, &["inspect", "ntfy", "--format", format]) {
-            Ok(text) if text == "healthy" => rows.push(Row::pass("container-health", "healthy")),
-            Ok(text) if text.is_empty() => rows.push(Row::fail("container-health", "no status")),
-            Ok(text) => rows.push(Row::fail("container-health", text)),
-            Err(error) => rows.push(Row::fail("container-health", error)),
         }
     }
+
+    rows.push(native_row(tools));
+    rows.push(front_row(tools));
 
     let proxy = format!("proxy http://127.0.0.1:{}", tools.port);
     match runner.run(&tools.tailscale, &["serve", "status"]) {
@@ -491,6 +566,10 @@ pub fn gather(
             status: 200,
             healthy: true,
         } => Row::pass("https-health", &tools.health_url),
+        Health::Answer {
+            status: 503,
+            healthy: false,
+        } if native_shape => Row::pass("https-health", format!("{} asleep", tools.health_url)),
         Health::Answer { status, healthy } => Row::fail(
             "https-health",
             format!("{} status={status} healthy={healthy}", tools.health_url),
@@ -506,6 +585,52 @@ pub fn gather(
 
     rows.push(acl_row(platform, &tools.root, tools.profile.as_deref()));
     rows
+}
+
+/// The relay-owned backend: the pinned binary and its data folder must exist.
+/// The idle window is reported as configured; the front and health rows prove
+/// the runtime side.
+fn native_row(tools: &Tools) -> Row {
+    let Some(native) = &tools.native else {
+        return Row::skip("native", "container shape");
+    };
+    if !native.binary.is_file() {
+        return Row::fail(
+            "native",
+            format!(
+                "{} missing; run ntfy-deploy install",
+                native.binary.display()
+            ),
+        );
+    }
+    if !native.data_dir.is_dir() {
+        return Row::fail("native", format!("{} missing", native.data_dir.display()));
+    }
+    let name = native
+        .binary
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| native.binary.display().to_string());
+    let idle = if native.idle_minutes == 0 {
+        "never sleeps".to_string()
+    } else {
+        format!("idle={}m", native.idle_minutes)
+    };
+    Row::pass("native", format!("{name} {idle}"))
+}
+
+/// The phone-facing listener. A recorded connect proves it was bound; the
+/// health row says whether ntfy behind it is awake.
+fn front_row(tools: &Tools) -> Row {
+    let Some(front) = tools.front else {
+        return Row::skip("front", "not configured");
+    };
+    let target = format!("{front} -> {}", tools.upstream);
+    if tools.front_bound {
+        Row::pass("front", format!("{target} listening"))
+    } else {
+        Row::fail("front", format!("{target} not listening"))
+    }
 }
 
 /// Windows has no owner-only mode, so the token, configs, and runtime file
@@ -660,9 +785,29 @@ Address         Port        Address         Port
             opencode_dirs: dirs,
             port: 8810,
             health_url: "http://127.0.0.1:8810/v1/health".to_string(),
+            upstream: "127.0.0.1:8811".to_string(),
             elevated: false,
             root: PathBuf::from("/srv/ntfy-relay"),
             profile: Some(PathBuf::from("/srv")),
+            front: None,
+            front_bound: false,
+            native: None,
+        }
+    }
+
+    fn native_tools(binary: &Path, data_dir: &Path) -> Tools {
+        Tools {
+            port: 8810,
+            health_url: "http://[::1]:8810/v1/health".to_string(),
+            upstream: "127.0.0.1:8811".to_string(),
+            front: Some("[::1]:8810".parse().unwrap()),
+            front_bound: true,
+            native: Some(NativeTools {
+                binary: binary.to_path_buf(),
+                data_dir: data_dir.to_path_buf(),
+                idle_minutes: 35,
+            }),
+            ..tools(Vec::new())
         }
     }
 
@@ -704,11 +849,15 @@ Address         Port        Address         Port
                 healthy: true,
             },
         );
-        assert_eq!(rows.len(), 10);
+        assert_eq!(rows.len(), 12);
         assert!(
-            rows.iter().all(|row| row.verdict == Verdict::Pass),
+            rows.iter()
+                .filter(|row| row.name != "native" && row.name != "front")
+                .all(|row| row.verdict == Verdict::Pass),
             "{rows:#?}"
         );
+        assert_eq!(row(&rows, "native").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "front").verdict, Verdict::Skip);
         assert_eq!(
             row(&rows, "container-health").line(),
             "PASS container-health healthy"
@@ -717,6 +866,102 @@ Address         Port        Address         Port
             row(&rows, "acl").line(),
             "PASS acl /srv/ntfy-relay inherited per-user ACL"
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_native_root_skips_the_container_rows_and_passes_the_front() {
+        let dir = empty_dir("native");
+        let binary = dir.join("ntfy.exe");
+        fs::write(&binary, b"bin").unwrap();
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let runner = FakeRunner::new()
+            .set(
+                "tailscale serve status",
+                "|-- / proxy http://127.0.0.1:8810",
+            )
+            .set("netsh interface portproxy show v4tov6", SHOW);
+        let rows = gather(
+            Platform::Windows,
+            &native_tools(&binary, &data),
+            &runner,
+            Health::Answer {
+                status: 503,
+                healthy: false,
+            },
+        );
+        assert_eq!(rows.len(), 12);
+        assert!(
+            rows.iter().all(|row| row.verdict != Verdict::Fail),
+            "{rows:#?}"
+        );
+        assert_eq!(row(&rows, "podman-binary").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "podman-binary").detail, "native shape");
+        assert_eq!(row(&rows, "native").line(), "PASS native ntfy.exe idle=35m");
+        assert_eq!(
+            row(&rows, "front").line(),
+            "PASS front [::1]:8810 -> 127.0.0.1:8811 listening"
+        );
+        assert_eq!(
+            row(&rows, "https-health").line(),
+            "PASS https-health http://[::1]:8810/v1/health asleep"
+        );
+        assert_eq!(row(&rows, "tailscale-serve").verdict, Verdict::Pass);
+        assert_eq!(row(&rows, "loopback-portproxy").verdict, Verdict::Pass);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_missing_native_binary_fails_the_native_row() {
+        let dir = empty_dir("native-missing");
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let rows = gather(
+            Platform::Windows,
+            &native_tools(&dir.join("missing.exe"), &data),
+            &FakeRunner::new()
+                .set(
+                    "tailscale serve status",
+                    "|-- / proxy http://127.0.0.1:8810",
+                )
+                .set("netsh interface portproxy show v4tov6", SHOW),
+            Health::Answer {
+                status: 200,
+                healthy: true,
+            },
+        );
+        assert_eq!(row(&rows, "native").verdict, Verdict::Fail);
+        assert!(row(&rows, "native").detail.contains("missing"), "{rows:#?}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_front_that_is_not_bound_fails_the_front_row() {
+        let dir = empty_dir("front-down");
+        let binary = dir.join("ntfy.exe");
+        fs::write(&binary, b"bin").unwrap();
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let mut tools = native_tools(&binary, &data);
+        tools.front_bound = false;
+        let rows = gather(
+            Platform::Windows,
+            &tools,
+            &FakeRunner::new()
+                .set(
+                    "tailscale serve status",
+                    "|-- / proxy http://127.0.0.1:8810",
+                )
+                .set("netsh interface portproxy show v4tov6", SHOW),
+            Health::Error("connection refused".to_string()),
+        );
+        assert_eq!(row(&rows, "front").verdict, Verdict::Fail);
+        assert_eq!(
+            row(&rows, "front").detail,
+            "[::1]:8810 -> 127.0.0.1:8811 not listening"
+        );
+        assert_eq!(row(&rows, "https-health").verdict, Verdict::Fail);
         let _ = fs::remove_dir_all(dir);
     }
 

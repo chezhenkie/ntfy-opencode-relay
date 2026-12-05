@@ -57,7 +57,7 @@ pub async fn print(config_path: &Path) -> Result<(), String> {
         Err(error) => println!("log {} unreadable: {error}", config.logging.file.display()),
     }
 
-    let tools = status_checks::Tools::from_env(&config.ntfy.server);
+    let tools = status_checks::Tools::from_env(&config);
     let health = status_checks::probe_health(&tools.health_url).await;
     let rows = status_checks::gather(
         status_checks::Platform::current(),
