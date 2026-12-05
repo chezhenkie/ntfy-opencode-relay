@@ -408,6 +408,19 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2><span class="num">19</span>10.19 Windows LAN route</h2>
 <div class="rule"></div>
 <p><code>lan</code> mode on Windows creates only the loopback portproxy row, so a phone on the same LAN reaches nothing: the native front binds <code>[::1]:8810</code> and a container publishes inside the WSL VM. Add the <code>baseUrl</code> host as a second listener row for LAN, include it in <code>managed_addresses</code> so a mode switch removes it, and cover the row in the mode table, the tests and the switching manual. Decided 2026-12-05 to do this after the native route and mode work.</p>
+<h2><span class="num">20</span>10.20 Windows VPN portproxy listener repair (0.7.0)</h2>
+<div class="rule"></div>
+<p>Observed 2026-12-05 after a reboot: Meshnet connected after <code>iphlpsvc</code> had started, so <code>netsh interface portproxy show v4tov6</code> held <code>100.108.215.136:8810 -&gt; ::1:8810</code> but nothing listened on <code>100.108.215.136:8810</code>. <code>ntfy-deploy status</code> exited 0 with <code>status: ok</code> because it compares only the netsh rows, and <code>apply</code> leaves a matching row alone. Deleting and re-adding the row in an elevated shell restored the listener and Meshnet health returned 200. A Meshnet reconnect can produce the same stale row.</p>
+<p>Planned for 0.7.0:</p>
+<ol>
+<li><code>status</code>: on a Windows native root, probe the listeners on the deploy port (for example <code>Get-NetTCPConnection -State Listen -LocalPort &lt;port&gt;</code>) and compare their addresses with the managed rows. A row present without a listener prints <code>portproxy: &lt;row&gt; rule only, no listener</code> and makes the route unhealthy (exit 3); an expected address absent from the host prints <code>address absent</code> and is unhealthy in vpn, nord and lan mode.</li>
+<li><code>apply</code>: after the row reconciliation, delete and add any expected row whose listener is missing, probe again, and print <code>portproxy: re-added &lt;row&gt;</code>. Portproxy writes keep the current elevation rule.</li>
+<li>Tests: <code>FakeRunner</code> sequences for the netsh show and the listener probe; status cases (listener present, rule only, address absent, Linux unchanged) and apply cases (re-add, no-op, dry run).</li>
+<li>Docs: spec 10, <code>docs/operations.md</code> and the switching manual where they describe status and apply; the changelog gets 0.7.0, an explicit minor, not an automatic patch.</li>
+<li>Proof: after a real Meshnet reconnect, <code>status</code> exits 3 before the repair, <code>apply</code> re-adds the row and the listener appears, and <code>status</code> exits 0; install the 0.7.0 archive on the live root and repeat.</li>
+</ol>
+<p>Files: <code>rust/crates/deploy/src/platform.rs</code>, <code>status.rs</code>, <code>deploy.rs</code>; <code>docs/specsheet/10-deploy-mode.md</code>, <code>docs/operations.md</code>, <code>docs/switching-networks-user-manual.md</code>.</p>
+<p>Done when a stale row cannot pass <code>status</code>, <code>apply</code> repairs it, the live proof runs after a real reconnect, and <code>v0.7.0</code> is published and installed.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

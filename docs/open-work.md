@@ -130,3 +130,19 @@ Message bodies are stored in clear text: the native ntfy cache <root>/native/dat
 ## 10.19 Windows LAN route
 
 `lan` mode on Windows creates only the loopback portproxy row, so a phone on the same LAN reaches nothing: the native front binds `[::1]:8810` and a container publishes inside the WSL VM. Add the `baseUrl` host as a second listener row for LAN, include it in `managed_addresses` so a mode switch removes it, and cover the row in the mode table, the tests and the switching manual. Decided 2026-12-05 to do this after the native route and mode work.
+
+## 10.20 Windows VPN portproxy listener repair (0.7.0)
+
+Observed 2026-12-05 after a reboot: Meshnet connected after `iphlpsvc` had started, so `netsh interface portproxy show v4tov6` held `100.108.215.136:8810 -> ::1:8810` but nothing listened on `100.108.215.136:8810`. `ntfy-deploy status` exited 0 with `status: ok` because it compares only the netsh rows, and `apply` leaves a matching row alone. Deleting and re-adding the row in an elevated shell restored the listener and Meshnet health returned 200. A Meshnet reconnect can produce the same stale row.
+
+Planned for 0.7.0:
+
+1. `status`: on a Windows native root, probe the listeners on the deploy port (for example `Get-NetTCPConnection -State Listen -LocalPort <port>`) and compare their addresses with the managed rows. A row present without a listener prints `portproxy: <row> rule only, no listener` and makes the route unhealthy (exit 3); an expected address absent from the host prints `address absent` and is unhealthy in vpn, nord and lan mode.
+2. `apply`: after the row reconciliation, delete and add any expected row whose listener is missing, probe again, and print `portproxy: re-added <row>`. Portproxy writes keep the current elevation rule.
+3. Tests: `FakeRunner` sequences for the netsh show and the listener probe; status cases (listener present, rule only, address absent, Linux unchanged) and apply cases (re-add, no-op, dry run).
+4. Docs: spec 10, `docs/operations.md` and the switching manual where they describe status and apply; the changelog gets 0.7.0, an explicit minor, not an automatic patch.
+5. Proof: after a real Meshnet reconnect, `status` exits 3 before the repair, `apply` re-adds the row and the listener appears, and `status` exits 0; install the 0.7.0 archive on the live root and repeat.
+
+Files: `rust/crates/deploy/src/platform.rs`, `status.rs`, `deploy.rs`; `docs/specsheet/10-deploy-mode.md`, `docs/operations.md`, `docs/switching-networks-user-manual.md`.
+
+Done when a stale row cannot pass `status`, `apply` repairs it, the live proof runs after a real reconnect, and `v0.7.0` is published and installed.
