@@ -1,6 +1,14 @@
 # Changelog
 
+## 0.6.17
+
+### Fixes
+
+* `ntfy-relay ensure` starts the Windows daemon with an explicit handle list (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`) carrying stdin and the two log files, so a shell that captures `ensure` or `ntfy-deploy install` sees EOF when the short-lived start process exits instead of staying blocked on a pipe the daemon inherited. The list owns its handle array until `CreateProcessW` returns; 0.6.16 passed a temporary pointer, so its start failed with `os error 87`, and that release is withdrawn. The daemon, arguments, working directory and logs are unchanged, and the Unix path is untouched. A Windows probe test opens an inheritable pipe, spawns through the same helper and asserts the child cannot hold it.
+
 ## 0.6.16
+
+Withdrawn: the handle-list start failed with `os error 87`; 0.6.17 carries the corrected start.
 
 ### Fixes
 

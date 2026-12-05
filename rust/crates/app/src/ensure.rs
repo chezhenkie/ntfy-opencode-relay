@@ -258,10 +258,13 @@ fn duplicate_inheritable(
 }
 
 /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`: the child inherits exactly these
-/// handles, not every inheritable handle the caller happens to hold.
+/// handles, not every inheritable handle the caller happens to hold. The list
+/// stores a pointer to the handle array, so this struct owns that array until
+/// after `CreateProcessW` returns.
 #[cfg(windows)]
 struct AttributeList {
     _buffer: Vec<usize>,
+    _handles: Vec<windows_sys::Win32::Foundation::HANDLE>,
     list: windows_sys::Win32::System::Threading::LPPROC_THREAD_ATTRIBUTE_LIST,
 }
 
@@ -291,6 +294,7 @@ impl AttributeList {
         }
         let attributes = Self {
             _buffer: buffer,
+            _handles: handles.to_vec(),
             list,
         };
         if unsafe {
@@ -298,8 +302,8 @@ impl AttributeList {
                 attributes.list,
                 0,
                 PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
-                handles.as_ptr().cast::<c_void>(),
-                std::mem::size_of_val(handles),
+                attributes._handles.as_ptr().cast::<c_void>(),
+                std::mem::size_of_val(attributes._handles.as_slice()),
                 null_mut(),
                 null(),
             )
@@ -335,8 +339,8 @@ fn spawn_process(
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
-        CreateProcessW, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
-        PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+        CreateProcessW, CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION,
+        STARTF_USESTDHANDLES, STARTUPINFOEXW,
     };
 
     let stdin = duplicate_inheritable(stdin.as_raw_handle() as _)?;
@@ -372,7 +376,7 @@ fn spawn_process(
             std::ptr::null(),
             std::ptr::null(),
             1,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
             std::ptr::null(),
             root_path.as_ptr(),
             &startup.StartupInfo,
