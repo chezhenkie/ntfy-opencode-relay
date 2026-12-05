@@ -1793,7 +1793,7 @@ pub fn task_xml_startup(root: &Path, sid: &str, wscript: &Path) -> String {
     let trigger =
         format!("<LogonTrigger><Enabled>true</Enabled><UserId>{sid}</UserId></LogonTrigger>");
     task_header(
-        "Starts the Podman machine and the relay at logon.",
+        "Starts the relay at logon.",
         STARTUP_TASK,
         sid,
         &trigger,
@@ -2367,6 +2367,8 @@ mod tests {
         assert!(xml.contains("<Command>C:\\Windows\\System32\\wscript.exe</Command>"));
         let script = root.join(STARTUP_SCRIPT);
         assert!(xml.contains(&format!("//B //NoLogo &quot;{}&quot;", script.display())));
+        assert!(xml.contains("<Description>Starts the relay at logon.</Description>"));
+        assert!(!xml.contains("Podman"));
         assert!(!xml.contains("<Arguments>machine start</Arguments>"));
     }
 
