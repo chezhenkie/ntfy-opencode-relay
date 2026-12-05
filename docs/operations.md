@@ -109,7 +109,7 @@ auth-default-access: deny-all
 
 An ACL row is one entry in `auth.db`: a user, a topic pattern, and a permission. `rw` allows publish and subscribe, `read` subscribes only, `write` publishes only, `deny` blocks both; `*` or `everyone` is the anonymous principal, left with nothing under `deny-all`.
 
-The bootstrap is `ntfy-auth`, which runs the container CLI through `podman exec`. Place `ntfy-auth.json` in the relay root, then:
+The bootstrap is `ntfy-auth`, which runs the server CLI through `podman exec`, or the pinned native binary directly on a native root. Place `ntfy-auth.json` in the relay root, then:
 
 ```powershell
 & "$env:NTFY_RELAY_HOME\ntfy-auth.exe" apply
@@ -118,6 +118,8 @@ The bootstrap is `ntfy-auth`, which runs the container CLI through `podman exec`
 ```
 
 `apply` creates the user, the `*` row, and the token file only where they are absent; a second run issues no write. A wiped token file is restored by one run. `status` reports the user, the access pair, and the token state without changing anything. Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command failed. Spec 11 carries the config shape and the rules. The equivalent manual commands are `ntfy user add --role=user phone`, `ntfy access phone "*" rw`, and `ntfy token add --label=owner phone` inside the container; a non-interactive `user add` takes `NTFY_PASSWORD` from the environment. Tokens never expire unless `--expires` is set and carry the full rights of their user.
+
+A native root replaces `container` with `native`, naming the pinned binary and the `server.yml` the relay writes (`native/ntfy.exe` and `native/server.yml` under the root). Each CLI command runs that binary with `NTFY_CONFIG_FILE` set to the server config. ntfy creates `auth.db` on its first start and its CLI refuses every command until the file exists, so `apply` starts the server once when the file is missing, waits for it, and stops the child after the writes; an existing file starts nothing. `status` and `--dry-run` never start the server. The manual commands are the same without `podman exec`, with `NTFY_CONFIG_FILE` set.
 
 A token can also authenticate with HTTP basic auth as an empty username plus the token as the password (`-u ":tk_..."`). A non-empty username with the token as the password returns `401`.
 

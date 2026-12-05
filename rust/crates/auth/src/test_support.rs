@@ -3,11 +3,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::auth::AuthError;
 use crate::config::Permission;
 use crate::runner::{CommandOutput, CommandRunner};
+use crate::server::{BackendServer, NativeServer, ServerGuard};
 
 static DIRS: AtomicUsize = AtomicUsize::new(0);
 
@@ -131,26 +132,33 @@ impl FakeRunner {
 }
 
 fn key(program: &str, args: &[String]) -> String {
-    if program != "podman" {
-        return program.to_string();
-    }
-    let mut index = 1;
-    while args.get(index).map(String::as_str) == Some("-e") {
-        index += 2;
-    }
+    let base = base_index(program, args);
     match (
-        args.get(index + 2).map(String::as_str),
-        args.get(index + 3).map(String::as_str),
+        args.get(base).map(String::as_str),
+        args.get(base + 1).map(String::as_str),
     ) {
         (Some("user"), Some("list")) => "user list",
         (Some("user"), Some("add")) => "user add",
-        (Some("access"), Some(_)) if args.len() == 5 => "access list",
+        (Some("access"), Some(_)) if args.len() == base + 2 => "access list",
         (Some("access"), Some(_)) => "access add",
         (Some("token"), Some("list")) => "token list",
         (Some("token"), Some("add")) => "token add",
         _ => "other",
     }
     .to_string()
+}
+
+/// The index of the ntfy subcommand: after `podman exec [-e NAME ...] <container>`,
+/// or zero when the runner starts the native binary directly.
+fn base_index(program: &str, args: &[String]) -> usize {
+    if program != "podman" {
+        return 0;
+    }
+    let mut index = 1;
+    while args.get(index).map(String::as_str) == Some("-e") {
+        index += 2;
+    }
+    index + 2
 }
 
 impl CommandRunner for &FakeRunner {
@@ -222,7 +230,7 @@ impl CommandRunner for FakeRunner {
                 String::new()
             }
             "access list" => {
-                let user = arg(args, 4);
+                let user = arg(args, base_index(program, args) + 1);
                 let mut text = format!("user {user}\n");
                 for (name, permission, topic) in &state.rows {
                     if name == user {
@@ -235,9 +243,10 @@ impl CommandRunner for FakeRunner {
                 text
             }
             "access add" => {
-                let user = arg(args, 4).to_string();
-                let topic = arg(args, 5).to_string();
-                let permission = match arg(args, 6) {
+                let base = base_index(program, args);
+                let user = arg(args, base + 1).to_string();
+                let topic = arg(args, base + 2).to_string();
+                let permission = match arg(args, base + 3) {
                     "rw" => Permission::Rw,
                     "read" => Permission::Read,
                     "write" => Permission::Write,
@@ -247,7 +256,7 @@ impl CommandRunner for FakeRunner {
                 String::new()
             }
             "token list" => {
-                let user = arg(args, 5);
+                let user = arg(args, base_index(program, args) + 2);
                 let mut text = format!("user {user}\n");
                 for (name, token) in &state.tokens {
                     if name == user {
@@ -274,5 +283,60 @@ impl CommandRunner for FakeRunner {
             stdout,
             stderr: String::new(),
         })
+    }
+}
+
+/// A server bootstrap that creates the auth file without a process and counts
+/// its calls and guard drops.
+#[derive(Clone, Default)]
+pub struct FakeServer {
+    state: Arc<FakeServerState>,
+}
+
+#[derive(Default)]
+struct FakeServerState {
+    ensures: AtomicUsize,
+    drops: AtomicUsize,
+}
+
+impl FakeServer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn ensure_count(&self) -> usize {
+        self.state.ensures.load(Ordering::SeqCst)
+    }
+
+    pub fn drops(&self) -> usize {
+        self.state.drops.load(Ordering::SeqCst)
+    }
+}
+
+impl BackendServer for FakeServer {
+    fn ensure_auth_file(
+        &self,
+        server: &NativeServer,
+    ) -> Result<Option<Box<dyn ServerGuard>>, AuthError> {
+        self.state.ensures.fetch_add(1, Ordering::SeqCst);
+        if let Some(parent) = server.auth_file.parent() {
+            fs::create_dir_all(parent).expect("create the fake native data folder");
+        }
+        fs::write(&server.auth_file, "db").expect("create the fake auth database");
+        Ok(Some(Box::new(FakeGuard {
+            state: self.state.clone(),
+        })))
+    }
+}
+
+struct FakeGuard {
+    state: Arc<FakeServerState>,
+}
+
+impl ServerGuard for FakeGuard {}
+
+impl Drop for FakeGuard {
+    fn drop(&mut self) {
+        self.state.drops.fetch_add(1, Ordering::SeqCst);
     }
 }

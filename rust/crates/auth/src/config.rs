@@ -66,7 +66,13 @@ impl Permission {
 #[serde(deny_unknown_fields)]
 pub struct AuthConfig {
     pub version: u32,
-    pub container: String,
+    /// The container that runs the server CLI, when the server is a container.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    /// The relay-owned ntfy binary and its server config, when the server is
+    /// native.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<NativeConfig>,
     pub user: String,
     pub topic: String,
     pub permission: Permission,
@@ -76,7 +82,41 @@ pub struct AuthConfig {
     pub token_file: String,
 }
 
+/// The native backend. Paths are absolute, or relative to the install root.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeConfig {
+    pub binary: String,
+    pub config: String,
+}
+
+/// The one server this config drives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend<'a> {
+    Container(&'a str),
+    Native(&'a NativeConfig),
+}
+
 impl AuthConfig {
+    pub fn backend(&self) -> Backend<'_> {
+        match (&self.container, &self.native) {
+            (Some(name), None) => Backend::Container(name),
+            (None, Some(native)) => Backend::Native(native),
+            _ => unreachable!("AuthConfig::validate checks the backend"),
+        }
+    }
+
+    /// An absolute path is used as written; a relative one sits under the
+    /// install root, which is where install writes it.
+    pub fn resolve_path(root: &Path, value: &str) -> PathBuf {
+        let path = Path::new(value);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        }
+    }
+
     pub fn parse_text(text: &str) -> Result<Self, ConfigError> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let config: Self = serde_json::from_str(text)
@@ -105,10 +145,36 @@ impl AuthConfig {
                 self.version
             )));
         }
-        if !valid_container(&self.container) {
-            return Err(ConfigError::new(
-                "config: container must be 1-64 characters of letters, digits, dot, dash, or underscore, and start with a letter or digit",
-            ));
+        match (&self.container, &self.native) {
+            (Some(container), None) => {
+                if !valid_container(container) {
+                    return Err(ConfigError::new(
+                        "config: container must be 1-64 characters of letters, digits, dot, dash, or underscore, and start with a letter or digit",
+                    ));
+                }
+            }
+            (None, Some(native)) => {
+                if !valid_path(&native.binary) {
+                    return Err(ConfigError::new(
+                        "config: native.binary must be a non-empty path without a .. segment",
+                    ));
+                }
+                if !valid_path(&native.config) {
+                    return Err(ConfigError::new(
+                        "config: native.config must be a non-empty path without a .. segment",
+                    ));
+                }
+            }
+            (Some(_), Some(_)) => {
+                return Err(ConfigError::new(
+                    "config: container and native are mutually exclusive",
+                ));
+            }
+            (None, None) => {
+                return Err(ConfigError::new(
+                    "config: one of container or native is required",
+                ));
+            }
         }
         if !valid_name(&self.user) {
             return Err(ConfigError::new(
@@ -142,6 +208,15 @@ fn valid_container(text: &str) -> bool {
         && bytes
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(*byte, b'_' | b'-' | b'.'))
+}
+
+/// A path the config may point at: non-empty, bounded, with no parent segment.
+/// Absolute paths are accepted; relative ones resolve under the install root.
+fn valid_path(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 1024
+        && !text.contains('\0')
+        && !text.split(['/', '\\']).any(|part| part == "..")
 }
 
 fn valid_name(text: &str) -> bool {
@@ -205,12 +280,79 @@ mod tests {
     #[test]
     fn minimal_config_parses() {
         let config = parse(minimal()).unwrap();
-        assert_eq!(config.container, "ntfy");
+        assert_eq!(config.container.as_deref(), Some("ntfy"));
+        assert_eq!(config.native, None);
         assert_eq!(config.user, "phone");
         assert_eq!(config.topic, "*");
         assert_eq!(config.permission, Permission::Rw);
         assert_eq!(config.token_label, "owner");
         assert_eq!(config.token_file, "ntfy-token.txt");
+    }
+
+    #[test]
+    fn a_native_config_parses_without_a_container() {
+        let config = AuthConfig::parse_text(
+            r#"{"version":1,"native":{"binary":"native/ntfy.exe","config":"native/server.yml"},"user":"phone","topic":"*","permission":"rw","tokenLabel":"owner","tokenFile":"ntfy-token.txt"}"#,
+        )
+        .unwrap();
+        assert_eq!(config.container, None);
+        let native = config.native.as_ref().unwrap();
+        assert_eq!(native.binary, "native/ntfy.exe");
+        assert_eq!(native.config, "native/server.yml");
+        assert!(matches!(config.backend(), Backend::Native(_)));
+    }
+
+    #[test]
+    fn exactly_one_backend_is_required() {
+        let mut both = minimal();
+        both["native"] = serde_json::json!({"binary": "ntfy", "config": "server.yml"});
+        let error = parse(both).unwrap_err();
+        assert!(error.message().contains("mutually exclusive"), "{error}");
+
+        let mut neither = minimal();
+        neither.as_object_mut().unwrap().remove("container");
+        let error = parse(neither).unwrap_err();
+        assert!(
+            error.message().contains("one of container or native"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn native_paths_are_checked() {
+        for (field, bad) in [
+            ("binary", ""),
+            ("binary", "../ntfy.exe"),
+            ("binary", "native/../ntfy.exe"),
+            ("config", "server\\..\\x.yml"),
+            ("config", ""),
+        ] {
+            let mut raw = serde_json::json!({
+                "version": 1,
+                "native": {"binary": "native/ntfy.exe", "config": "native/server.yml"},
+                "user": "phone",
+                "topic": "*",
+                "permission": "rw",
+                "tokenLabel": "owner",
+                "tokenFile": "ntfy-token.txt"
+            });
+            raw["native"][field] = serde_json::json!(bad);
+            let error = parse(raw).unwrap_err();
+            assert!(error.message().contains(field), "{field}={bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn native_paths_resolve_under_the_root() {
+        let root = Path::new("/srv/relay");
+        assert_eq!(
+            AuthConfig::resolve_path(root, "native/ntfy"),
+            Path::new("/srv/relay/native/ntfy")
+        );
+        assert_eq!(
+            AuthConfig::resolve_path(root, "/opt/ntfy"),
+            Path::new("/opt/ntfy")
+        );
     }
 
     #[test]

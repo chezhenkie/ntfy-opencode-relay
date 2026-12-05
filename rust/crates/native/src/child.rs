@@ -22,12 +22,21 @@ pub struct Spec {
     pub binary: PathBuf,
     pub args: Vec<OsString>,
     pub data_dir: PathBuf,
-    pub health_url: String,
+    /// None for a one-shot start that waits for a file instead of health.
+    pub health_url: Option<String>,
 }
 
 impl Spec {
     /// The production command: `ntfy serve --config <file>`.
     pub fn serve(binary: PathBuf, config: PathBuf, data_dir: PathBuf, health_url: String) -> Self {
+        let mut spec = Self::serve_unprobed(binary, config, data_dir);
+        spec.health_url = Some(health_url);
+        spec
+    }
+
+    /// The same command, for a caller that watches a file the server creates
+    /// rather than its health endpoint.
+    pub fn serve_unprobed(binary: PathBuf, config: PathBuf, data_dir: PathBuf) -> Self {
         Self {
             binary,
             args: vec![
@@ -36,7 +45,7 @@ impl Spec {
                 config.into_os_string(),
             ],
             data_dir,
-            health_url,
+            health_url: None,
         }
     }
 
@@ -96,7 +105,10 @@ impl Child {
     /// healthy; ntfy reports `"healthy":false` inside a 200 only when its own
     /// check fails, which the relay treats as unhealthy too.
     pub fn healthy(&self) -> bool {
-        match self.client.get(&self.spec.health_url).send() {
+        let Some(url) = &self.spec.health_url else {
+            return false;
+        };
+        match self.client.get(url).send() {
             Ok(response) => {
                 response.status().is_success()
                     && response
@@ -143,14 +155,16 @@ impl Child {
     /// Starts when needed and waits for health. The deadline is the whole
     /// budget, so a caller's wake timeout bounds the wait.
     pub fn ensure_healthy(&mut self, timeout: Duration) -> Result<(), String> {
+        let health_url = self
+            .spec
+            .health_url
+            .clone()
+            .ok_or_else(|| "ntfy: this spec has no health URL".to_string())?;
         if !self.running() {
             // A responder without our child is a foreign ntfy on the same port;
             // starting ours would fail on the bind, so name the conflict.
             if self.healthy() {
-                return Err(format!(
-                    "another ntfy already answers {}",
-                    self.spec.health_url
-                ));
+                return Err(format!("another ntfy already answers {health_url}"));
             }
             self.start()?;
         }
@@ -165,6 +179,33 @@ impl Child {
             if Instant::now() >= deadline {
                 return Err(format!(
                     "ntfy did not answer health within {} ms",
+                    timeout.as_millis()
+                ));
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    /// Starts when needed and waits until the server has created `path`. ntfy
+    /// creates its auth database on the first start, and its own CLI refuses
+    /// every command until that file exists. The caller owns the child and
+    /// stops it after the one-shot work.
+    pub fn ensure_file(&mut self, path: &Path, timeout: Duration) -> Result<(), String> {
+        if !self.running() {
+            self.start()?;
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            if path.exists() {
+                return Ok(());
+            }
+            if !self.running() {
+                return Err(format!("ntfy exited before it created {}", path.display()));
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "ntfy did not create {} within {} ms",
+                    path.display(),
                     timeout.as_millis()
                 ));
             }
@@ -367,7 +408,39 @@ mod tests {
             binary: program.0,
             args: program.1,
             data_dir: dir.to_path_buf(),
-            health_url: health,
+            health_url: Some(health),
+        }
+    }
+
+    /// A program that creates `path` and then keeps running.
+    #[cfg(windows)]
+    fn file_writer(path: &Path) -> (PathBuf, Vec<OsString>) {
+        (
+            PathBuf::from("cmd.exe"),
+            vec![
+                "/c".into(),
+                format!("echo x> {} & ping -n 60 127.0.0.1 >NUL", path.display()).into(),
+            ],
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn file_writer(path: &Path) -> (PathBuf, Vec<OsString>) {
+        (
+            PathBuf::from("sh"),
+            vec![
+                "-c".into(),
+                format!("echo x > '{}'; sleep 60", path.display()).into(),
+            ],
+        )
+    }
+
+    fn unprobed(dir: &Path, program: (PathBuf, Vec<OsString>)) -> Spec {
+        Spec {
+            binary: program.0,
+            args: program.1,
+            data_dir: dir.to_path_buf(),
+            health_url: None,
         }
     }
 
@@ -466,6 +539,55 @@ mod tests {
             .ensure_healthy(Duration::from_millis(300))
             .unwrap_err();
         assert!(error.contains("did not answer"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unprobed_spec_has_no_health() {
+        let dir = scratch("unprobed");
+        let child = Child::new(unprobed(&dir, sleeper())).unwrap();
+        assert!(!child.healthy());
+        let mut child = child;
+        let error = child.ensure_healthy(Duration::from_millis(50)).unwrap_err();
+        assert!(error.contains("no health URL"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ensure_file_waits_for_the_auth_database() {
+        let dir = scratch("ensure-file");
+        let db = dir.join("auth.db");
+        // The program receives the serve arguments; the path is baked into the
+        // command, as a fixture.
+        let mut child = Child::new(unprobed(&dir, file_writer(&db))).unwrap();
+        child.ensure_file(&db, Duration::from_secs(5)).unwrap();
+        assert!(db.is_file());
+        assert!(child.running());
+        child.stop();
+        assert!(!child.running());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ensure_file_names_a_child_that_exits() {
+        let dir = scratch("ensure-file-exit");
+        let db = dir.join("auth.db");
+        let mut child = Child::new(unprobed(&dir, exiter())).unwrap();
+        let error = child.ensure_file(&db, Duration::from_secs(5)).unwrap_err();
+        assert!(error.contains("exited before it created"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ensure_file_times_out_without_the_file() {
+        let dir = scratch("ensure-file-timeout");
+        let db = dir.join("auth.db");
+        let mut child = Child::new(unprobed(&dir, sleeper())).unwrap();
+        let error = child
+            .ensure_file(&db, Duration::from_millis(300))
+            .unwrap_err();
+        assert!(error.contains("did not create"), "{error}");
+        child.stop();
         let _ = fs::remove_dir_all(&dir);
     }
 

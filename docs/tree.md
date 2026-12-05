@@ -85,7 +85,8 @@ ntfy-proj\
         build.rs                  embeds the Windows icon and version strings
         src\main.rs                                   ntfy-auth apply|status CLI
         src\config.rs, auth.rs, runner.rs             config rules, bootstrap sequence, command seam
-        src\test_support.rs                           fake container CLI and temp root
+        src\server.rs                                 native binary, server config, one-shot start
+        src\test_support.rs                           fake container CLI, fake server and temp root
       admin\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings

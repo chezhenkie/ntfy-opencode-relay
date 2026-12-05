@@ -1,8 +1,8 @@
 # Relay front plan
 
-Status: 2026-12-04. This replaces the front parts of the deleted `edge-crate-plan.md`. The backend is native ntfy; the container, Podman machine, Docker backend, deploy and milestone sections are gone.
+Status: 2026-12-05. This replaces the front parts of the deleted `edge-crate-plan.md`. The backend is native ntfy; the container, Podman machine, Docker backend, deploy and milestone sections are gone.
 
-Built so far: `rust/crates/native` holds the pin (`ntfy-pin.json`), the archive and binary verification, the install-from-release path, the child supervisor, the server-config renderer, the front listener and the idle clock. Each release archive carries the upstream archive under `native/`; `ntfy-deploy install` places the binary. `ntfy-relay` starts the child when `ntfy.native` is present, proxies through the front when `front` is present, wakes on a publish, and stops the child after `idleMinutes`. Native auth (creating the principal through the ntfy CLI) and the install template that enables native are not built.
+Built so far: `rust/crates/native` holds the pin (`ntfy-pin.json`), the archive and binary verification, the install-from-release path, the child supervisor, the server-config renderer, the front listener and the idle clock. Each release archive carries the upstream archive under `native/`; `ntfy-deploy install` places the binary. `ntfy-relay` starts the child when `ntfy.native` is present, proxies through the front when `front` is present, wakes on a publish, and stops the child after `idleMinutes`. `ntfy-auth` takes a `native` backend that runs the pinned binary with `NTFY_CONFIG_FILE`, starts the server once when `auth.db` is missing, and writes the token on the relay host. The install template that enables native is not built.
 
 ## Shape
 

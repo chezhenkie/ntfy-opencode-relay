@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use ntfy_relay_auth::auth::{Change, Report, StatusReport, TokenState};
-use ntfy_relay_auth::{AuthConfig, AuthEngine, SystemRunner};
+use ntfy_relay_auth::{AuthConfig, AuthEngine, Backend, SystemRunner};
 
 const USAGE: &str = "usage: ntfy-auth apply [--config <path>] [--dry-run]\n       ntfy-auth status [--config <path>]";
 const CONFIG_FILE: &str = "ntfy-auth.json";
@@ -72,12 +72,11 @@ fn dispatch() -> i32 {
         }
     };
     let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let token_path = config.token_path(&root);
     let engine = AuthEngine::new(SystemRunner);
     if command == "apply" {
-        match engine.apply(&config, &token_path, dry_run) {
+        match engine.apply(&config, &root, dry_run) {
             Ok(report) => {
-                print_report(&config, &report);
+                print_report(&config, &root, &report);
                 0
             }
             Err(error) => {
@@ -86,10 +85,10 @@ fn dispatch() -> i32 {
             }
         }
     } else {
-        match engine.status(&config, &token_path) {
+        match engine.status(&config, &root) {
             Ok(report) => {
                 let code = if report.ok() { 0 } else { 3 };
-                print_status(&config, &report);
+                print_status(&config, &root, &report);
                 code
             }
             Err(error) => {
@@ -123,8 +122,25 @@ fn change_label(change: Change, dry_run: bool) -> &'static str {
     }
 }
 
-fn print_report(config: &AuthConfig, report: &Report) {
-    println!("container: {}", config.container);
+fn print_backend(config: &AuthConfig, root: &Path) {
+    match config.backend() {
+        Backend::Container(name) => println!("container: {name}"),
+        Backend::Native(native) => {
+            println!("backend: native");
+            println!(
+                "binary: {}",
+                AuthConfig::resolve_path(root, &native.binary).display()
+            );
+            println!(
+                "server: {}",
+                AuthConfig::resolve_path(root, &native.config).display()
+            );
+        }
+    }
+}
+
+fn print_report(config: &AuthConfig, root: &Path, report: &Report) {
+    print_backend(config, root);
     println!(
         "user: {} ({})",
         config.user,
@@ -151,8 +167,8 @@ fn print_report(config: &AuthConfig, report: &Report) {
     }
 }
 
-fn print_status(config: &AuthConfig, report: &StatusReport) {
-    println!("container: {}", config.container);
+fn print_status(config: &AuthConfig, root: &Path, report: &StatusReport) {
+    print_backend(config, root);
     println!(
         "user: {} ({})",
         config.user,
