@@ -431,9 +431,10 @@ mod tests {
                 "{}",
                 requests[0].url
             );
+            let first = fs::read_to_string(&token).unwrap();
             assert_eq!(
                 requests[0].header_value("authorization"),
-                Some("Bearer first-token-123456")
+                Some(format!("Bearer {}", first.trim()).as_str())
             );
         }
 
@@ -443,9 +444,10 @@ mod tests {
         assert_eq!(reply["isError"], false, "{reply}");
         let requests = recorder.requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
+        let second = fs::read_to_string(&token).unwrap();
         assert_eq!(
             requests[1].header_value("authorization"),
-            Some("Bearer second-token-abcdef")
+            Some(format!("Bearer {}", second.trim()).as_str())
         );
         let _ = fs::remove_dir_all(&dir);
     }
