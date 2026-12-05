@@ -346,7 +346,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ol>
 <li>Save, then open the subscription. Publish a short message to test. It should appear in the topic immediately. A message published from the phone appears even when the relay is not serving the topic, so this test proves the server and token only.</li>
 </ol>
-<p>The app sends that header on every request to the server, including the WebSocket handshake. A user entry plus an <code>Authorization</code> header for the same server is not allowed, and a token typed into the password field returns <code>401</code>. The token is the only phone credential.</p>
+<p>The app sends that header on every request to the server, including the WebSocket handshake. A stored user plus an <code>Authorization</code> header for the same server is not allowed, and a token typed into the password field returns <code>401</code>. The token is the only phone credential.</p>
+<p>The app looks the header up by the exact server URL typed in the add dialog: a trailing slash or a different port is a different entry. If the add dialog shows <code>This topic requires you to login</code>, no credential matched that URL. Check the header&#39;s server URL, and that its value is <code>Bearer </code> followed by the current token; do not type a username or password.</p>
 <h3>Topics and the relay root</h3>
 <p>The relay serves only the project folders under its configured root. Every folder under that root that OpenCode knows as a project is a potential topic, and the topic name is the folder name. A folder outside the root is never served. The phone shows only the topics you subscribe to, so one root can hold many folders and the drawer lists only the ones you follow; subscribing to another folder under the root needs no host change.</p>
 <h3>Display name</h3>
@@ -423,7 +424,7 @@ run the link check and fix every broken link</code></pre>
 <h2><span class="num">6</span>6. Troubleshooting</h2>
 <div class="rule"></div>
 <ul>
-<li><code>not authorized</code>: the token is in the user password field, or the header value is missing <code>Bearer </code>. Delete the user entry, keep only the custom header.</li>
+<li><code>not authorized</code>, or a login page while subscribing: the app&#39;s read check got <code>401</code> or <code>403</code>. If Settings -&gt; General -&gt; Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is <code>Bearer &lt;token&gt;</code>.</li>
 <li>Nothing arrives: check the VPN client, then the subscription, then battery Unrestricted and the foreground service. Publish a message from the app; if the topic shows it, the server and token are fine.</li>
 <li>A command does nothing: it may carry <code>oc-out</code>, or a <code>/to</code> target is pending. <code>/auto</code> clears it.</li>
 <li>The relay receives but the session does not show it: check <code>/status</code> on the phone and the relay log on the host.</li>
