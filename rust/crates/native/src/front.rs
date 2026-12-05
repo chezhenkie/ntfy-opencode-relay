@@ -23,6 +23,9 @@ pub const MAX_HEAD_BYTES: usize = 32 * 1024;
 pub const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const RETRY_AFTER_SECONDS: u32 = 30;
+/// Open tunnels the front allows at once. ntfy exempts loopback from its
+/// visitor limit, so the front is the request limiter for the phone.
+pub const MAX_CONNECTIONS: usize = 256;
 
 /// The idle clock shared by the front and the owner. A forwarded request
 /// touches it; the owner stops ntfy when it has been quiet for its TTL.
@@ -79,6 +82,9 @@ pub struct Front {
     pub awake: Arc<AtomicBool>,
     pub wake_timeout: Duration,
     pub activity: Arc<Activity>,
+    /// One permit per open connection; the accept loop refuses the next
+    /// connection when none is free.
+    pub connections: Arc<tokio::sync::Semaphore>,
 }
 
 impl Front {
@@ -99,6 +105,7 @@ impl Front {
             awake,
             wake_timeout,
             activity,
+            connections: Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS)),
         }
     }
 
@@ -216,9 +223,31 @@ impl Front {
         loop {
             tokio::select! {
                 accepted = listener.accept() => {
-                    if let Ok((stream, _peer)) = accepted {
-                        let front = self.clone();
-                        tokio::spawn(async move { front.handle(stream).await });
+                    if let Ok((mut stream, _peer)) = accepted {
+                        // The permit lives as long as the connection, including
+                        // a tunnel that outlives the accept. No permit means the
+                        // front is at its cap; answer without touching ntfy.
+                        match self.connections.clone().try_acquire_owned() {
+                            Ok(permit) => {
+                                let front = self.clone();
+                                tokio::spawn(async move {
+                                    let _permit = permit;
+                                    front.handle(stream).await;
+                                });
+                            }
+                            Err(_) => {
+                                tokio::spawn(async move {
+                                    let _ = respond(
+                                        &mut stream,
+                                        503,
+                                        "text/plain",
+                                        b"too many connections\n",
+                                        &[("Retry-After", "30")],
+                                    )
+                                    .await;
+                                });
+                            }
+                        }
                     }
                 }
                 _ = shutdown.changed() => {
@@ -625,6 +654,29 @@ mod tests {
         addr
     }
 
+    /// An upstream that answers after a delay, so a tunnel stays open long
+    /// enough to hold a permit.
+    async fn slow_upstream(delay: Duration) -> SocketAddr {
+        let listener = TestListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 1024];
+                    let _ = stream.read(&mut buffer).await;
+                    tokio::time::sleep(delay).await;
+                    let _ = stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        )
+                        .await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        addr
+    }
+
     async fn start(front: Arc<Front>) -> (SocketAddr, tokio::sync::watch::Sender<bool>) {
         let listener = TestListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -737,6 +789,47 @@ mod tests {
         .await;
         waker.await.unwrap();
         assert!(response.contains("503"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn the_connection_cap_refuses_the_next_connection() {
+        let target = slow_upstream(Duration::from_millis(300)).await;
+        let (wake_tx, _rx) = mpsc::channel(4);
+        let mut front = Front::new(
+            "127.0.0.1:0".parse().unwrap(),
+            target,
+            None,
+            wake_tx,
+            Arc::new(AtomicBool::new(true)),
+            Duration::from_millis(500),
+            Activity::new(),
+        );
+        front.connections = Arc::new(tokio::sync::Semaphore::new(1));
+        let front = Arc::new(front);
+        let (addr, _shutdown) = start(front.clone()).await;
+
+        let mut held = TcpStream::connect(addr).await.unwrap();
+        held.write_all(&head("GET", "/proj/sse", "")).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while front.connections.available_permits() > 0 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(front.connections.available_permits(), 0);
+
+        let refused = call(addr, &head("GET", "/v1/health", "")).await;
+        assert!(refused.contains("503"), "{refused}");
+        assert!(refused.contains("Retry-After: 30"), "{refused}");
+
+        let mut out = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(3), held.read_to_end(&mut out)).await;
+        assert!(String::from_utf8_lossy(&out).contains("200 OK"));
+        drop(held);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while front.connections.available_permits() == 0 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let accepted = call(addr, &head("GET", "/v1/health", "")).await;
+        assert!(accepted.contains("200 OK"), "{accepted}");
     }
 
     #[tokio::test]
