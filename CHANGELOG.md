@@ -6,6 +6,13 @@
 
 * `ntfy-deploy mode` offers the LAN path while a VPN is connected: detection skips VPN and virtual interfaces before it takes the first interface with a default gateway, so a Nord or Tailscale interface no longer hides the local network.
 
+### Gate
+
+* 913 workspace tests on Linux (912 run plus one ignored fixture) and the two Windows-only ensure probe tests; fmt and clippy clean. `v0.7.2` at `eb34822`, workflow run `47516331940`, eight assets.
+* Downloaded assets pass `SHA256SUMS` and `verify-release.sh`; the archive carries ntfy 2.38.2.
+* Live install from the Windows archive: the four executables are hash-equal to it and `native/ntfy.exe` is kept; `ntfy-relay status` exits 0 with `SKIP tailscale-serve vpn mode`, `ntfy-deploy status` exits 0 at health 200, smoke 10 of 10, front 2 of 2.
+* With Nord connected, `mode lan --dry-run` detects `http://192.168.2.2:8810` and plans `192.168.2.2:8810 -> ::1:8810` beside the loopback row; it wrote nothing.
+
 ## 0.7.1
 
 ### Changes
