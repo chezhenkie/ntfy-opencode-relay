@@ -19,6 +19,8 @@ Phone-side manual for this relay. Host setup, tokens, and relay internals are in
    - server URL: the same URL used in step 2
    - name: `Authorization`
    - value: `Bearer <token>`
+
+   If an `Authorization` entry for that URL already exists, open it and replace the value. The dialog refuses a second header with the same name and URL.
 4. Save, then open the subscription. Publish a short message to test. It should appear in the topic immediately. A message published from the phone appears even when the relay is not serving the topic, so this test proves the server and token only.
 
 The app sends that header on every request to the server, including the WebSocket handshake. A stored user plus an `Authorization` header for the same server is not allowed, and a token typed into the password field returns `401`. The token is the only phone credential.
@@ -120,7 +122,7 @@ When a command holds for confirmation, reply `/yes` or `/no` within 60 seconds.
 
 ## 6. Troubleshooting
 
-- `not authorized`, or a login page while subscribing: the app's read check got `401` or `403`. If Settings -> General -> Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is `Bearer <token>`.
+- `not authorized`, or a login page while subscribing: the app's read check got `401` or `403`. If Settings -> General -> Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is `Bearer <token>`. If an `Authorization` entry exists, edit it instead of adding another.
 - Nothing arrives: check the VPN client, then the subscription, then battery Unrestricted and the foreground service. Publish a message from the app; if the topic shows it, the server and token are fine.
 - A command does nothing: it may carry `oc-out`, or a `/to` target is pending. `/auto` clears it.
 - The relay receives but the session does not show it: check `/status` on the phone and the relay log on the host.

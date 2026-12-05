@@ -344,6 +344,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>name: <code>Authorization</code></li>
 <li>value: <code>Bearer &lt;token&gt;</code></li>
 </ul>
+<p>If an <code>Authorization</code> entry for that URL already exists, open it and replace the value. The dialog refuses a second header with the same name and URL.</p>
 <ol>
 <li>Save, then open the subscription. Publish a short message to test. It should appear in the topic immediately. A message published from the phone appears even when the relay is not serving the topic, so this test proves the server and token only.</li>
 </ol>
@@ -425,7 +426,7 @@ run the link check and fix every broken link</code></pre>
 <h2><span class="num">6</span>6. Troubleshooting</h2>
 <div class="rule"></div>
 <ul>
-<li><code>not authorized</code>, or a login page while subscribing: the app&#39;s read check got <code>401</code> or <code>403</code>. If Settings -&gt; General -&gt; Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is <code>Bearer &lt;token&gt;</code>.</li>
+<li><code>not authorized</code>, or a login page while subscribing: the app&#39;s read check got <code>401</code> or <code>403</code>. If Settings -&gt; General -&gt; Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is <code>Bearer &lt;token&gt;</code>. If an <code>Authorization</code> entry exists, edit it instead of adding another.</li>
 <li>Nothing arrives: check the VPN client, then the subscription, then battery Unrestricted and the foreground service. Publish a message from the app; if the topic shows it, the server and token are fine.</li>
 <li>A command does nothing: it may carry <code>oc-out</code>, or a <code>/to</code> target is pending. <code>/auto</code> clears it.</li>
 <li>The relay receives but the session does not show it: check <code>/status</code> on the phone and the relay log on the host.</li>
