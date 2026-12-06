@@ -337,7 +337,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The URL loses the port: <code>https://ntfy.example.ts.net</code>.</li>
 <li>WebSockets become <code>wss://</code> automatically.</li>
 <li><code>base-url</code> becomes the HTTPS name. A container root also sets <code>behind-proxy: true</code>; a native root keeps <code>behind-proxy: false</code>, because the front forwards bytes and adds no client header.</li>
-<li>The VPN-facing portproxy is removed on apply; the loopback bridge remains. <code>mode</code> keeps the detected VPN address in <code>vpn.ip</code> so apply knows which row it owns.</li>
+<li>The VPN-facing portproxy is removed on apply; the loopback listener remains. <code>mode</code> keeps the detected VPN address in <code>vpn.ip</code> so apply knows which row it owns.</li>
 <li>HTTP remains only on loopback between the terminator, the host, and the container.</li>
 </ul>
 <h2><span class="num">2</span>5.2 Prerequisites</h2>
@@ -357,7 +357,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>Windows:</p>
 <pre><code>terminator :443 -&gt; http://127.0.0.1:8810
 curl.exe -sS https://ntfy.example.ts.net/v1/health</code></pre>
-<p>If the terminator rejects an IPv6 literal target, keep the loopback bridge. The minimal Windows portproxy is a loopback-only rule, <code>127.0.0.1:8810 -&gt; [::1]:8810</code>. It adds no firewall rule and listens only on loopback. Elevated:</p>
+<p>If the terminator rejects an IPv6 literal target, keep the loopback listener. The minimal Windows portproxy is a loopback-only rule, <code>127.0.0.1:8810 -&gt; [::1]:8810</code>. It adds no firewall rule and listens only on loopback. Elevated:</p>
 <pre><code class="language-powershell">netsh interface portproxy add v4tov6 listenaddress=127.0.0.1 listenport=8810 connectaddress=::1 connectport=8810
 netsh interface portproxy show all</code></pre>
 <p>Then point the terminator at <code>http://127.0.0.1:8810</code> and verify:</p>
@@ -391,7 +391,7 @@ ntfy-deploy status</code></pre>
 <p>Procedure, elevated, after the HTTPS checks pass:</p>
 <pre><code class="language-powershell">netsh interface portproxy delete v4tov6 listenaddress=100.64.0.10 listenport=8810
 netsh interface portproxy show all</code></pre>
-<p>Expected: no entry for <code>100.64.0.10:8810</code>, only the loopback bridge <code>127.0.0.1:8810 -&gt; [::1]:8810</code>. The portproxy listens only on loopback and is not reachable from the private network. The VPN entry is never restored; it would expose the port outside loopback.</p>
+<p>Expected: no entry for <code>100.64.0.10:8810</code>, only the loopback listener <code>127.0.0.1:8810 -&gt; [::1]:8810</code>. The portproxy listens only on loopback and is not reachable from the private network. The VPN entry is never restored; it would expose the port outside loopback.</p>
 <h2><span class="num">6</span>5.6 Firewall surface after the switch</h2>
 <div class="rule"></div>
 <p>No inbound rule is added, and none is needed:</p>
@@ -400,7 +400,7 @@ netsh interface portproxy show all</code></pre>
 <li>Nothing listens on the LAN or WAN address unless the private interface is the LAN.</li>
 <li>The container port stays on loopback through <code>wslrelay</code>.</li>
 <li>The deleted portproxy was the only Windows-side listener on <code>100.64.0.10:8810</code>.</li>
-<li>The optional loopback bridge listens only on <code>127.0.0.1</code>; it is not reachable from the private network or the LAN.</li>
+<li>The optional loopback listener listens only on <code>127.0.0.1</code>; it is not reachable from the private network or the LAN.</li>
 <li>Access control is the private network itself, with the phone token as the only application credential. The terminator exposes only port 443.</li>
 </ul>
 <p>Verify:</p>

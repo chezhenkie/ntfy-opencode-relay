@@ -31,7 +31,7 @@ The commands below run from the repository root, or from the install directory w
 
 **Nord Meshnet.** NordVPN is connected with Meshnet enabled, and the host has a `100.64.x.x` mesh address on the Nord interface. The `10.5.x` address is the tunnel endpoint and is not reachable from the phone; the tool prefers the mesh address and prints a note when it finds only the tunnel one. The phone must be on Nord Meshnet too, from the same account.
 
-**Local network.** The host and the phone share a LAN and the host address is private. There is no TLS on this path; the phone uses plain HTTP inside the network. On Windows the tool adds `192.168.x.x:8810 -> ::1:8810` beside the loopback bridge, so the phone reaches the front or the container through the host address. A host name or IPv6 `baseUrl` host adds no row; use the LAN IPv4 address.
+**Local network.** The host and the phone share a LAN and the host address is private. There is no TLS on this path; the phone uses plain HTTP inside the network. On Windows the tool adds `192.168.x.x:8810 -> ::1:8810` beside the loopback listener, so the phone reaches the front or the container through the host address. A host name or IPv6 `baseUrl` host adds no row; use the LAN IPv4 address.
 
 ## 4. Switch with the menu
 
@@ -112,7 +112,7 @@ On the Tailscale path the app reconnects over `wss://`; on the other two it uses
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. On Windows the required rows are the loopback bridge plus the mesh address in vpn mode or the LAN address in lan mode. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints `portproxy: <row> rule only, no listener`, an expected address the host does not have prints `portproxy: <row> address absent`, and a row missing from the table prints `portproxy: <row> rule missing`. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
+`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. On Windows the required rows are the loopback listener plus the mesh address in vpn mode or the LAN address in lan mode. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints `portproxy: <row> rule only, no listener`, an expected address the host does not have prints `portproxy: <row> address absent`, and a row missing from the table prints `portproxy: <row> rule missing`. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
 
 Rolling back is the same command with the other path, for example `mode tailscale` after a Nord session. Going back to proxy removes the mesh or LAN portproxy entry, because the apply of the new config also deletes the addresses the previous config owned. The relay pid and the token do not change.
 

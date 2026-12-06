@@ -28,13 +28,12 @@ Expected output ends with the health line (`health: 200`, or `health: 503 (aslee
 |---|---|---|
 | private network | `Get-Service Tailscale` | `Running` |
 | TLS route | `& "$env:ProgramFiles\Tailscale\tailscale.exe" serve status` | `proxy http://127.0.0.1:8810` |
-| loopback bridge | `netsh interface portproxy show v4tov6` | `127.0.0.1 8810 ::1 8810` |
+| loopback listener | `netsh interface portproxy show v4tov6` | `127.0.0.1 8810 ::1 8810` |
 | LAN route | `netsh interface portproxy show v4tov6` | `192.168.x.x 8810 ::1 8810` in lan mode |
 | Podman machine | `podman machine list --format '{{.Name}} running={{.Running}}'` | `running=true` |
 | container | `podman ps -a --filter 'name=^ntfy$' --format '{{.Names}} {{.Status}}'` | `Up ... (healthy)` |
 | relay | `& "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status` | `lock ... alive`, a log line within 12 minutes, and the platform rows |
 | relay endpoint | `& "$env:NTFY_RELAY_HOME\ntfy-admin.exe" status` | `pid:`, `started:`, the roots, and the live topics |
-| watchdog | `Get-ScheduledTask -TaskName ntfy-relay-watchdog` | `Ready`, or `Running` during its tick |
 | logon start | `Get-ScheduledTask -TaskName ntfy-relay-startup` | `Ready` |
 
 `ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`, and its `pid` must match a running `ntfy-relay.exe run`. `run` exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as `relay already running with pid <pid>`; a startup failure exits 1 and a bad command exits 2. `ensure` prints `running pid=<pid>` and exits 0 instead of starting a second relay.
@@ -54,7 +53,7 @@ podman start ntfy                             # only after an explicit container
 
 The machine start restores the container through the `unless-stopped` policy and `podman-restart.service`; `podman start ntfy` is for a container that was stopped on purpose. If the container is gone, `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply` recreates it from `%LOCALAPPDATA%\ntfy-relay\ntfy-deploy.json`. Do not use a bare `podman run`: the image has no base URL and the container exits.
 
-`ensure` is idempotent. It prints `running pid=<n>` and exits 0 when the lock names a live, subscribed relay; `starting pid=<n>` when the relay is alive but still waiting for its token; `disabled` when the config sets `enabled: false`, after it stops a live relay. Otherwise it starts the binary detached, prints `started pid=<n>` when the lock appears, and exits 1 with a FAIL line in `logs\relay-ensure.log` when the child dies first or the lock does not appear within 60 s. The watchdog task runs this subcommand every five minutes. Do not start a second relay by hand: two processes against one state file handle every phone message twice.
+`ensure` is idempotent. It prints `running pid=<n>` and exits 0 when the lock names a live, subscribed relay; `starting pid=<n>` when the relay is alive but still waiting for its token; `disabled` when the config sets `enabled: false`, after it stops a live relay. Otherwise it starts the binary detached, prints `started pid=<n>` when the lock appears, and exits 1 with a FAIL line in `logs\relay-ensure.log` when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: two processes against one state file handle every phone message twice.
 
 The Tailscale service is Automatic and needs no manual start. `Start-Service Tailscale` is the recovery step, and it needs an elevated shell.
 
@@ -80,10 +79,9 @@ Every project under the root gets a topic and its turns are published there, whe
 
 ## Stop
 
-Stop in reverse order: relay, container, machine. The watchdog restarts a stopped relay within five minutes, so disable it first for a planned stop.
+Stop in reverse order: relay, container, machine.
 
 ```powershell
-Disable-ScheduledTask -TaskName ntfy-relay-watchdog
 & "$env:NTFY_RELAY_HOME\ntfy-admin.exe" stop
 
 podman stop ntfy
@@ -94,15 +92,9 @@ podman machine stop
 
 `podman stop ntfy` stops only the server; the relay keeps running and retries. `podman machine stop` shuts down WSL2, the container, and `wslrelay`, so stop the relay first. Stopping the private network client takes the phone route down as well; `Stop-Service Tailscale` needs an elevated shell.
 
-Re-enable the watchdog after the next start, or leave it disabled if the stack is meant to stay down:
-
-```powershell
-Enable-ScheduledTask -TaskName ntfy-relay-watchdog
-```
-
 ## Managed installs
 
-A managed root is supported. `ntfy-deploy install --no-autostart` removes both tasks and the startup script, writes `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json`, stops a live relay and does not start one; `ntfy-relay ensure` then prints `managed` and starts nothing. The bridge runs `ntfy-relay.exe run` itself and stops it with `ntfy-admin stop` plus a 20-second grace. Plain `install` deletes the marker and restores the tasks, so the commands above stay the current path.
+A managed root is supported. `ntfy-deploy install --no-autostart` removes the startup task or unit, writes `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json` with `{"version":1,"mode":"managed"}`, stops a live relay and does not start one; `ntfy-relay ensure` then prints `managed` and starts nothing. The manager runs `ntfy-relay.exe run` itself and stops it with `ntfy-admin stop` plus a 20-second grace. Plain `install` deletes the marker and restores the one startup entry, so the commands above stay the current path.
 
 ## Restart
 
@@ -128,9 +120,9 @@ podman stop ntfy
 podman logs --tail 50 ntfy
 ```
 
-`ntfy-deploy install` writes the systemd user units on Linux: it places the four binaries and the pinned ntfy binary from the release's `native/` folder, writes `ntfy-relay-watchdog.service` and its timer, and `ntfy-relay-startup.service`, then enables both. The startup unit runs `ntfy-relay ensure`; the container returns through `unless-stopped` and `podman-restart.service`, and `apply` stays a deploy step. The Windows tasks do not apply. `ntfy-deploy status` and `ntfy-admin status|topics|stop` work on both platforms.
+`ntfy-deploy install` writes the systemd user unit on Linux: it places the four binaries and the pinned ntfy binary from the release's `native/` folder, writes `ntfy-relay-startup.service`, then enables it. The startup unit runs `ntfy-relay ensure`; the container returns through `unless-stopped` and `podman-restart.service`, and `apply` stays a deploy step. The Windows task does not apply. `ntfy-deploy status` and `ntfy-admin status|topics|stop` work on both platforms.
 
-Alpine and any other host without systemd take the same install with the unit step skipped. The report carries `unit: skipped, no systemd (systemctl not found)` and `warning: no autostart and no watchdog, run ntfy-relay ensure after each boot`, the relay still starts, and the last line reads `result: installed, without autostart`. A host whose `systemctl` answers but whose user manager is not running takes the same path and reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)`. The relay on such a host does not come back by itself after a reboot. The token comes from the host that runs the server: `ntfy-auth` drives `podman exec` on a container host, or the pinned native binary with `NTFY_CONFIG_FILE` on a native root.
+Alpine and any other host without systemd take the same install with the unit step skipped. The report carries `unit: skipped, no systemd (systemctl not found)` and `warning: no autostart, run ntfy-relay ensure after each boot`, the relay still starts, and the last line reads `result: installed, without autostart`. A host whose `systemctl` answers but whose user manager is not running takes the same path and reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)`. The relay on such a host does not come back by itself after a reboot. The token comes from the host that runs the server: `ntfy-auth` drives `podman exec` on a container host, or the pinned native binary with `NTFY_CONFIG_FILE` on a native root.
 
 ## Logs
 

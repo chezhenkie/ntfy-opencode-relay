@@ -40,7 +40,7 @@ The Windows design is therefore:
 ```
 phone -> https://<private-dns-name> (443)
       -> TLS terminator
-      -> v4tov6 loopback bridge 127.0.0.1:8810
+      -> v4tov6 loopback listener 127.0.0.1:8810
       -> [::1]:8810 (wslrelay) -> container :8080
 ```
 
@@ -52,7 +52,7 @@ The private network client allows inbound on its own interface. No extra firewal
 Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory
 ```
 
-The loopback bridge is the only portproxy in the TLS route: `127.0.0.1:8810 -> [::1]:8810`. A VPN-facing `100.64.0.10:8810` entry belongs to HTTP mode only and is removed when TLS is enabled.
+The loopback listener is the only portproxy in the TLS route: `127.0.0.1:8810 -> [::1]:8810`. A VPN-facing `100.64.0.10:8810` entry belongs to HTTP mode only and is removed when TLS is enabled.
 
 The connect target must be `::1`, not `127.0.0.1`. A v4tov4 rule to `127.0.0.1:8810` resets connections because `wslrelay` does not listen on IPv4 loopback.
 
@@ -60,11 +60,11 @@ Local access on the host itself: `http://localhost:8810/v1/health` works through
 
 ## 4.3 TLS front end
 
-A TLS terminator on the host proxies to the loopback bridge from 4.2, with a valid certificate for the private DNS name.
+A TLS terminator on the host proxies to the loopback listener from 4.2, with a valid certificate for the private DNS name.
 
 - The certificate covers the DNS name, not the numeric address. A certificate authority normally will not issue one for a private address.
 - The terminator must accept the DNS name on 443 and forward HTTP to `127.0.0.1:8810`.
-- If the terminator rejects an IPv6 literal target, keep the loopback bridge; it exists for that case.
+- If the terminator rejects an IPv6 literal target, keep the loopback listener; it exists for that case.
 
 With the terminator active, the deploy config uses the HTTPS name and proxy mode:
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+* The Windows logon task runs `ntfy-relay.exe ensure` directly; the VBS launcher and the five-minute watchdog task are removed.
+* `install` registers one startup task or unit. The legacy shortcut and script-folder cleanup and the 0.3 to 0.4 control-runtime shim are removed.
+* The installer no longer writes external definition files; the managed marker is `{"version":1,"mode":"managed"}`.
+
 ## 0.7.3
 
 ### Changes

@@ -26,7 +26,7 @@ The conditions a host, network and client must meet for the relay to run. Instal
 
 ## Relay host
 
-- Windows 10 or 11, or Linux. On Windows `install` registers a logon task and a five-minute watchdog task through `schtasks`. On Linux it writes three systemd user units when a user session exists, and otherwise reports that no autostart and no watchdog were installed.
+- Windows 10 or 11, or Linux. On Windows `install` registers one logon task through `schtasks`. On Linux it writes one systemd user unit when a user session exists, and otherwise reports that no autostart was installed.
 - Four executables from the release in one folder, with `NTFY_RELAY_HOME` naming the install root or `%LOCALAPPDATA%\ntfy-relay` as the default.
 - An install root under `%LOCALAPPDATA%` or the user's home. Config, token, state, asks, forms, journal and logs live there; `install` warns about any other location.
 - Loopback HTTP to ntfy and to the OpenCode API on the same host; outbound HTTPS only for a release download or an update.

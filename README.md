@@ -77,7 +77,7 @@ After the install, check the path:
 curl.exe -sS https://ntfy.example.ts.net/v1/health
 ```
 
-The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, named by `NTFY_RELAY_HOME`. A release folder is installed with one command, which places the four binaries, writes the missing configs, and registers the watchdog and logon entries: scheduled tasks on Windows, systemd user units on Linux, or a reported skip when there is no systemd. `install` sets `NTFY_RELAY_HOME` with `setx`, which does not update the current shell; open a new shell, or use the full path, before the next command uses the variable.
+The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, named by `NTFY_RELAY_HOME`. A release folder is installed with one command, which places the four binaries, writes the missing configs, and registers the logon entry: one scheduled task on Windows, one systemd user unit on Linux, or a reported skip when there is no systemd. `install` sets `NTFY_RELAY_HOME` with `setx`, which does not update the current shell; open a new shell, or use the full path, before the next command uses the variable.
 
 ```powershell
 & .\ntfy-deploy.exe install

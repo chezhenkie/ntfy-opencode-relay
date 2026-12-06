@@ -32,7 +32,7 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 ## Reference
 
 - [Specsheet](specsheet/00-overview.md): the design record, 00 to 12, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment and network switching, the auth bootstrap, and the control path.
-- [Bridge and relay: relation](bridge-relay-relation.md): which project owns which process, and where the reboot order lives.
+- [Managed root](managed-root.md): standalone start, and the marker for an external manager.
 
 ## Flow diagrams
 

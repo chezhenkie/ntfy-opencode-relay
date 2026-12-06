@@ -25,7 +25,7 @@ Consequences:
 - The URL loses the port: `https://ntfy.example.ts.net`.
 - WebSockets become `wss://` automatically.
 - `base-url` becomes the HTTPS name. A container root also sets `behind-proxy: true`; a native root keeps `behind-proxy: false`, because the front forwards bytes and adds no client header.
-- The VPN-facing portproxy is removed on apply; the loopback bridge remains. `mode` keeps the detected VPN address in `vpn.ip` so apply knows which row it owns.
+- The VPN-facing portproxy is removed on apply; the loopback listener remains. `mode` keeps the detected VPN address in `vpn.ip` so apply knows which row it owns.
 - HTTP remains only on loopback between the terminator, the host, and the container.
 
 ## 5.2 Prerequisites
@@ -54,7 +54,7 @@ terminator :443 -> http://127.0.0.1:8810
 curl.exe -sS https://ntfy.example.ts.net/v1/health
 ```
 
-If the terminator rejects an IPv6 literal target, keep the loopback bridge. The minimal Windows portproxy is a loopback-only rule, `127.0.0.1:8810 -> [::1]:8810`. It adds no firewall rule and listens only on loopback. Elevated:
+If the terminator rejects an IPv6 literal target, keep the loopback listener. The minimal Windows portproxy is a loopback-only rule, `127.0.0.1:8810 -> [::1]:8810`. It adds no firewall rule and listens only on loopback. Elevated:
 
 ```powershell
 netsh interface portproxy add v4tov6 listenaddress=127.0.0.1 listenport=8810 connectaddress=::1 connectport=8810
@@ -116,7 +116,7 @@ netsh interface portproxy delete v4tov6 listenaddress=100.64.0.10 listenport=881
 netsh interface portproxy show all
 ```
 
-Expected: no entry for `100.64.0.10:8810`, only the loopback bridge `127.0.0.1:8810 -> [::1]:8810`. The portproxy listens only on loopback and is not reachable from the private network. The VPN entry is never restored; it would expose the port outside loopback.
+Expected: no entry for `100.64.0.10:8810`, only the loopback listener `127.0.0.1:8810 -> [::1]:8810`. The portproxy listens only on loopback and is not reachable from the private network. The VPN entry is never restored; it would expose the port outside loopback.
 
 ## 5.6 Firewall surface after the switch
 
@@ -126,7 +126,7 @@ No inbound rule is added, and none is needed:
 - Nothing listens on the LAN or WAN address unless the private interface is the LAN.
 - The container port stays on loopback through `wslrelay`.
 - The deleted portproxy was the only Windows-side listener on `100.64.0.10:8810`.
-- The optional loopback bridge listens only on `127.0.0.1`; it is not reachable from the private network or the LAN.
+- The optional loopback listener listens only on `127.0.0.1`; it is not reachable from the private network or the LAN.
 - Access control is the private network itself, with the phone token as the only application credential. The terminator exposes only port 443.
 
 Verify:

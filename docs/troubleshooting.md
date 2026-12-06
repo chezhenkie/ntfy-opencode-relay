@@ -48,25 +48,25 @@ The add dialog shows `This topic requires you to login. Please type in a usernam
 
 Web UI login: the page at `http://<host>:8810/` loads as the anonymous principal (`GET /v1/account` reports username `*`, role `anonymous`) and has no usable account. `enable-login` is not set, and the `phone` account's password is random and not recorded. The app is the client.
 
-Startup check missing after logon: run `Get-ScheduledTask -TaskName ntfy-relay-startup` and `Get-ScheduledTask -TaskName ntfy-relay-watchdog`. `install` registers both tasks and deletes the legacy Startup shortcut (`ntfy startup check.lnk`); a logon trigger without `<UserId>` fails with `Access is denied`.
+Startup check missing after logon: run `Get-ScheduledTask -TaskName ntfy-relay-startup`. `install` registers the one task; a logon trigger without `<UserId>` fails with `Access is denied`.
 
 Relay not receiving: run `& "$env:NTFY_RELAY_HOME\ntfy-relay.exe" ensure` and read `logs\relay-ensure.log`. A failed start points at `logs\relay-stderr.log` (usually a bad config). A missing token file is not a failure: the relay logs `token: ... is missing or too short; waiting for ntfy-auth apply` and attaches the file when it appears, so check `ntfy-auth status` rather than the start. The relay log is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay.log`; a healthy process prints `subscribed` and a `heartbeat` line every 5 minutes. If the lock pid is stale, ensure replaces it once.
 
-Rust daemon starts with `opencode: no service registration at ...` or `service registration ... points at pid ..., which is not running`: this is one WARN, not an exit. The relay starts degraded on `127.0.0.1:1` and reloads the registration on the first retry after OpenCode appears, so a logon start ahead of OpenCode recovers without the watchdog. The shared registration lives at `~/.local/state/opencode/service.json` and carries the URL, pid, and password. `service.json` under `~/.config/opencode` is only the explicit-server password.
+Rust daemon starts with `opencode: no service registration at ...` or `service registration ... points at pid ..., which is not running`: this is one WARN, not an exit. The relay starts degraded on `127.0.0.1:1` and reloads the registration on the first retry after OpenCode appears, so a logon start ahead of OpenCode recovers on its own. The shared registration lives at `~/.local/state/opencode/service.json` and carries the URL, pid, and password. `service.json` under `~/.config/opencode` is only the explicit-server password.
 
 Rust daemon logs `service registration ... points at pid ..., which is not running` after a reboot: the relay started before OpenCode rewrote `service.json`, so the file still named a pid from the previous boot. The WARN is expected; the relay starts degraded and picks the registration up when OpenCode appears. If routing stays down after OpenCode is up, check the registration and the log for `rediscovered`.
 
-Startup and repair run the relay through `ntfy-relay ensure` and verify the process against the lock pid. Keep `ntfy-relay.exe` in the install root (`%LOCALAPPDATA%\ntfy-relay\`); the watchdog and the logon task match that image name.
+Startup and repair run the relay through `ntfy-relay ensure` and verify the process against the lock pid. Keep `ntfy-relay.exe` in the install root (`%LOCALAPPDATA%\ntfy-relay\`); the logon task matches that image name.
 
 Phone messages arrive in an old session: routing follows the desktop's most recent activity, which is the later of `time.viewed` and `time.updated`, so a chat that was opened or typed in sets the next target. Open or type in the intended chat on the host before sending. A one-shot target from `/new` or `/to` expires after 10 minutes or one message; `/auto` drops it early.
 
-Empty console window from the relay: the current start has no visible window, because the release binary is windowless and the logon chain runs hidden through `wscript`. A visible window means a hand start from a console; close it or restart through `ntfy-relay ensure`.
+Empty console window from the relay: the current start has no visible window, because the release binary is windowless and the logon task runs it directly. A visible window means a hand start from a console; close it or restart through `ntfy-relay ensure`.
 
 Running OpenCode under Herdr, tmux or screen: no effect on the relay. The relay is a host process outside the terminal, so pushes, permission asks and phone replies work the same; Herdr's needs-you view is internal to Herdr and reads agent status only, not `ntfy-relay-asks.json`, and adds no permission verb. Answer asks in the OpenCode dialog or with `/allow`, `/always` and `/deny` on the phone.
 
-Relay dies between logons: the `ntfy-relay-watchdog` scheduled task checks every 5 minutes and runs `ensure` when the lock pid is dead. Read `logs\relay-ensure.log` (one line per start or failure). The task is hidden and runs only while the user is logged on.
+Relay dies after logon: start it with `ntfy-relay ensure` and read `logs\relay-ensure.log` (one line per start or failure). There is no periodic watchdog; the logon task covers the next logon only.
 
-Shell window flashing every 5 minutes: the task action is `ntfy-relay.exe ensure` and the task is registered hidden, so a visible flash means the hidden setting was lost. Re-run `ntfy-deploy install` from the release folder to rewrite both tasks. The installer writes the action and the hidden setting together.
+Shell window flashing from the logon task: the task action is `ntfy-relay.exe ensure` and the release binary is windowless, so a visible window means the task still names a script or a console build. Re-run `ntfy-deploy install` from the release folder to rewrite the task.
 
 File name opens a scam site on the phone: the client linkifies any domain-shaped token, and a name such as `readme.md` points at the `.md` country domain. Pushes now show `readme[.]md`; the Rust path defangs everything outside the allowlist. If a bare file name becomes clickable again, the running path skipped the filter: check `core::link_safe` in the daemon and restart the relay.
 

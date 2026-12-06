@@ -58,13 +58,13 @@ Linux relay, from the unpacked tarball. The archive holds the four binaries at i
 ```
 
 `install` places the four binaries in the relay root, writes the missing
-configs, registers the startup and watchdog entries, and starts the relay. A
+configs, registers the startup entry, and starts the relay. A
 root without a token is not a failure: the relay waits for `ntfy-token.txt` and
 attaches it when `ntfy-auth apply` writes it.
 
 On a host without systemd, such as Alpine, the installer writes no unit and no
 `systemctl` call, prints `unit: skipped, no systemd (systemctl not found)` with
-a warning that no autostart and no watchdog were installed, and still starts
+a warning that no autostart was installed, and still starts
 the relay. A host whose `systemctl` answers but whose user manager is not
 running takes the same path, reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)`, and still starts the relay. The
 last line reads `result: installed, without autostart`. On a container root the

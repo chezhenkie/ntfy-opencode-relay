@@ -1,0 +1,9 @@
+# Managed root
+
+A root is standalone by default: one logon task or systemd user unit runs `ntfy-relay ensure` at start, and the relay owns its ntfy child on a native root.
+
+A root can instead be managed by an external process. `ntfy-deploy install --no-autostart` removes the startup entry, writes `ntfy-relay-managed.json` with `{"version":1,"mode":"managed"}`, stops a live relay and does not start one. Plain `install` deletes the marker and restores the startup entry.
+
+In a managed root the manager starts `<root>\ntfy-relay.exe run` (or `<root>/ntfy-relay run`) directly and stops it with `ntfy-admin stop` and a 20 second grace. It may read `ntfy-relay status`, the lock, the state file, the log and the config; it never reads the endpoint token or the ntfy token. On a native root the relay owns the ntfy child and the manager starts only the relay. In the container shape the manager also owns the Podman machine and the container.
+
+No manager code or definition files are written by this repository; the only managed file is `ntfy-relay-managed.json`. The manager's contract and build plan live in its own project. Standalone is the live path.

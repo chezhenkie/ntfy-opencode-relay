@@ -104,5 +104,5 @@ The project targets OpenCode. Internal interfaces keep the command layer and the
 - No OpenAI-compatible endpoint and no compatibility claim.
 - No MCP server for a domain that only needs a REST call from a script.
 - No domain state inside an MCP process.
-- No bridge logic in the relay and no relay logic in the bridge.
+- No external-manager logic in the relay and no relay logic in the manager.
 - No giant binary as an integration shortcut.

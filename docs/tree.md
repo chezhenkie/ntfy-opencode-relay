@@ -5,7 +5,7 @@ ntfy-proj\
   README.md                       entry point: parts, quick start, checks
   CHANGELOG.md                    change list, versioned
   requirements.md                 host, network and client requirements
-  AGENT-NOTES-NTFY.md             accepted decision record: standalone and bridge-managed shapes
+  AGENT-NOTES-NTFY.md             accepted decision record: standalone and managed shapes
   relay-front-plan.md             native server and relay-front design record
   LICENSE                         MIT
   package.json                    type module, Node >= 20, tlds/links/secrets scripts
@@ -77,8 +77,8 @@ ntfy-proj\
         src\api_client.rs                             rediscovering OpenCode client
         src\sse.rs, discovery.rs                      subscription loop, project map
         src\store.rs, lock.rs, logger.rs, status.rs, status_checks.rs   state writer, lock, rotating log, status rows
-        src\ensure.rs                                 watchdog step: running check, detached start
-        src\control_endpoint.rs                       routing and call bridge for the control listener
+        src\ensure.rs                                 one-shot start: running check, detached start
+        src\control_endpoint.rs                       routing and call handler for the control listener
         src\config_write.rs                           atomic projectRoots rewrite
         src\util.rs                                   clock, clip, jitter, name helpers
       deploy\
@@ -110,7 +110,7 @@ ntfy-proj\
   docs\
     index.md                manual contents and scope
     index.html              site front page: diagram cards and a document table
-    bridge-relay-relation.md  process split, readiness, stop, deployment shapes
+    managed-root.md         standalone start and the external manager marker
     github-page-html-files\
       the generated pages: one per chapter, specsheet\, and the three flow diagrams
     assets\front-page.png   front page screenshot used by the README

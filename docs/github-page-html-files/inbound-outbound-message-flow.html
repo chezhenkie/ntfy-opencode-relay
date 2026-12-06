@@ -266,7 +266,7 @@
       <h2>inbound: phone text to a chat</h2>
     </div>
     <p class="note">A message typed on the phone becomes a prompt in one running chat. The relay reads the event stream and marks a push before it sends anything.</p>
-    <svg viewBox="0 0 1040 700" role="img" aria-label="Inbound path from the phone through the terminator, loopback bridge and ntfy server to the relay and one chat">
+    <svg viewBox="0 0 1040 700" role="img" aria-label="Inbound path from the phone through the terminator, loopback listener and ntfy server to the relay and one chat">
       <defs>
         <marker id="inHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -290,7 +290,7 @@
       <text class="d" x="318" y="182">Serve on 443, certificate for the private name</text>
 
       <rect class="card" x="300" y="246" width="470" height="70" rx="3"/>
-      <text class="t" x="318" y="272">Loopback bridge</text>
+      <text class="t" x="318" y="272">Loopback listener</text>
       <text class="d" x="318" y="290">netsh portproxy 127.0.0.1:8810 to [::1]:8810</text>
 
       <rect class="card" x="300" y="354" width="470" height="70" rx="3"/>
