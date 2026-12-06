@@ -1,12 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.7.4
 
 ### Changes
 
 * The Windows logon task runs `ntfy-relay.exe ensure` directly; the VBS launcher and the five-minute watchdog task are removed.
 * `install` registers one startup task or unit. The legacy shortcut and script-folder cleanup and the 0.3 to 0.4 control-runtime shim are removed.
 * The installer no longer writes external definition files; the managed marker is `{"version":1,"mode":"managed"}`.
+
+### Gate
+
+* `v0.7.4` at `3e4f302`, workflow run `47595769800`, eight assets; `v0.7.3` and its tag removed.
+* Linux workspace tests: 917 passed, 1 ignored; CI run `47595760608` passes fmt, clippy, tests, audit, pins, links, secrets and container smoke.
+* Windows archive `650eccd3...`; the four installed executables are hash-equal to it and `native/ntfy.exe` is kept; `ntfy-relay status` prints twelve rows with the four container rows SKIP, `tailscale-serve` SKIP in `vpn` mode, and the rest PASS; `ntfy-deploy status` exits 0 at health 200; smoke 10 of 10, front 2 of 2.
 
 ## 0.7.3
 
