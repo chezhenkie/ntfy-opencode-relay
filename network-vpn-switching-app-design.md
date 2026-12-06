@@ -1,0 +1,129 @@
+# Network and VPN switching - application design
+
+## Scope
+
+This standard applies to any application that runs on a host whose network changes between VPNs and the local network. Windows and Linux are equal targets. The design uses the operating system's interface table and an unprivileged socket; it has no platform-specific host route. It defines what the workload, the proxy or edge, and the framework must do, and what they must never do, so a network change stays a data change and never becomes a system operation.
+
+## The one rule
+
+The application never owns the host network. It does not write routes, portproxy rows, firewall rules, scheduled tasks, services, registry entries, DNS records or network scripts, and it never requires elevation (Administrator or sudo) to switch networks. The VPN client owns reachability. The project owns its profile record and its own sockets, nothing else.
+
+The old pattern is retired on every platform: no portproxy row, no `netsh` or `iptables` call, no host firewall rule, no repair task and no elevated apply. There is no fallback to it.
+
+## Layers
+
+- Application or service: the workload. It binds loopback only. It does not read VPN state, does not know VPN brands and does not restart for a network change.
+- Proxy or edge: the only network-facing component. For a direct profile it binds the active interface address and forwards to the application loopback. For a proxy profile it opens no public listener; the VPN client forwards to the loopback. It reads the interface table and binds an unprivileged socket, nothing else.
+- Framework or control: owns the profile record, selects the active profile, reports health and prints the URL. It does not touch the OS network.
+- VPN client: owns the interface, the address, the firewall allowance and any forwarder. The project does not configure or repair it.
+
+The application can be replaced without changing the record; the framework can change profiles without changing the application. That separation is the point.
+
+## Profile record
+
+One file, owned by the framework:
+
+```json
+{
+  "version": 1,
+  "active": "tailscale",
+  "profiles": [
+    {
+      "id": "tailscale",
+      "kind": "proxy",
+      "url": "https://<name>.ts.net",
+      "target": "127.0.0.1:8810"
+    },
+    {
+      "id": "vpn",
+      "kind": "direct",
+      "interface": "<vpn-interface>",
+      "port": 8810
+    },
+    {
+      "id": "lan",
+      "kind": "direct",
+      "interface": "<lan-interface>",
+      "port": 8810
+    }
+  ]
+}
+```
+
+- `kind` is `direct` or `proxy`.
+- `interface` is the operating system's interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.
+- `url` is the public URL for a proxy profile. A direct profile derives `http://<interface-address>:<port>` or `https://...` as the profile requires when it binds.
+- The record holds no secrets, no real addresses and no machine names.
+
+## Exposure kinds
+
+### Direct
+
+The edge resolves the interface's current address (IPv4 or IPv6, as the profile declares) and binds `<address>:<port>`. It closes and rebinds when the address changes or disappears; while the address is absent it reports unhealthy and retries. No route, no rule and no elevation. The VPN client's existing allowance covers its own interface. The application stays on loopback.
+
+Edge loop:
+
+```text
+address = resolve(profile.interface)
+if address is absent: close listener, report unhealthy, retry
+if address changed: close listener, bind the new address
+if no listener: bind address
+```
+
+### Proxy
+
+The VPN client terminates the public connection and forwards to `127.0.0.1:<port>`. The edge opens no public listener. The framework checks the client's forwarder state; it does not configure it and does not elevate. This is the preferred kind when the client offers a stable name and TLS.
+
+## Switching
+
+A switch writes the active profile in the record; the edge reads it and rebinds. The application does not restart.
+
+A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; the edge follows the profile whose interface is up. If more than one interface is up, the pinned active profile wins. There is no guessing and no silent fallback.
+
+A profile whose interface is absent, or whose client forwarder is not configured, is unhealthy. The framework reports it and stops there. No switch writes host state: no elevation, no startup task, no watchdog, no repair script.
+
+## Health and failure
+
+`status` reports per profile: interface present, current address, listener state for a direct profile, forwarder state for a proxy profile, and application health. Exit 0 when the active profile is healthy, 3 when it is not. A failure names the cause and does not repair it with admin rights. A failed profile never falls back to another profile.
+
+## Tailscale - proxy example
+
+Tailscale, on Windows and Linux, provides `tailscale serve`, which presents the node's MagicDNS name over HTTPS and forwards to a loopback target. The profile is `proxy`; the record holds the `.ts.net` URL and the `127.0.0.1:<port>` target. The forwarder configuration lives in the Tailscale client and persists with it. The framework checks `tailscale serve status` and never runs the command or elevates. No host listener exists on the tailnet address and no firewall rule is added.
+
+## Nord Meshnet - direct example
+
+Nord Meshnet gives the host an address on its VPN interface; the name differs by platform, for example `NordLynx` on Windows and `nordlynx` on Linux. The profile is `direct`; the record holds the interface name and port, not the address. The edge binds the interface's current address and forwards to the application loopback. The Nord client's Meshnet peers allowance is the only inbound allowance; the project adds none and writes no portproxy row. When Meshnet reconnects or the address changes, the edge rebinds. The old repair problem disappears.
+
+## Local network - direct example
+
+The profile is `direct` with the LAN interface; examples include `Wi-Fi` or `Ethernet` on Windows and `wlan0` or `eth0` on Linux. The edge binds the LAN address. The OS firewall may block inbound traffic on that profile; the framework reports the listener and health and adds no rule. If the environment needs a guaranteed path with a stable URL, use a `proxy` profile that carries the traffic over the local network, such as Tailscale peers connecting directly on the LAN. Do not use a wildcard bind and do not add a firewall rule.
+
+## Other VPNs
+
+A client that provides a forwarder uses `proxy`. A client that gives the host an interface address and already allows its peers uses `direct`. A client that provides neither is unsupported: the profile reports unhealthy; the project does not add a rule, elevate or invent a route.
+
+## Anti-patterns
+
+- Host route or firewall tools: `netsh interface portproxy`, `New-NetFirewallRule`, `iptables`, `nft`, `ufw`, `firewall-cmd`, route or DNS writes.
+- Scheduled tasks, systemd units or cron jobs, services, watchdogs, VBS or shell launchers and repair scripts for the network.
+- Elevation (Administrator or sudo) for a switch or a repair.
+- VPN brand detection in the application, the core or the proxy.
+- Storing IP addresses instead of interface names.
+- Writing the VPN address into the application config.
+- Binding `0.0.0.0` or a wildcard interface.
+- Silent fallback, dual config or a second path.
+- Restarting the application for a network change.
+
+## Review checklist
+
+1. Does this change write host network state? If yes, redesign.
+2. Does it require elevation at switch time? If yes, redesign.
+3. Does it store an address instead of an interface? If yes, redesign.
+4. Does the application know a VPN brand? If yes, move the knowledge to the profile record.
+5. Does a failure repair itself with admin rights? If yes, remove the repair.
+6. Is the active profile the only source of truth? If not, remove the second source.
+7. Can a new VPN be added by adding a profile, with no code change? If not, the design is not generic.
+
+## Public surface
+
+This document is public. It carries placeholders, not real addresses, host names, machine interface names, paths or tokens. Examples use `<name>`, `<address>`, `<port>` and `<interface>`.
