@@ -1,6 +1,6 @@
 # Switching networks - user manual
 
-How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local network. The tool is `ntfy-deploy`, which sits beside the relay and never touches it. Install and first-run steps are in [operations.md](operations.md); the phone side is in [phone-app-user-manual.md](phone-app-user-manual.md).
+How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local network. The tool is `ntfy-deploy`, which sits beside the relay and never touches it. Install and first-run steps are in [operations.md](operations.md); the phone side is in [phone-app-user-manual.md](phone-app-user-manual.md). The target design is [specsheet 13](specsheet/13-network-vpn-switching.md); it removes the elevated portproxy switch described below, so the commands here are the current live shape.
 
 ## 1. What a switch does
 

@@ -321,7 +321,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>Switching networks - user manual</h1>
   </header>
   <main>
-<p>How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local network. The tool is <code>ntfy-deploy</code>, which sits beside the relay and never touches it. Install and first-run steps are in <a href="operations.html">operations.md</a>; the phone side is in <a href="phone-app-user-manual.html">phone-app-user-manual.md</a>.</p>
+<p>How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local network. The tool is <code>ntfy-deploy</code>, which sits beside the relay and never touches it. Install and first-run steps are in <a href="operations.html">operations.md</a>; the phone side is in <a href="phone-app-user-manual.html">phone-app-user-manual.md</a>. The target design is <a href="specsheet/13-network-vpn-switching.html">specsheet 13</a>; it removes the elevated portproxy switch described below, so the commands here are the current live shape.</p>
 <h2><span class="num">1</span>1. What a switch does</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy mode</code> detects the network paths that exist on this host, rewrites <code>ntfy-deploy.json</code> for the one you pick, applies it, and prints the phone URL. The file must already exist; <code>mode</code> does not create it. On a container root the apply recreates the container with the new base URL. On a native root the relay owns ntfy and the front, and the apply only reconciles the network rule around them.</p>

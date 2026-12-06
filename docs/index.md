@@ -14,6 +14,7 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 
 - [Private network](network.md): the private network, the loopback binding, the TLS terminator, the base URL matrix.
 - [TLS front end and firewall surface](https.md): the HTTPS switch, portproxy removal, firewall surface, rollback.
+- [Network and VPN switching standard](specsheet/13-network-vpn-switching.md): the no-entanglement design: profile record, direct and proxy profiles, Tailscale, Nord Meshnet and LAN.
 
 ## Client
 
@@ -31,7 +32,7 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 
 ## Reference
 
-- [Specsheet](specsheet/00-overview.md): the design record, 00 to 12, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment and network switching, the auth bootstrap, and the control path.
+- [Specsheet](specsheet/00-overview.md): the design record, 00 to 13, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment, the network switching standard, the auth bootstrap, and the control path.
 - [Managed root](managed-root.md): standalone start, and the marker for an external manager.
 
 ## Flow diagrams

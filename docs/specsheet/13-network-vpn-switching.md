@@ -1,4 +1,10 @@
-# Network and VPN switching - application design
+# 13-network-vpn-switching.md - network and VPN switching standard
+
+## Header
+
+- Status: standard, decided. The build replaces the current portproxy model.
+- Scope: any application on a host whose network changes between VPNs and the local network; this repository and the related repositories.
+- Related: `10-deploy-mode.md` (current deploy shape), `docs\network.md`, `docs\switching-networks-user-manual.md`, `docs\https.md`.
 
 ## Scope
 

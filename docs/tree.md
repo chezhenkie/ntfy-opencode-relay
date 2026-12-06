@@ -142,6 +142,7 @@ ntfy-proj\
       10-deploy-mode.md               file ownership, relay root, VPN mode switch
       11-auth-bootstrap.md            one principal, wildcard row, token file
       12-control-path.md              loopback endpoint, topic edits, stop, ntfy-admin
+      13-network-vpn-switching.md     no-entanglement standard: profiles, direct and proxy, no elevation
   container\
     Dockerfile                    alpine 3.24.4, non-root, baked server.yml, fetch stage for ntfy
     server.yml                    container config; base-url and behind-proxy come from ntfy-deploy

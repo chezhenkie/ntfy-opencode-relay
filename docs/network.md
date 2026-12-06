@@ -1,5 +1,7 @@
 # 4. Private network
 
+The network switching standard is [specsheet 13](specsheet/13-network-vpn-switching.md). It retires the portproxy model; the portproxy text below describes the current live shape until the build replaces it.
+
 ## 4.1 Requirements
 
 The phone and the host join the same private network: a VPN or the local network. The host has a stable address for the phone to reach, and a DNS name when TLS is used.

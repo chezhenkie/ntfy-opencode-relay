@@ -3,9 +3,10 @@
 ## Header
 
 - Status: spec final; migration executed 2026-11-14, the crate is implemented.
+- Network switching: superseded by `13-network-vpn-switching.md`. The portproxy rows in this file are the current shape and are retired by that standard.
 - Scope: one cross-platform helper, `ntfy-deploy`, that creates the first deploy config with `init`, switches the ntfy server between proxy, VPN, and LAN modes by recreating the container with environment variables or, on a native root, by reconciling the route to the relay front, and maintains the Windows portproxy. `install` and `remove` place the binaries, register the startup entry, and stop or start the relay; `apply`, `mode`, and `init` never touch the daemon.
 - Supersedes: the baked `base-url` rebuild path in `container\server.yml` and `tools\build-image.ps1`.
-- Related: `00-overview.md` (file ownership), `06-rust-crate-split.md` (crate boundaries), `docs\https.md` (current proxy route), `docs\switching-networks-user-manual.md` (operator workflow).
+- Related: `00-overview.md` (file ownership), `06-rust-crate-split.md` (crate boundaries), `13-network-vpn-switching.md` (network standard), `docs\https.md` (current proxy route), `docs\switching-networks-user-manual.md` (operator workflow).
 
 ## Ownership rule
 

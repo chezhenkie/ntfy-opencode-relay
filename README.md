@@ -69,7 +69,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 
 ## *install*
 
-Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the native install default, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md).
+Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the native install default, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md). The network switching standard is [specsheet 13](docs/specsheet/13-network-vpn-switching.md).
 
 After the install, check the path:
 
@@ -95,7 +95,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 ## *everyday operations*
 
-`ntfy-deploy.exe mode` switches the server between a TLS proxy, a VPN address and the local network; the relay keeps running with the same pid and token. One path is configured at a time: on a container root the container is not firewalled per path, so in vpn and lan mode the other address can still answer on 8810, but it carries no certificate and no portproxy; on a native root the front listens on loopback only, so the portproxy rows decide which address reaches it. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
+`ntfy-deploy.exe mode` switches the server between a TLS proxy, a VPN address and the local network; the relay keeps running with the same pid and token. One path is configured at a time: on a container root the container is not firewalled per path, so in vpn and lan mode the other address can still answer on 8810, but it carries no certificate and no portproxy; on a native root the front listens on loopback only, so the portproxy rows decide which address reaches it. The target design is [specsheet 13](docs/specsheet/13-network-vpn-switching.md); it removes the portproxy and the elevated switch. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
 The one-page check, start and stop guide for the host route, container and relay is [docs/startup.md](docs/startup.md).
 
