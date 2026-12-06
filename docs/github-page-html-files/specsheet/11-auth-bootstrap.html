@@ -45,6 +45,8 @@
   white-space:nowrap;
 }
 #tb .menu button:hover,#tb .menu button:focus-visible{background:var(--tb-line)}
+html[data-theme="dark"] #tb .menu button:hover:not([aria-checked="true"]),
+html[data-theme="dark"] #tb .menu button:focus-visible:not([aria-checked="true"]){background:color-mix(in srgb,var(--accent) 20%,var(--page-bg));color:var(--page-ink)}
 #tb .menu button[aria-checked="true"]{background:var(--accent);color:var(--pick-ink)}
 #tb .toggle{
   position:relative;width:44px;height:20px;padding:0;cursor:pointer;
@@ -118,15 +120,15 @@
 }
 html[data-theme="dark"]{
   color-scheme:dark;
-  --page-bg:#0D1117;
-  --page-ink:#C9D1D9;
-  --page-muted:#8B949E;
-  --page-line:#6E7681;
-  --card:#010409;
-  --accent:#3B82F6;
+  --page-bg:#0F1A2B;
+  --page-ink:#C9C9C9;
+  --page-muted:#999999;
+  --page-line:#737373;
+  --card:#143231;
+  --accent:#4FD1C5;
   --pick-ink:#000000;
-  --tb-ink:#8B949E;
-  --tb-line:#6E7681;
+  --tb-ink:#999999;
+  --tb-line:#737373;
   --thumb:#2E2E2E;
   --thumb-line:#777777;
 }
@@ -537,8 +539,8 @@ ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 
   const THEMES={
     dark:{
-      github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
       harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
       solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
       oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
       ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}
@@ -559,7 +561,7 @@ ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
   function apply(state){
     state=state||{};
     const mode=state.mode==='dark'?'dark':'light';
-    const dark=THEMES.dark[state.dark]?state.dark:'github';
+    const dark=THEMES.dark[state.dark]?state.dark:'harbor';
     const light=THEMES.light[state.light]?state.light:'vercel';
     const theme=THEMES[mode][mode==='dark'?dark:light];
     const print=!!state.print;
@@ -662,7 +664,7 @@ ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 })();</script>
 <script>const MenuBar=(function(){
   let printBtn,modeBtn,fontBtn,bri,sat,briOut,satOut;
-  let state={mode:'light',dark:'github',light:'vercel',font:'sans-serif',print:false};
+  let state={mode:'light',dark:'harbor',light:'vercel',font:'sans-serif',print:false};
   let onChange=null,manual=false,mq=null;
 
   function init(opts){

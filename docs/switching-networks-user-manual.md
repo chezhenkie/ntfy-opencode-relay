@@ -141,6 +141,25 @@ After the switch, open ntfy on the phone, open the subscription, and set the ser
 
 On a proxy path the app reconnects over `wss://`; on a direct path it uses `ws://` inside the private network. Send one message from the phone and answer it from the desktop to prove both directions.
 
+### The Windows firewall prompt
+
+This is not an inbound rule from the internet. The edge listens only on the private network's interface address and on loopback; the host has no public address and no port forward, so no internet host can reach the port.
+
+The first time the edge binds a direct interface address, Windows may still show "Windows Defender Firewall has blocked some features of this app". Decline it. The relay needs no inbound rule of its own.
+
+Windows asks whenever a program listens on an address other than loopback and no rule names that program. The prompt offers a per-program allow for every source that can reach the host on the checked profiles; it does not know which traffic the private network already allows.
+
+The private network owns that allowance. Nord Meshnet writes an inbound allow for its peer addresses that names no program, so the phone may reach whatever listens on the host. The relay binds and serves whether the prompt is declined, left open, or approved; only the packet filter changes, and `ntfy-deploy status` reports the same listener and health. A phone message was accepted with every `ntfy-relay.exe` rule removed.
+
+If a rule was approved, delete it in an elevated shell and send one phone message to confirm the route:
+
+```powershell
+netsh advfirewall firewall delete rule name="ntfy-relay.exe"
+netsh advfirewall firewall show rule name="ntfy-relay.exe"
+```
+
+The second command answers `No rules match the specified criteria.` when the rule is gone.
+
 ## 8. Migrating a 0.7.4 root
 
 The 0.7.4 file used `mode` and `baseUrl`; the profile-record build uses the record. With the network connected and the old file present, run:
@@ -179,6 +198,7 @@ Rolling back is the same command with the other profile. The relay process, the 
 | `edge: bind <address>: ...` in the relay log | an old portproxy row or another process holds the port | remove the old row once, or stop the process |
 | `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; the framework does not configure it |
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
+| Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | decline it; the client's peer rule carries the phone, and an approved rule only widens the source (section 7) |
 | `health: 503 (asleep)` | the relay stopped ntfy after its idle window | send one phone message or publish; an authenticated write wakes it |
 | the phone cannot connect, status is ok | phone URL or its network | set the URL the switch printed; check the phone is on the same private network |
 | messages arrive, attachments do not open | the phone base URL does not match the current profile | switch to the profile the phone uses; links follow the base URL |

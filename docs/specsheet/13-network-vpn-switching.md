@@ -98,7 +98,7 @@ Tailscale, on Windows and Linux, provides `tailscale serve`, which presents the 
 
 ## Nord Meshnet - direct example
 
-Nord Meshnet gives the host an address on its VPN interface; the name differs by platform, for example `NordLynx` on Windows and `nordlynx` on Linux. The profile is `direct`; the record holds the interface name and port, not the address. The edge binds the interface's current address and forwards to the application loopback. The Nord client's Meshnet peers allowance is the only inbound allowance; the project adds none and writes no portproxy row. When Meshnet reconnects or the address changes, the edge rebinds. The old repair problem disappears.
+Nord Meshnet gives the host an address on its VPN interface; the name differs by platform, for example `NordLynx` on Windows and `nordlynx` on Linux. The profile is `direct`; the record holds the interface name and port, not the address. The edge binds the interface's current address and forwards to the application loopback. The Nord client's Meshnet peers allowance is the only inbound allowance; the project adds none and writes no portproxy row. On Windows the first bind may raise the OS firewall prompt for a per-program rule; the answer is decline, because the client's allowance is peer-scoped and a program rule admits every source on the checked profiles. When Meshnet reconnects or the address changes, the edge rebinds. The old repair problem disappears.
 
 ## Local network - direct example
 

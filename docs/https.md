@@ -121,6 +121,7 @@ No inbound rule is added, and none is needed:
 - Nothing listens on the LAN or WAN address unless the active profile is a direct LAN profile.
 - Access control is the private network itself, with the phone token as the only application credential.
 - The front enforces its own connection cap and token check for a wake.
+- On Windows the first direct bind raises the OS firewall prompt for a per-program rule. Decline it; the client's peer allowance already covers the phone. An approved rule is wider than the mesh and is removed with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated.
 
 Verify:
 

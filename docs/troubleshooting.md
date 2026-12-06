@@ -10,7 +10,7 @@ Container cannot bind port 80: the Windows machine is rootless. Keep the contain
 
 The phone cannot reach the Windows container: a container root is proxy-only, so the forwarder must target `[::1]:8810`. A portproxy row is retired; remove an old one once. Do not create a v4tov4 rule to `127.0.0.1`: `wslrelay` does not listen there and the connection resets.
 
-Do not add an inbound firewall rule for the private address. The VPN client's inbound rule already allows it. Adding another rule only widens the surface if the listener ever binds to other interfaces.
+Do not add an inbound firewall rule for the private address. The listener is on the private address and loopback only, never the internet; the VPN client's inbound rule already allows the private path. Adding another rule only widens the source if the listener ever binds to other interfaces. A Windows firewall prompt on the relay's first listen is the OS asking for that rule: decline it, the edge keeps the listener and the client's peer rule carries the phone. An approved rule is removed with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated.
 
 The TLS terminator refuses to start: certificates must be enabled for the private DNS name, and the terminator must be enabled for the node. A failed certificate request confirms it is off.
 
