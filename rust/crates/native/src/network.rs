@@ -831,17 +831,17 @@ mod tests {
 
     #[test]
     fn a_down_interface_has_no_current_address() {
-        let rows = vec![row("NordLynx", "100.108.0.2", false)];
+        let rows = vec![row("NordLynx", "100.64.0.10", false)];
         assert!(select_addresses("NordLynx", rows, false).is_empty());
-        let rows = vec![row("NordLynx", "100.108.0.2", true)];
+        let rows = vec![row("NordLynx", "100.64.0.10", true)];
         assert_eq!(select_addresses("NordLynx", rows, false).len(), 1);
     }
 
     #[test]
     fn windows_names_match_without_case() {
-        let rows = vec![row("NORDLYNX", "100.108.0.2", true)];
+        let rows = vec![row("NORDLYNX", "100.64.0.10", true)];
         assert_eq!(select_addresses("NordLynx", rows, true).len(), 1);
-        let rows = vec![row("NORDLYNX", "100.108.0.2", true)];
+        let rows = vec![row("NORDLYNX", "100.64.0.10", true)];
         assert!(select_addresses("NordLynx", rows, false).is_empty());
     }
 
