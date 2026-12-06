@@ -321,81 +321,60 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>4. Private network</h1>
   </header>
   <main>
-<p>The network switching standard is <a href="specsheet/13-network-vpn-switching.html">specsheet 13</a>. It retires the portproxy model; the portproxy text below describes the current live shape until the build replaces it.</p>
+<p>The network switching standard is <a href="specsheet/13-network-vpn-switching.html">specsheet 13</a>. The application stays on loopback; the relay&#39;s edge binds the active direct profile&#39;s interface address, or a proxy profile uses the VPN client&#39;s forwarder. The project owns its profile record and its sockets, not the host network.</p>
 <h2><span class="num">1</span>4.1 Requirements</h2>
 <div class="rule"></div>
-<p>The phone and the host join the same private network: a VPN or the local network. The host has a stable address for the phone to reach, and a DNS name when TLS is used.</p>
+<p>The phone and the host join the same private network: a VPN or the local network. The host has an address the phone reaches, and a DNS name when TLS is used.</p>
 <p>Check the host address and the route on the host:</p>
 <pre><code class="language-powershell">ipconfig
 ping &lt;host-private-ip&gt;</code></pre>
 <pre><code class="language-bash">ip addr
 ping &lt;host-private-ip&gt;</code></pre>
 <p>No public address, port forward, or third-party relay is needed. Nothing in this chapter exposes the server outside the private network.</p>
-<h2><span class="num">2</span>4.2 Windows: Podman binds loopback only</h2>
+<h2><span class="num">2</span>4.2 Native root: the direct edge</h2>
 <div class="rule"></div>
-<p>A native root has no Podman VM and no <code>wslrelay</code>: the relay front binds <code>[::1]:8810</code> itself and the portproxy forwards to it. This section describes the container route.</p>
-<p><code>podman ps</code> shows <code>0.0.0.0:8810-&gt;8080/tcp</code> for a deploy-created container on Windows: the container publishes inside the Podman VM, and the Windows portproxy is the exposure boundary. The compose file binds <code>127.0.0.1</code> by default. The real Windows listener is IPv6 loopback only:</p>
-<pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess</code></pre>
-<pre><code>LocalAddress LocalPort OwningProcess
-::1                  8810          5076     (wslrelay.exe)</code></pre>
-<p>This is expected Podman machine behavior on Windows, not a misconfiguration. The published port is forwarded to <code>[::1]</code> by <code>wslrelay</code>.</p>
-<p>The Windows design is therefore:</p>
-<pre><code>phone -&gt; https://&lt;private-dns-name&gt; (443)
-      -&gt; TLS terminator
-      -&gt; v4tov6 loopback listener 127.0.0.1:8810
-      -&gt; [::1]:8810 (wslrelay) -&gt; container :8080</code></pre>
-<p>IPv6 appears only on loopback. It is internal plumbing and not an exposure; do not remove it. Do not change <code>wslrelay</code>, do not publish on <code>0.0.0.0</code>, and do not add a firewall rule. The compose file binds <code>${NTFY_BIND:-127.0.0.1}</code>; the <code>NTFY_BIND</code> override is for a LAN deployment and sits outside the proxy rule.</p>
-<p>The private network client allows inbound on its own interface. No extra firewall rule is required, and none is added. Check the interface profile; it must stay Private:</p>
-<pre><code class="language-powershell">Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory</code></pre>
-<p>The loopback listener is the only portproxy in the TLS route: <code>127.0.0.1:8810 -&gt; [::1]:8810</code>. A VPN-facing <code>100.64.0.10:8810</code> entry belongs to HTTP mode only and is removed when TLS is enabled.</p>
-<p>The connect target must be <code>::1</code>, not <code>127.0.0.1</code>. A v4tov4 rule to <code>127.0.0.1:8810</code> resets connections because <code>wslrelay</code> does not listen on IPv4 loopback.</p>
-<p>Local access on the host itself: <code>http://localhost:8810/v1/health</code> works through <code>[::1]:8810</code> and needs no portproxy. It is HTTP, loopback only, and not reachable from the private network. There is no <code>https://localhost</code> unless the terminator listens there. Browsers treat <code>http://localhost</code> as a secure context, so web notifications are allowed there, but Chrome still routes browser push through FCM.</p>
-<h2><span class="num">3</span>4.3 TLS front end</h2>
-<div class="rule"></div>
-<p>A TLS terminator on the host proxies to the loopback listener from 4.2, with a valid certificate for the private DNS name.</p>
+<p>A native root runs ntfy on <code>127.0.0.1:8811</code> and the relay front on a loopback listener, normally <code>[::1]:8810</code> on Windows or <code>127.0.0.1:8810</code> on Linux. The front is the edge:</p>
 <ul>
-<li>The certificate covers the DNS name, not the numeric address. A certificate authority normally will not issue one for a private address.</li>
-<li>The terminator must accept the DNS name on 443 and forward HTTP to <code>127.0.0.1:8810</code>.</li>
-<li>If the terminator rejects an IPv6 literal target, keep the loopback listener; it exists for that case.</li>
+<li>A <code>direct</code> profile names an OS interface and a port. The edge resolves the interface&#39;s current address and binds <code>&lt;address&gt;:&lt;port&gt;</code>, forwarding to ntfy on loopback.</li>
+<li>The loopback front stays bound in every profile for local health, MCP, and a proxy forwarder.</li>
+<li>When the address changes or disappears, the edge closes and rebinds. While it is absent the profile is unhealthy and the edge retries.</li>
 </ul>
-<p>With the terminator active, the deploy config uses the HTTPS name and proxy mode:</p>
-<pre><code class="language-json">{
-  &quot;version&quot;: 1,
-  &quot;mode&quot;: &quot;proxy&quot;,
-  &quot;baseUrl&quot;: &quot;https://ntfy.example.ts.net&quot;,
-  &quot;behindProxy&quot;: true,
-  &quot;port&quot;: 8810,
-  &quot;container&quot;: {
-    &quot;name&quot;: &quot;ntfy&quot;,
-    &quot;image&quot;: &quot;localhost/ntfy:server&quot;,
-    &quot;cacheVolume&quot;: &quot;ntfy-cache&quot;
-  }
-}</code></pre>
-<p><code>ntfy-deploy mode tailscale</code> rewrites these keys in the existing config and recreates the container with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>; <code>ntfy-deploy status</code> shows the result. Then remove the VPN-facing portproxy as shown in <a href="https.html#55-remove-the-vpn-facing-portproxy">section 5.5</a>.</p>
-<p>The terminator is reachable only from the private network. Do not enable a public exposure feature.</p>
+<p>There is no host route, portproxy row, firewall rule, scheduled task, or elevation. The VPN client&#39;s own allowance covers its interface; the project adds none.</p>
+<p>Check the listener on the host:</p>
+<pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess</code></pre>
+<p>A direct profile shows the interface address and the loopback address. No <code>wslrelay</code> process appears on a native root.</p>
+<p>The phone URL is <code>http://&lt;address&gt;:8810</code> on a direct path. The record stores the interface name, not the address, so a reconnect is a rebind and not a config edit.</p>
+<h2><span class="num">3</span>4.3 Proxy and TLS</h2>
+<div class="rule"></div>
+<p>A <code>proxy</code> profile names a public URL and the loopback target the VPN client forwards to. The edge opens no public listener. The client terminates TLS or forwards plain HTTP to the loopback front, depending on the client.</p>
+<p>Windows example with a client that terminates TLS on 443 and forwards to IPv6 loopback:</p>
+<pre><code>phone -&gt; https://&lt;name&gt; (443)
+      -&gt; VPN client forwarder
+      -&gt; [::1]:8810 (relay front) -&gt; 127.0.0.1:8811 (ntfy)</code></pre>
+<p>On Linux the forwarder targets <code>127.0.0.1:8810</code>. The forwarder configuration lives in the VPN client and persists with it; <code>ntfy-deploy status</code> checks that its target accepts a connection and that the public name accepts a TCP connection. The framework does not configure the forwarder and does not elevate.</p>
+<p>A local TLS terminator can target the loopback front directly:</p>
+<pre><code>terminator :443 -&gt; http://127.0.0.1:8810</code></pre>
+<p>The certificate must cover the DNS name, not the numeric address. The name is published in Certificate Transparency; the message traffic stays private. No public exposure feature is enabled.</p>
 <h2><span class="num">4</span>4.4 Linux: direct private reachability</h2>
 <div class="rule"></div>
-<p>Native ntfy listens on <code>0.0.0.0:8080</code>; Podman publishes <code>0.0.0.0:8810</code>. Both are reachable at the private address without extra forwarding.</p>
-<p>If ufw is active, allow the private interface only:</p>
-<pre><code class="language-bash">sudo ufw allow in on &lt;vpn-interface&gt; to any port 8080 proto tcp
-sudo ufw allow in on &lt;vpn-interface&gt; to any port 8810 proto tcp
-sudo ufw status verbose</code></pre>
+<p>The edge binds the active direct profile&#39;s interface address on the profile port. The loopback front stays bound. No host firewall rule is added:</p>
+<pre><code class="language-bash">ip -4 -o addr show
+ss -ltnp | grep 8810</code></pre>
+<p>If a host firewall blocks the profile interface, the framework reports the listener and health and adds no rule. Connect the network the profile names; the client&#39;s allowance is the inbound path.</p>
 <p>Test from another node on the private network:</p>
-<pre><code class="language-bash">curl http://xubuntu-host.example.ts.net:8080/v1/health
-curl http://xubuntu-host.example.ts.net:8810/v1/health</code></pre>
+<pre><code class="language-bash">curl http://&lt;host-private-address&gt;:8810/v1/health</code></pre>
 <h2><span class="num">5</span>4.5 base-url matrix</h2>
 <div class="rule"></div>
-<p><code>base-url</code> controls web app links, attachment URLs, and iOS push topics. Set it to the address clients actually use. With zero Google there is no iOS push, but the other links still depend on it. <code>ntfy-deploy</code> passes the value as <code>NTFY_BASE_URL</code> at container creation; the relay accepts that host for attachments and still fetches them through its loopback server.</p>
-<table><thead><tr><th>Deployment</th><th>mode</th><th>base URL</th></tr></thead><tbody>
-<tr><td>Windows, localhost only</td><td>lan</td><td>http://127.0.0.1:8810</td></tr>
-<tr><td>Windows, HTTP over the VPN</td><td>vpn</td><td>http://100.64.0.10:8810</td></tr>
-<tr><td>Windows, TLS terminator</td><td>proxy</td><td>https://ntfy.example.ts.net</td></tr>
-<tr><td>Ubuntu native, private address</td><td>no deploy config</td><td>http://192.168.1.20:8080</td></tr>
-<tr><td>Ubuntu Podman, private address</td><td>vpn</td><td>http://192.168.1.20:8810</td></tr>
-<tr><td>Ubuntu, TLS terminator</td><td>proxy</td><td>https://xubuntu.example.test</td></tr>
+<p><code>base-url</code> controls web app links, attachment URLs, and iOS push topics. The relay derives it from the active profile: a proxy profile uses its <code>url</code>; a direct profile uses <code>http://&lt;address&gt;:&lt;port&gt;</code>. The ntfy child reloads its server config when the value changes; the relay does not restart.</p>
+<table><thead><tr><th>Deployment</th><th>profile kind</th><th>base URL</th></tr></thead><tbody>
+<tr><td>Windows, localhost only</td><td>proxy with a loopback URL</td><td><code>http://127.0.0.1:8810</code></td></tr>
+<tr><td>Windows, HTTP over a VPN</td><td>direct</td><td><code>http://&lt;vpn-address&gt;:8810</code></td></tr>
+<tr><td>Windows, TLS terminator</td><td>proxy</td><td><code>https://&lt;name&gt;</code></td></tr>
+<tr><td>Ubuntu native, private address</td><td>direct</td><td><code>http://&lt;lan-address&gt;:8810</code></td></tr>
+<tr><td>Ubuntu, TLS terminator</td><td>proxy</td><td><code>https://&lt;name&gt;</code></td></tr>
 </tbody></table>
-<p>Plain HTTP requires a loopback host or a private literal in <code>baseUrl</code>, IPv4 or IPv6. The HTTP port must equal the deploy <code>port</code>, and <code>vpn.ip</code> is always an IPv4 address.</p>
-<p>Change it with <code>ntfy-deploy mode</code> in the relay root, or edit <code>ntfy-deploy.json</code> and run <code>ntfy-deploy apply</code>. No image rebuild and no relay restart.</p>
+<p>Plain HTTP requires a loopback or interface address in the active profile. A proxy URL must be a bare HTTP or HTTPS host. The record never stores the address.</p>
+<p>Change it by switching profiles with <code>ntfy-deploy mode</code>, or by adding a profile with <code>ntfy-deploy profile add</code>. No image rebuild and no relay restart.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

@@ -684,48 +684,18 @@ fn dash_if_empty(value: &str) -> &str {
     }
 }
 
-/// Allowed attachment hosts: the ntfy server host plus the deployment baseUrl
-/// host when `ntfy-deploy.json` parses. The file is read per attachment so a
-/// mode switch takes effect without a relay restart; a missing or invalid file
+/// Allowed attachment hosts: the ntfy server host plus the active profile's
+/// public host or interface addresses. The record is read per attachment so a
+/// switch takes effect without a relay restart; a missing or invalid record
 /// leaves the server host only.
-fn attachment_hosts(server_host: &str, deploy_text: Option<&str>) -> Vec<String> {
-    let mut hosts = vec![server_host.to_string()];
-    let Some(text) = deploy_text else {
-        return hosts;
+fn attachment_hosts(server_host: &str, network_text: Option<&str>) -> Vec<String> {
+    let Some(text) = network_text else {
+        return vec![server_host.to_string()];
     };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
-        return hosts;
+    let Ok(record) = ntfy_relay_native::network::Record::parse_text(text) else {
+        return vec![server_host.to_string()];
     };
-    let Some(base) = value.get("baseUrl").and_then(|value| value.as_str()) else {
-        return hosts;
-    };
-    let Some(host) = url_host(base) else {
-        return hosts;
-    };
-    if !hosts.iter().any(|known| known.eq_ignore_ascii_case(&host)) {
-        hosts.push(host);
-    }
-    hosts
-}
-
-fn url_host(value: &str) -> Option<String> {
-    let rest = value
-        .strip_prefix("http://")
-        .or_else(|| value.strip_prefix("https://"))?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains('@') {
-        return None;
-    }
-    let host = if let Some(stripped) = authority.strip_prefix('[') {
-        stripped.split(']').next()?
-    } else {
-        authority.split(':').next()?
-    };
-    if host.is_empty() {
-        None
-    } else {
-        Some(host.to_string())
-    }
+    ntfy_relay_native::network::attachment_hosts(server_host, &record)
 }
 
 async fn make_room_blocking(
@@ -765,10 +735,10 @@ mod tests {
     use crate::discovery::build_project_map;
 
     #[test]
-    fn attachment_hosts_include_the_deployment_base_url_host() {
-        let deploy = r#"{ "version": 1, "mode": "vpn", "baseUrl": "http://100.64.0.10:8810" }"#;
-        let hosts = attachment_hosts("127.0.0.1", Some(deploy));
-        assert_eq!(hosts, vec!["127.0.0.1", "100.64.0.10"]);
+    fn attachment_hosts_include_the_active_proxy_host() {
+        let network = r#"{"version":1,"active":"p","profiles":[{"id":"p","kind":"proxy","url":"https://ntfy.example.ts.net","target":"127.0.0.1:8810"}]}"#;
+        let hosts = attachment_hosts("127.0.0.1", Some(network));
+        assert_eq!(hosts, vec!["127.0.0.1", "ntfy.example.ts.net"]);
     }
 
     #[test]
@@ -786,15 +756,10 @@ mod tests {
 
     #[test]
     fn attachment_hosts_deduplicate_and_strip_the_port() {
-        let deploy = r#"{ "baseUrl": "https://ntfy.example.ts.net" }"#;
+        let network = r#"{"version":1,"active":"p","profiles":[{"id":"p","kind":"proxy","url":"https://ntfy.example.ts.net","target":"127.0.0.1:8810"}]}"#;
         assert_eq!(
-            attachment_hosts("ntfy.example.ts.net", Some(deploy)),
+            attachment_hosts("ntfy.example.ts.net", Some(network)),
             vec!["ntfy.example.ts.net"]
-        );
-        let bracketed = r#"{ "baseUrl": "http://[::1]:8810" }"#;
-        assert_eq!(
-            attachment_hosts("127.0.0.1", Some(bracketed)),
-            vec!["127.0.0.1", "::1"]
         );
     }
 

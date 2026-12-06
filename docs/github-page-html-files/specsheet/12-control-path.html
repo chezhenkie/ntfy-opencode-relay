@@ -321,7 +321,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>12-control-path.md - relay control path</h1>
   </header>
   <main>
-<p>Status: implemented. The crate carries the envelope and error codes, the root policy, the runtime file, the listener, and a blocking client; the daemon serves the endpoint and <code>ntfy-admin</code> is the console front end. The network mode request follows <code>10</code>; the relay returns the command line and the CLI runs it in the current console.</p>
+<p>Status: implemented. The crate carries the envelope and error codes, the root policy, the runtime file, the listener, and a blocking client; the daemon serves the endpoint and <code>ntfy-admin</code> is the console front end. The network profile request follows <code>13</code>; the relay returns the command line and the CLI runs it in the current console. No profile switch needs elevation.</p>
 <h2><span class="num">1</span>Why a local endpoint</h2>
 <div class="rule"></div>
 <p>The relay owns its config, its discovery, and its reload. A CLI that edited <code>ntfy-relay.json</code> would be a second writer and could not apply a change without a restart. One loopback endpoint keeps the config single-owned and lets the user change topics while the daemon runs. The user never edits JSON; the manual host route stays for recovery.</p>
@@ -358,7 +358,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p><code>POST /v1/stop</code> answers <code>{&quot;ok&quot;:true,&quot;data&quot;:null}</code> and then shuts the daemon down through the same path as SIGTERM: finish the current message, drop the queue with one log line, join the outbound and SSE tasks with a 5 s grace and a 6 s bound per task, remove the lock and the endpoint file. The CLI waits up to 15 s for the pid to exit and reports <code>still running</code> at that point. This is the graceful stop on Windows, where the windowless process receives no console event.</p>
 <h2><span class="num">6</span>Mode request</h2>
 <div class="rule"></div>
-<p><code>POST /v1/mode/plan</code> with <code>{&quot;mode&quot;:&quot;tailscale&quot;|&quot;nord&quot;|&quot;lan&quot;}</code> answers with the validated mode, the absolute deploy path, and the command line <code>ntfy-deploy mode &lt;name&gt;</code>. The CLI runs the returned deploy path in the current console and shows the phone URL that deploy prints; on Windows the portproxy step needs an elevated shell. The relay never spawns deploy, never runs elevated, and never edits <code>ntfy-deploy.json</code>; <code>10</code> owns the decision and the reasons.</p>
+<p><code>POST /v1/mode/plan</code> with <code>{&quot;mode&quot;:&quot;tailscale&quot;|&quot;nord&quot;|&quot;lan&quot;}</code> answers with the validated name, the absolute deploy path, and the command line <code>ntfy-deploy mode &lt;name&gt;</code>. The CLI runs the returned deploy path in the current console and shows the phone URL that deploy prints. The switch writes the active profile; no portproxy, host route, firewall rule or elevated shell is involved. The relay never spawns deploy, never runs elevated, and never edits <code>ntfy-deploy.json</code>; <code>10</code> owns the record and <code>13</code> owns the network standard.</p>
 <h2><span class="num">7</span>CLI</h2>
 <div class="rule"></div>
 <p><code>ntfy-admin</code>, a console exe beside the relay. It talks to the endpoint only, with no config parsing and no second backend:</p>

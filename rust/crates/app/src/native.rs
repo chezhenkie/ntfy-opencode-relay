@@ -32,10 +32,11 @@ struct Shared {
     activity: Arc<Activity>,
     idle: Option<Duration>,
     stopping: AtomicBool,
-    /// The server config template; the base URL is replaced on a deploy change.
+    /// The server config template; the base URL is replaced when the active
+    /// network profile or the direct interface address changes.
     settings: Settings,
     config_path: PathBuf,
-    deploy_path: Option<PathBuf>,
+    network_path: Option<PathBuf>,
     base_url: Mutex<Option<String>>,
 }
 
@@ -56,7 +57,7 @@ impl Native {
         config: &Config,
         token: Option<String>,
         logger: Logger,
-        deploy_path: Option<PathBuf>,
+        network_path: Option<PathBuf>,
     ) -> Result<Arc<Self>, String> {
         let native = config
             .ntfy
@@ -64,12 +65,12 @@ impl Native {
             .as_ref()
             .ok_or_else(|| "native: no ntfy.native block".to_string())?;
         let listen = listen_of(&config.ntfy.server)?;
-        let base_url = deploy_path.as_deref().and_then(deploy_base_url);
+        let base_url = network_path.as_deref().and_then(network_base_url);
         let settings = Settings {
             listen: listen.clone(),
             data_dir: native.data_dir.clone(),
             // The deployment URL gives absolute attachment links; without it
-            // ntfy refuses the attachment keys and serves no files.
+            // ntfy starts but serves no attachment files.
             base_url: base_url.clone(),
             behind_proxy: false,
         };
@@ -110,7 +111,7 @@ impl Native {
             stopping: AtomicBool::new(false),
             settings,
             config_path,
-            deploy_path,
+            network_path,
             base_url: Mutex::new(base_url),
         });
         let (wake, requests) = tokio::sync::mpsc::channel(16);
@@ -259,12 +260,12 @@ fn supervise(
     }
 }
 
-/// A deploy mode switch writes `ntfy-deploy.json`; the phone-facing base URL
-/// changes with it. ntfy reads the base URL only at start and needs it for
-/// attachment links, so the child is restarted with a re-rendered server
-/// config. The relay process is never restarted.
+/// A profile switch or a direct address change moves the phone-facing base URL.
+/// ntfy reads the base URL only at start and needs it for attachment links, so
+/// the child is restarted with a re-rendered server config. The relay and the
+/// front are never restarted.
 fn refresh_base_url(child: &mut Child, shared: &Arc<Shared>, logger: &Logger) {
-    let next = shared.deploy_path.as_deref().and_then(deploy_base_url);
+    let next = shared.network_path.as_deref().and_then(network_base_url);
     let current = shared
         .base_url
         .lock()
@@ -305,17 +306,13 @@ fn refresh_base_url(child: &mut Child, shared: &Arc<Shared>, logger: &Logger) {
     }
 }
 
-/// The deployment base URL from `ntfy-deploy.json`, without a trailing slash.
-/// A missing file, invalid JSON, or a non-http value means no attachments.
-fn deploy_base_url(path: &Path) -> Option<String> {
+/// The active profile's base URL. A proxy profile names it; a direct profile
+/// derives it from the interface's current address. A missing record, an
+/// absent address, or an invalid record means no attachments until it settles.
+fn network_base_url(path: &Path) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let raw = value.get("baseUrl")?.as_str()?.trim().trim_end_matches('/');
-    let url = url::Url::parse(raw).ok()?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return None;
-    }
-    Some(raw.to_string())
+    let record = ntfy_relay_native::network::Record::parse_text(&text).ok()?;
+    ntfy_relay_native::network::base_url(&record).ok().flatten()
 }
 
 fn listen_of(server: &str) -> Result<String, String> {
@@ -370,23 +367,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_deploy_base_url_is_read_and_validated() {
-        let dir = std::env::temp_dir().join(format!("ntfy-native-deploy-{}", std::process::id()));
+    fn the_base_url_comes_from_the_active_profile() {
+        let dir = std::env::temp_dir().join(format!("ntfy-native-network-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ntfy-deploy.json");
-        assert_eq!(deploy_base_url(&path), None);
-        fs::write(&path, r#"{"baseUrl":"http://100.64.0.10:8810/"}"#).unwrap();
+        assert_eq!(network_base_url(&path), None);
+        fs::write(
+            &path,
+            r#"{"version":1,"active":"proxy","profiles":[{"id":"proxy","kind":"proxy","url":"https://ntfy.example.ts.net","target":"127.0.0.1:8810"}]}"#,
+        )
+        .unwrap();
         assert_eq!(
-            deploy_base_url(&path).as_deref(),
-            Some("http://100.64.0.10:8810")
+            network_base_url(&path).as_deref(),
+            Some("https://ntfy.example.ts.net")
         );
-        fs::write(&path, r#"{"baseUrl":"ftp://example"}"#).unwrap();
-        assert_eq!(deploy_base_url(&path), None);
-        fs::write(&path, r#"{"mode":"vpn"}"#).unwrap();
-        assert_eq!(deploy_base_url(&path), None);
+        fs::write(&path, r#"{"version":1,"active":"vpn","profiles":[]}"#).unwrap();
+        assert_eq!(network_base_url(&path), None);
+        fs::write(&path, r#"{"version":1,"mode":"vpn"}"#).unwrap();
+        assert_eq!(network_base_url(&path), None);
         fs::write(&path, "not json").unwrap();
-        assert_eq!(deploy_base_url(&path), None);
+        assert_eq!(network_base_url(&path), None);
         let _ = fs::remove_dir_all(&dir);
     }
 

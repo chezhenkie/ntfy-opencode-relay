@@ -8,5 +8,6 @@ pub mod archive;
 pub mod child;
 pub mod fetch;
 pub mod front;
+pub mod network;
 pub mod pin;
 pub mod server_config;

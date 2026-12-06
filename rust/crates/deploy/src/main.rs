@@ -1,4 +1,4 @@
-//! `ntfy-deploy apply|status|mode|init`.
+//! `ntfy-deploy apply|status|mode|init|profile`.
 //!
 //! Exit codes: 0 ok, 2 invalid config, 3 unhealthy, 4 platform command failed.
 
@@ -14,7 +14,7 @@ use ntfy_relay_deploy::platform::Platform;
 use ntfy_relay_deploy::status::{self, StatusReport};
 use ntfy_relay_deploy::SystemRunner;
 
-const USAGE: &str = "usage: ntfy-deploy apply [--config <path>] [--dry-run]\n       ntfy-deploy status [--config <path>]\n       ntfy-deploy mode [tailscale|nord|lan] [--config <path>] [--dry-run]\n       ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url> [--config <path>]\n       ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]\n       ntfy-deploy remove [--dry-run]";
+const USAGE: &str = "usage: ntfy-deploy apply [--config <path>] [--dry-run]\n       ntfy-deploy status [--config <path>]\n       ntfy-deploy mode [<profile|tailscale|nord|lan>] [--config <path>] [--dry-run]\n       ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url> [--config <path>]\n       ntfy-deploy profile list [--config <path>]\n       ntfy-deploy profile add --id <id> --kind <direct|proxy> [--interface <name>] [--url <url>] [--port <n>] [--target <addr>] [--config <path>]\n       ntfy-deploy profile remove <id> [--config <path>]\n       ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]\n       ntfy-deploy remove [--dry-run]";
 const CONFIG_FILE: &str = "ntfy-deploy.json";
 
 fn main() {
@@ -36,6 +36,9 @@ fn dispatch() -> i32 {
     }
     if command == "init" {
         return dispatch_init(&args[1..]);
+    }
+    if command == "profile" {
+        return dispatch_profile(&args[1..]);
     }
     if command != "apply" && command != "status" && command != "mode" {
         eprintln!("{USAGE}");
@@ -87,11 +90,10 @@ fn dispatch() -> i32 {
         Ok(config) => config,
         Err(error) => {
             eprintln!("FAIL {error}");
+            note_old_shape(&path);
             return 2;
         }
     };
-    // The shape lives in the relay config beside the running binary, not next
-    // to an explicit `--config` path: apply and status act on this root.
     let backend = match backend::detect(install_root().as_deref()) {
         Ok(backend) => backend,
         Err(error) => {
@@ -140,8 +142,9 @@ fn dispatch() -> i32 {
     }
 }
 
-/// `init`: write the first deploy config from the two values that have no
-/// default. The relay and the container are untouched.
+/// `init`: write the first record from the two values that have no default.
+/// The relay and the container are untouched. A file in the retired 0.7.4
+/// shape is migrated once; a valid record is refused.
 fn dispatch_init(args: &[String]) -> i32 {
     let mut mode_name: Option<String> = None;
     let mut base_url: Option<String> = None;
@@ -195,10 +198,6 @@ fn dispatch_init(args: &[String]) -> i32 {
         eprintln!("init needs --base-url <url>");
         return 2;
     };
-    let Some(mode) = mode::mode_for_name(&mode_name) else {
-        eprintln!("FAIL unknown mode: {mode_name}; use tailscale, nord, or lan");
-        return 2;
-    };
     let path = match config_path {
         Some(path) => path,
         None => match default_config_path() {
@@ -209,20 +208,255 @@ fn dispatch_init(args: &[String]) -> i32 {
             }
         },
     };
-    let config = match DeployConfig::initial(mode, &base_url) {
+    let target = front_target();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            if DeployConfig::parse_text(&text).is_ok() {
+                eprintln!("FAIL config: {} already exists", path.display());
+                return 2;
+            }
+            let migrated = match mode::migrate_text(&text, &mode_name, &base_url, target) {
+                Ok(config) => config,
+                Err(error) => {
+                    eprintln!("FAIL {error}");
+                    return 2;
+                }
+            };
+            if let Err(error) = mode::write_config(&path, &migrated) {
+                eprintln!("FAIL {error}");
+                return 2;
+            }
+            println!("config migrated: {}", path.display());
+            println!("next: ntfy-deploy apply");
+            0
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let config = match mode::initial(&mode_name, &base_url, target) {
+                Ok(config) => config,
+                Err(error) => {
+                    eprintln!("FAIL {error}");
+                    return 2;
+                }
+            };
+            if let Err(error) = mode::write_new_config(&path, &config) {
+                eprintln!("FAIL {error}");
+                return 2;
+            }
+            println!("config written: {}", path.display());
+            println!("next: ntfy-deploy apply");
+            0
+        }
+        Err(error) => {
+            eprintln!("FAIL config: cannot read {}: {error}", path.display());
+            2
+        }
+    }
+}
+
+fn dispatch_profile(args: &[String]) -> i32 {
+    let Some(action) = args.first() else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    let mut config_path: Option<PathBuf> = None;
+    let mut id: Option<String> = None;
+    let mut kind: Option<String> = None;
+    let mut interface: Option<String> = None;
+    let mut url: Option<String> = None;
+    let mut port: Option<u16> = None;
+    let mut target: Option<String> = None;
+    let mut positional: Option<String> = None;
+    let mut index = 1;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--config" => {
+                index += 1;
+                match args.get(index) {
+                    Some(value) if !value.is_empty() => config_path = Some(PathBuf::from(value)),
+                    _ => {
+                        eprintln!("--config needs a path");
+                        return 2;
+                    }
+                }
+            }
+            "--id" => {
+                index += 1;
+                id = args.get(index).cloned();
+            }
+            "--kind" => {
+                index += 1;
+                kind = args.get(index).cloned();
+            }
+            "--interface" => {
+                index += 1;
+                interface = args.get(index).cloned();
+            }
+            "--url" => {
+                index += 1;
+                url = args.get(index).cloned();
+            }
+            "--port" => {
+                index += 1;
+                port = args.get(index).and_then(|value| value.parse().ok());
+                if port.is_none() {
+                    eprintln!("--port needs a number");
+                    return 2;
+                }
+            }
+            "--target" => {
+                index += 1;
+                target = args.get(index).cloned();
+            }
+            other if action == "remove" && positional.is_none() && !other.starts_with('-') => {
+                positional = Some(other.to_string());
+            }
+            other => {
+                eprintln!("unknown argument: {other}");
+                eprintln!("{USAGE}");
+                return 2;
+            }
+        }
+        index += 1;
+    }
+    let path = match config_path {
+        Some(path) => path,
+        None => match default_config_path() {
+            Ok(path) => path,
+            Err(message) => {
+                eprintln!("FAIL {message}");
+                return 2;
+            }
+        },
+    };
+    let mut config = match DeployConfig::load(&path) {
         Ok(config) => config,
         Err(error) => {
             eprintln!("FAIL {error}");
+            note_old_shape(&path);
             return 2;
         }
     };
-    if let Err(error) = mode::write_new_config(&path, &config) {
+    let next = match action.as_str() {
+        "list" => {
+            for profile in &config.network.profiles {
+                println!(
+                    "{:<12} {:<7} {}",
+                    profile.id(),
+                    profile.kind(),
+                    profile_detail(profile)
+                );
+            }
+            return 0;
+        }
+        "add" => {
+            let Some(id) = id.as_deref() else {
+                eprintln!("profile add needs --id");
+                return 2;
+            };
+            let Some(kind) = kind.as_deref() else {
+                eprintln!("profile add needs --kind direct|proxy");
+                return 2;
+            };
+            let mut target = match target.as_deref() {
+                Some(value) => match value.parse() {
+                    Ok(target) => Some(target),
+                    Err(_) => {
+                        eprintln!("--target needs an address with a port");
+                        return 2;
+                    }
+                },
+                None => None,
+            };
+            if kind == "proxy" && target.is_none() {
+                target = Some(front_target());
+            }
+            match mode::add_profile(
+                &config,
+                id,
+                kind,
+                interface.as_deref(),
+                url.as_deref(),
+                port,
+                target,
+            ) {
+                Ok(next) => next,
+                Err(error) => {
+                    eprintln!("FAIL {error}");
+                    return 2;
+                }
+            }
+        }
+        "remove" => {
+            let Some(id) = positional.as_deref().or(id.as_deref()) else {
+                eprintln!("profile remove needs a profile id");
+                return 2;
+            };
+            match mode::remove_profile(&config, id) {
+                Ok(next) => next,
+                Err(error) => {
+                    eprintln!("FAIL {error}");
+                    return 2;
+                }
+            }
+        }
+        other => {
+            eprintln!("unknown profile action: {other}");
+            eprintln!("{USAGE}");
+            return 2;
+        }
+    };
+    if let Err(error) = mode::write_config(&path, &next) {
         eprintln!("FAIL {error}");
         return 2;
     }
+    config = next;
     println!("config written: {}", path.display());
-    println!("next: ntfy-deploy apply");
+    for profile in &config.network.profiles {
+        println!(
+            "{:<12} {:<7} {}",
+            profile.id(),
+            profile.kind(),
+            profile_detail(profile)
+        );
+    }
     0
+}
+
+fn note_old_shape(path: &std::path::Path) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    if text.contains("\"mode\"") && text.contains("\"baseUrl\"") {
+        eprintln!(
+            "note: this is the 0.7.4 shape; run ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url> to migrate"
+        );
+    }
+}
+
+fn profile_detail(profile: &ntfy_relay_native::network::Profile) -> String {
+    match profile {
+        ntfy_relay_native::network::Profile::Direct {
+            interface, port, ..
+        } => format!("{interface}:{port}"),
+        ntfy_relay_native::network::Profile::Proxy { url, target, .. } => {
+            format!("{url} -> {target}")
+        }
+    }
+}
+
+/// The loopback address a proxy forwarder targets. A native root names it in
+/// `ntfy-relay.json`; a container root defaults to the shipped port.
+fn front_target() -> std::net::SocketAddr {
+    backend::detect(install_root().as_deref())
+        .ok()
+        .and_then(|backend| backend.front())
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                "[::1]:8810".parse().unwrap()
+            } else {
+                "127.0.0.1:8810".parse().unwrap()
+            }
+        })
 }
 
 /// `install` and `remove`: no deploy config is read or written.
@@ -326,8 +560,9 @@ fn default_config_path() -> Result<PathBuf, String> {
         .ok_or_else(|| "cannot determine the install root".to_string())
 }
 
-/// `mode`: detect the paths, let the operator pick one, write the config, and
-/// apply it. The relay is never touched.
+/// `mode`: select a profile, write `active`, and wait for the phone-facing
+/// health answer. The relay edge rebinds within a second; no host state and no
+/// elevation are involved.
 fn run_mode(
     deployer: &Deployer,
     current: &DeployConfig,
@@ -335,26 +570,25 @@ fn run_mode(
     dry_run: bool,
     target: Option<&str>,
 ) -> i32 {
-    let platform = Platform::current();
-    let choices = match mode::detect(&SystemRunner, platform, current.port, current) {
-        Ok(choices) => choices,
-        Err(error) => {
-            eprintln!("FAIL {error}");
-            return error.exit_code();
-        }
-    };
+    let choices = mode::menu(current);
     if choices.is_empty() {
-        eprintln!(
-            "FAIL no network path detected: start Tailscale, connect Nord meshnet, or check the default interface"
-        );
+        eprintln!("FAIL no profile in the record; add one with ntfy-deploy profile add");
         return 2;
     }
     let choice = match target {
-        Some(id) => match mode::find_choice(&choices, id) {
-            Some(choice) => choice.clone(),
+        Some(name) => match mode::resolve_name(current, name) {
+            Some(profile) => Choice {
+                id: profile.id().to_string(),
+                kind: profile.kind(),
+                detail: profile_detail(profile),
+                state: String::new(),
+            },
             None => {
-                let names: Vec<&str> = choices.iter().map(|choice| choice.id).collect();
-                eprintln!("FAIL {id} is not available; detected: {}", names.join(", "));
+                let names: Vec<&str> = choices.iter().map(|choice| choice.id.as_str()).collect();
+                eprintln!(
+                    "FAIL {name} is not a profile; profiles: {}",
+                    names.join(", ")
+                );
                 return 2;
             }
         },
@@ -371,11 +605,16 @@ fn run_mode(
         },
     };
 
-    let next = mode::config_from_choice(current, &choice);
+    let mut next = current.clone();
+    next.network.active = choice.id.clone();
+    if let Err(error) = next.validate() {
+        eprintln!("FAIL {error}");
+        return 2;
+    }
     if dry_run {
         println!("config: {}", path.display());
         println!("{}", next.to_json().unwrap_or_default());
-        match deployer.apply_after(&next, Some(current), true) {
+        match deployer.apply(&next, true) {
             Ok(report) => {
                 print_report(&report);
                 0
@@ -391,18 +630,21 @@ fn run_mode(
             return 2;
         }
         println!("config written: {}", path.display());
-        match deployer.apply_after(&next, Some(current), false) {
+        match deployer.apply(&next, false) {
             Ok(report) => {
                 print_report(&report);
-                println!("phone server URL: {}", choice.base_url);
+                match report.summary.url.as_deref() {
+                    Some(url) => println!("phone server URL: {url}"),
+                    None => println!(
+                        "phone server URL: none; {} has no current address",
+                        report.summary.interface.as_deref().unwrap_or("the profile")
+                    ),
+                }
                 println!("set this URL in the app if it changed; the token stays the same.");
                 0
             }
             Err(error) => {
                 eprintln!("FAIL {error}");
-                if error.to_string().to_ascii_lowercase().contains("netsh") {
-                    eprintln!("note: portproxy changes need an elevated shell");
-                }
                 error.exit_code()
             }
         }
@@ -410,7 +652,7 @@ fn run_mode(
 }
 
 fn select(choices: &[Choice]) -> Result<Option<Choice>, String> {
-    println!("available network paths:");
+    println!("available profiles:");
     for (index, choice) in choices.iter().enumerate() {
         println!("{}", choice.line(index + 1));
     }
@@ -434,8 +676,11 @@ fn select(choices: &[Choice]) -> Result<Option<Choice>, String> {
 
 fn print_report(report: &Report) {
     let summary = &report.summary;
-    println!("mode: {}", summary.mode.as_str());
-    println!("base url: {}", summary.base_url);
+    println!("profile: {} ({})", summary.profile, summary.kind);
+    match summary.url.as_deref() {
+        Some(url) => println!("url: {url}"),
+        None => println!("url: none"),
+    }
     println!("platform: {}", summary.platform.as_str());
     match summary.backend {
         Backend::Container => {
@@ -446,7 +691,15 @@ fn print_report(report: &Report) {
         }
         Backend::Native { .. } => {
             println!("backend: native");
-            println!("front: {}", summary.publish);
+            if let Some(interface) = &summary.interface {
+                println!("interface: {interface}");
+                for address in &summary.addresses {
+                    println!("address: {address}");
+                }
+            }
+            if let Some(target) = summary.target {
+                println!("forwarder: {target}");
+            }
         }
     }
     if report.dry_run {
@@ -469,13 +722,10 @@ fn print_report(report: &Report) {
             println!("health: {code}");
         }
     }
-    for entry in &summary.portproxy {
-        println!("portproxy: {entry}");
+    for note in &report.notes {
+        println!("note: {note}");
     }
-    for note in &report.route_notes {
-        println!("portproxy: {note}");
-    }
-    for warning in &report.warnings {
+    for warning in &report.warning {
         println!("warning: {warning}");
     }
     for command in &report.commands {
@@ -486,8 +736,11 @@ fn print_report(report: &Report) {
 
 fn print_status(report: &StatusReport) {
     let summary = &report.summary;
-    println!("mode: {}", summary.mode.as_str());
-    println!("base url: {}", summary.base_url);
+    println!("profile: {} ({})", summary.profile, summary.kind);
+    match summary.url.as_deref() {
+        Some(url) => println!("url: {url}"),
+        None => println!("url: none"),
+    }
     println!("platform: {}", summary.platform.as_str());
     match summary.backend {
         Backend::Container => {
@@ -503,7 +756,9 @@ fn print_status(report: &StatusReport) {
         }
         Backend::Native { .. } => {
             println!("backend: native");
-            println!("front: {}", summary.publish);
+            if let Some(interface) = &summary.interface {
+                println!("interface: {interface}");
+            }
         }
     }
     match report.health {
@@ -511,17 +766,14 @@ fn print_status(report: &StatusReport) {
         Some(code) => println!("health: {code}"),
         None => println!("health: unreachable"),
     }
-    if report.summary.platform == Platform::Windows {
-        for line in &report.listeners {
-            println!("portproxy: {line}");
-        }
-        for note in &report.portproxy_notes {
-            println!("portproxy: {note}");
-        }
-    } else {
-        for line in &report.listeners {
-            println!("listener: {line}");
-        }
+    for line in &report.listeners {
+        println!("listener: {line}");
+    }
+    if let Some(line) = report.forwarder.line() {
+        println!("{line}");
+    }
+    for note in &report.notes {
+        println!("note: {note}");
     }
     println!("status: {}", if report.ok { "ok" } else { "unhealthy" });
 }

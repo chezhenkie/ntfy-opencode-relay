@@ -1,6 +1,6 @@
 # 12-control-path.md - relay control path
 
-Status: implemented. The crate carries the envelope and error codes, the root policy, the runtime file, the listener, and a blocking client; the daemon serves the endpoint and `ntfy-admin` is the console front end. The network mode request follows `10`; the relay returns the command line and the CLI runs it in the current console.
+Status: implemented. The crate carries the envelope and error codes, the root policy, the runtime file, the listener, and a blocking client; the daemon serves the endpoint and `ntfy-admin` is the console front end. The network profile request follows `13`; the relay returns the command line and the CLI runs it in the current console. No profile switch needs elevation.
 
 ## Why a local endpoint
 
@@ -57,7 +57,7 @@ A write failure is `internal` with the old config intact. The relay logs one lin
 
 ## Mode request
 
-`POST /v1/mode/plan` with `{"mode":"tailscale"|"nord"|"lan"}` answers with the validated mode, the absolute deploy path, and the command line `ntfy-deploy mode <name>`. The CLI runs the returned deploy path in the current console and shows the phone URL that deploy prints; on Windows the portproxy step needs an elevated shell. The relay never spawns deploy, never runs elevated, and never edits `ntfy-deploy.json`; `10` owns the decision and the reasons.
+`POST /v1/mode/plan` with `{"mode":"tailscale"|"nord"|"lan"}` answers with the validated name, the absolute deploy path, and the command line `ntfy-deploy mode <name>`. The CLI runs the returned deploy path in the current console and shows the phone URL that deploy prints. The switch writes the active profile; no portproxy, host route, firewall rule or elevated shell is involved. The relay never spawns deploy, never runs elevated, and never edits `ntfy-deploy.json`; `10` owns the record and `13` owns the network standard.
 
 ## CLI
 

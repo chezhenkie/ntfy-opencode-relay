@@ -18,8 +18,8 @@ pub struct Settings {
     /// `host:port` ntfy binds; the relay's client and the front target it.
     pub listen: String,
     pub data_dir: PathBuf,
-    /// The deployment base URL, used for absolute attachment links. ntfy
-    /// refuses the attachment keys without it; none disables attachments.
+    /// The deployment base URL, used for absolute attachment links. Without it
+    /// ntfy starts but serves no attachment files; none disables attachments.
     pub base_url: Option<String>,
     pub behind_proxy: bool,
 }
@@ -50,10 +50,10 @@ impl Settings {
         out.push_str("upstream-base-url: \"\"\n");
         out.push_str(&format!("cache-file: {}\n", quote(&self.cache_file())));
         out.push_str(&format!("cache-duration: \"{CACHE_DURATION}\"\n"));
-        // ntfy refuses to start with an attachment directory and no base-url,
-        // so attachments follow the deployment base URL. Without one the keys
-        // stay out and attachments are disabled; the relay restarts the child
-        // when the deploy config writes a new base URL.
+        // ntfy serves no attachment file without a base URL, so attachments
+        // follow the deployment base URL. Without one the keys stay out and
+        // attachments are disabled; the relay restarts the child when the
+        // active profile yields a new base URL.
         if self.base_url.is_some() {
             out.push_str(&format!(
                 "attachment-cache-dir: {}\n",
@@ -137,7 +137,7 @@ mod tests {
         let auth = settings().auth_file().display().to_string();
         assert!(text.contains(&format!("cache-file: '{cache}'\n")), "{text}");
         assert!(text.contains(&format!("auth-file: '{auth}'\n")), "{text}");
-        // Without a deployment base URL ntfy refuses the attachment keys.
+        // Without a deployment base URL ntfy serves no attachment files.
         assert!(!text.contains("attachment-cache-dir"), "{text}");
     }
 

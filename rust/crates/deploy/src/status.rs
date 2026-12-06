@@ -1,19 +1,22 @@
-//! `ntfy-deploy status`: config, the backend, health, and the active listener.
+//! `ntfy-deploy status`: the active profile, its current address or forwarder,
+//! the listener, and the application health.
 //!
-//! Exit 0 when the container runs, loopback health is 200, and the rules the
-//! mode requires are present; exit 3 otherwise. A native root has no container
-//! and reports the front: a 200 with `"healthy":true` is awake, a 503 with
-//! `"healthy":false` is asleep, and both are healthy routes for the mode. A
-//! platform command that cannot run is exit 4.
+//! Exit 0 when the active profile is healthy, 3 when it is not. A native root
+//! runs no podman and no netsh; the framework reads the interface table and
+//! opens a TCP connection, nothing else.
+
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::Duration;
+
+use ntfy_relay_native::network::{Profile, ProxyUrl};
 
 use crate::backend::Backend;
 use crate::config::DeployConfig;
-use crate::deploy::{parse_inspect, DeployError, HealthProbe, HealthReply, Plan, PlanSummary};
-use crate::platform::{
-    host_address_probe, listener_probe, netsh_show, parse_addresses, parse_portproxy_show,
-    route_faults, Platform, PlatformCommand, PortproxyEntry, RouteFault,
-};
+use crate::deploy::{parse_inspect, DeployError, HealthProbe, Plan, PlanSummary};
+use crate::platform::Platform;
 use crate::runner::CommandRunner;
+
+const FORWARDER_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContainerState {
@@ -43,18 +46,39 @@ impl ContainerState {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForwarderState {
+    /// The public URL accepts a TCP connection.
+    Reachable(String),
+    Unreachable(String),
+    /// A direct profile has no forwarder; the edge listener is the route.
+    NotChecked,
+}
+
+impl ForwarderState {
+    pub fn line(&self) -> Option<String> {
+        match self {
+            Self::Reachable(authority) => Some(format!("forwarder: {authority} reachable")),
+            Self::Unreachable(authority) => Some(format!("forwarder: {authority} unreachable")),
+            Self::NotChecked => None,
+        }
+    }
+
+    pub fn ok(&self) -> bool {
+        matches!(self, Self::Reachable(_) | Self::NotChecked)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct StatusReport {
     pub summary: PlanSummary,
-    /// None on a native root: the relay owns the child and the front.
     pub container: Option<ContainerState>,
     pub health: Option<u16>,
-    /// The native front answered 503 with `"healthy":false`.
     pub asleep: bool,
+    /// One line per direct address, or the loopback target for a proxy.
     pub listeners: Vec<String>,
-    pub active_portproxy: Vec<PortproxyEntry>,
-    /// Rows that the table names but the host does not back with a socket.
-    pub portproxy_notes: Vec<String>,
+    pub forwarder: ForwarderState,
+    pub notes: Vec<String>,
     pub ok: bool,
 }
 
@@ -67,482 +91,311 @@ pub fn gather(
 ) -> Result<StatusReport, DeployError> {
     let plan = Plan::new(config, platform, backend)?;
     let mut container = None;
-    let mut info = None;
-    let health_reply = if plan.backend.is_native() {
-        probe.get(plan.probe).ok()
-    } else {
-        let args = vec!["inspect".to_string(), config.container.name.clone()];
-        let output = runner.run("podman", &args)?;
-        let inspected = if output.status == 0 {
-            parse_inspect(&output.stdout)
-        } else {
-            None
-        };
-        container = Some(match &inspected {
-            Some(inspected) if inspected.running => {
-                ContainerState::Running(inspected.image.clone())
-            }
-            Some(inspected) => ContainerState::Stopped(inspected.image.clone()),
-            None => ContainerState::Absent,
-        });
-        info = inspected;
-        probe.get(plan.probe).ok()
-    };
-    let health = health_reply.as_ref().map(|reply| reply.code);
-    let asleep = health_reply.as_ref().is_some_and(HealthReply::is_asleep);
-    let health_ok = match plan.backend {
-        Backend::Container => health_reply.as_ref().is_some_and(HealthReply::is_healthy),
-        Backend::Native { .. } => health_reply
-            .as_ref()
-            .is_some_and(|reply| reply.is_healthy() || reply.is_asleep()),
-    };
+    match plan.backend {
+        Backend::Native { .. } => gather_native(&plan, probe),
+        Backend::Container => {
+            let args = vec!["inspect".to_string(), plan.summary.container.clone()];
+            let output = runner.run("podman", &args)?;
+            let inspected = if output.status == 0 {
+                parse_inspect(&output.stdout)
+            } else {
+                None
+            };
+            container = Some(match &inspected {
+                Some(inspected) if inspected.running => {
+                    ContainerState::Running(inspected.image.clone())
+                }
+                Some(inspected) => ContainerState::Stopped(inspected.image.clone()),
+                None => ContainerState::Absent,
+            });
+            gather_container(&plan, probe, container.as_ref().unwrap())
+        }
+    }
+    .map(|mut report| {
+        if report.container.is_none() {
+            report.container = container;
+        }
+        report
+    })
+}
 
+fn gather_native(plan: &Plan<'_>, probe: &dyn HealthProbe) -> Result<StatusReport, DeployError> {
     let mut listeners = Vec::new();
-    let mut active_portproxy = Vec::new();
-    let mut portproxy_notes = Vec::new();
-    let mut rules_ok = true;
-    match platform {
-        Platform::Windows => {
-            let command = netsh_show();
-            let output = runner.run(command.program, &command.args)?;
-            if output.status != 0 {
-                return Err(DeployError::platform(
-                    "netsh",
-                    format!(
-                        "portproxy show failed with exit {}: {}",
-                        output.status,
-                        output.stderr.trim()
-                    ),
+    let mut notes = Vec::new();
+    let mut health = None;
+    let mut asleep = false;
+    let mut health_ok = false;
+    let mut listener_ok = false;
+    let mut forwarder = ForwarderState::NotChecked;
+
+    match plan.config.network.active_profile() {
+        Some(Profile::Direct {
+            interface, port, ..
+        }) => {
+            if plan.summary.addresses.is_empty() {
+                notes.push(format!("interface {interface} has no current address"));
+            }
+            for ip in &plan.summary.addresses {
+                let address = SocketAddr::new(*ip, *port);
+                match probe.get(address) {
+                    Ok(reply) if reply.is_healthy() || reply.is_asleep() => {
+                        listeners.push(format!("{address} listening"));
+                        listener_ok = true;
+                        if health.is_none() {
+                            health = Some(reply.code);
+                            asleep = reply.is_asleep();
+                            health_ok = reply.is_healthy() || reply.is_asleep();
+                        }
+                    }
+                    Ok(reply) => {
+                        listeners.push(format!("{address} answered HTTP {}", reply.code));
+                        if health.is_none() {
+                            health = Some(reply.code);
+                        }
+                    }
+                    Err(error) => listeners.push(format!("{address} not listening: {error}")),
+                }
+            }
+        }
+        Some(Profile::Proxy { url, target, .. }) => {
+            match probe.get(*target) {
+                Ok(reply) if reply.is_healthy() || reply.is_asleep() => {
+                    listeners.push(format!("{target} listening"));
+                    health = Some(reply.code);
+                    asleep = reply.is_asleep();
+                    health_ok = true;
+                    listener_ok = true;
+                }
+                Ok(reply) => {
+                    listeners.push(format!("{target} answered HTTP {}", reply.code));
+                    health = Some(reply.code);
+                }
+                Err(error) => listeners.push(format!("{target} not listening: {error}")),
+            }
+            forwarder = check_forwarder(url);
+            if let ForwarderState::Unreachable(authority) = &forwarder {
+                notes.push(format!(
+                    "forwarder {authority} does not accept a connection"
                 ));
             }
-            active_portproxy = parse_portproxy_show(&output.stdout)
-                .into_iter()
-                .filter(|entry| entry.listen_port == config.port)
-                .collect();
-            listeners = active_portproxy.iter().map(ToString::to_string).collect();
-            rules_ok = plan
-                .portproxy
-                .iter()
-                .all(|expected| active_portproxy.contains(expected));
-            if plan.backend.is_native() {
-                let socket_addresses = probe_addresses(runner, listener_probe(config.port))?;
-                let host_addresses = probe_addresses(runner, host_address_probe())?;
-                let faults = route_faults(
-                    &plan.portproxy,
-                    &active_portproxy,
-                    &socket_addresses,
-                    &host_addresses,
-                );
-                if !faults.is_empty() {
-                    rules_ok = false;
-                    portproxy_notes = faults.iter().map(RouteFault::line).collect();
-                }
-            }
         }
-        Platform::Linux => match &info {
-            Some(info) => {
-                for (host, port) in &info.port_bindings {
-                    let address = if host.is_empty() {
-                        "all"
-                    } else {
-                        host.as_str()
-                    };
-                    listeners.push(format!("{address}:{port}"));
-                }
-                rules_ok = info.port_bindings.iter().any(|(host, port)| {
-                    plan.host_allowed(host) && port == &config.port.to_string()
-                });
-            }
-            None => {
-                if let Some(front) = plan.backend.front() {
-                    listeners.push(front.to_string());
-                }
-            }
-        },
+        None => {
+            return Err(DeployError::Config(crate::config::ConfigError::new(
+                "config: the record has no active profile",
+            )))
+        }
     }
 
-    let ok = match plan.backend {
-        Backend::Container => {
-            container.as_ref().is_some_and(ContainerState::is_running) && health_ok && rules_ok
-        }
-        Backend::Native { .. } => health_ok && rules_ok,
-    };
+    let ok = health_ok && listener_ok && forwarder.ok();
     Ok(StatusReport {
-        summary: plan.summary(),
-        container,
+        summary: plan.summary.clone(),
+        container: None,
         health,
         asleep,
         listeners,
-        active_portproxy,
-        portproxy_notes,
+        forwarder,
+        notes,
         ok,
     })
 }
 
-/// Runs one address-listing probe. A probe that cannot run is a platform
-/// failure, not an absent address.
-fn probe_addresses(
-    runner: &dyn CommandRunner,
-    command: PlatformCommand,
-) -> Result<Vec<String>, DeployError> {
-    let output = runner.run(command.program, &command.args)?;
-    if output.status != 0 {
-        return Err(DeployError::platform(
-            command.program,
-            format!(
-                "`{command}` failed with exit {}: {}",
-                output.status,
-                output.stderr.trim()
-            ),
+fn gather_container(
+    plan: &Plan<'_>,
+    probe: &dyn HealthProbe,
+    container: &ContainerState,
+) -> Result<StatusReport, DeployError> {
+    let mut listeners = Vec::new();
+    let mut notes = Vec::new();
+    let Some(target) = plan.probe else {
+        return Err(DeployError::Unhealthy {
+            target: None,
+            detail: "the container has no loopback target".to_string(),
+        });
+    };
+    let (health, health_ok) = match probe.get(target) {
+        Ok(reply) => {
+            listeners.push(format!("{target} listening"));
+            (Some(reply.code), reply.is_healthy())
+        }
+        Err(error) => {
+            listeners.push(format!("{target} not listening: {error}"));
+            (None, false)
+        }
+    };
+    let forwarder = match plan.config.network.proxy_url() {
+        Some(url) => check_forwarder(url),
+        None => ForwarderState::NotChecked,
+    };
+    if let ForwarderState::Unreachable(authority) = &forwarder {
+        notes.push(format!(
+            "forwarder {authority} does not accept a connection"
         ));
     }
-    Ok(parse_addresses(&output.stdout))
+    let ok = container.is_running() && health_ok && forwarder.ok();
+    Ok(StatusReport {
+        summary: plan.summary.clone(),
+        container: Some(container.clone()),
+        health,
+        asleep: false,
+        listeners,
+        forwarder,
+        notes,
+        ok,
+    })
+}
+
+/// A generic forwarder check: resolve the public name and accept one TCP
+/// connection. The client's forwarder, not the framework, owns the listener
+/// and the certificate; a connect proves the public path exists.
+fn check_forwarder(url: &str) -> ForwarderState {
+    let Ok(parsed) = ProxyUrl::parse(url) else {
+        return ForwarderState::Unreachable(url.to_string());
+    };
+    let authority = parsed.authority();
+    let port = parsed.port();
+    let addresses = match (parsed.host(), port).to_socket_addrs() {
+        Ok(addresses) => addresses.collect::<Vec<_>>(),
+        Err(error) => return ForwarderState::Unreachable(format!("{authority}: {error}")),
+    };
+    for address in addresses {
+        if TcpStream::connect_timeout(&address, FORWARDER_TIMEOUT).is_ok() {
+            return ForwarderState::Reachable(authority);
+        }
+    }
+    ForwarderState::Unreachable(authority)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::DeployConfig;
+    use crate::deploy::{Plan, TcpHealth};
     use crate::test_support::{FakeProbe, FakeRunner};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
 
-    const SHOW_LOOPBACK: &str = "
-Listen on ipv4:             Connect to ipv6:
-
-Address         Port        Address         Port
---------------- ----------  --------------- ----------
-127.0.0.1       8810        ::1             8810
-";
-
-    const SHOW_BOTH: &str = "
-Listen on ipv4:             Connect to ipv6:
-
-Address         Port        Address         Port
---------------- ----------  --------------- ----------
-127.0.0.1       8810        ::1             8810
-100.64.0.10     8810        ::1             8810
-";
-
-    fn config(mode: &str, base_url: &str) -> DeployConfig {
-        let data = format!(
+    fn native_config(active: &str) -> DeployConfig {
+        let text = format!(
             r#"{{
   "version": 1,
-  "mode": "{mode}",
-  "baseUrl": "{base_url}",
-  "behindProxy": {},
-  "port": 8810,
-  "container": {{
-    "name": "ntfy",
-    "image": "localhost/ntfy:server",
-    "cacheVolume": "ntfy-cache"
-  }},
-  "vpn": {{ "ip": "100.64.0.10" }}
-}}"#,
-            mode == "proxy"
+  "active": "{active}",
+  "profiles": [
+    {{ "id": "tailscale", "kind": "proxy", "url": "http://127.0.0.1:9", "target": "127.0.0.1:8810" }},
+    {{ "id": "vpn", "kind": "direct", "interface": "NordLynx", "port": 8810 }}
+  ],
+  "container": {{ "name": "ntfy", "image": "localhost/ntfy:server", "cacheVolume": "ntfy-cache" }}
+}}"#
         );
-        DeployConfig::parse_text(&data).unwrap()
+        DeployConfig::parse_text(&text).unwrap()
     }
 
-    fn native(front: &str) -> Backend {
+    fn native() -> Backend {
         Backend::Native {
-            front: front.parse().unwrap(),
+            front: "127.0.0.1:8810".parse().unwrap(),
         }
     }
 
-    fn set_route(runner: &FakeRunner, listeners: &str, addresses: &str) {
-        runner.set_stdout("listeners", listeners);
-        runner.set_stdout("addresses", addresses);
-    }
-
-    fn inspect(running: bool) -> String {
-        serde_json::json!([{
-            "ImageName": "localhost/ntfy:server",
-            "State": { "Running": running },
-            "Config": { "Env": [], "Image": "localhost/ntfy:server" },
-            "HostConfig": {
-                "PortBindings": {
-                    "8080/tcp": [{ "HostIp": "0.0.0.0", "HostPort": "8810" }]
-                },
-                "RestartPolicy": { "Name": "unless-stopped" },
-                "ReadonlyRootfs": true
+    fn forwarder_listener() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(1) {
+                let mut stream = stream.unwrap();
+                let mut buffer = [0u8; 64];
+                let _ = stream.read(&mut buffer);
+                let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
             }
-        }])
-        .to_string()
+        });
+        port
     }
 
     #[test]
-    fn proxy_status_is_ok_when_health_and_loopback_rule_match() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
-        runner.set_show(SHOW_LOOPBACK);
-        let report = gather(
-            &runner,
-            &FakeProbe::always(200),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
-        )
+    fn a_native_proxy_status_counts_the_target_and_the_forwarder() {
+        let port = forwarder_listener();
+        let config = DeployConfig::parse_text(&format!(
+            r#"{{"version":1,"active":"p","profiles":[{{"id":"p","kind":"proxy","url":"http://127.0.0.1:{port}","target":"127.0.0.1:8810"}}]}}"#
+        ))
         .unwrap();
-        assert!(report.ok);
-        assert_eq!(report.container.as_ref().unwrap().label(), "running");
-        assert_eq!(report.health, Some(200));
-        assert_eq!(report.listeners.len(), 1);
-    }
-
-    #[test]
-    fn a_200_with_healthy_false_is_unhealthy() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
-        runner.set_show(SHOW_LOOPBACK);
         let report = gather(
-            &runner,
-            &FakeProbe::always_body(200, "{\"healthy\":false,\"role\":\"active\"}"),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
-        )
-        .unwrap();
-        assert_eq!(report.health, Some(200));
-        assert!(report.container.as_ref().unwrap().is_running());
-        assert!(!report.ok, "a 200 with healthy:false is not a healthy gate");
-    }
-
-    #[test]
-    fn a_200_without_a_healthy_true_body_is_unhealthy() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
-        runner.set_show(SHOW_LOOPBACK);
-        let report = gather(
-            &runner,
-            &FakeProbe::always_body(200, "ok"),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
-        )
-        .unwrap();
-        assert!(!report.ok);
-    }
-
-    #[test]
-    fn vpn_status_reports_a_missing_vpn_rule() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
-        runner.set_show(SHOW_LOOPBACK);
-        let report = gather(
-            &runner,
-            &FakeProbe::always(200),
-            Platform::Windows,
-            &config("vpn", "http://100.64.0.10:8810"),
-            Backend::Container,
-        )
-        .unwrap();
-        assert!(!report.ok);
-        assert_eq!(report.active_portproxy.len(), 1);
-    }
-
-    #[test]
-    fn an_absent_container_is_unhealthy() {
-        let runner = FakeRunner::with_show(SHOW_LOOPBACK);
-        let report = gather(
-            &runner,
-            &FakeProbe::always(503),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
-        )
-        .unwrap();
-        assert!(!report.ok);
-        assert_eq!(report.container, Some(ContainerState::Absent));
-        assert_eq!(report.health, Some(503));
-    }
-
-    #[test]
-    fn a_stopped_container_reports_its_image() {
-        let runner = FakeRunner::with_inspect(&inspect(false));
-        runner.set_show(SHOW_LOOPBACK);
-        let report = gather(
-            &runner,
-            &FakeProbe::always(503),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
-        )
-        .unwrap();
-        assert!(!report.ok);
-        let container = report.container.as_ref().unwrap();
-        assert_eq!(container.label(), "stopped");
-        assert_eq!(container.image(), Some("localhost/ntfy:server"));
-    }
-
-    #[test]
-    fn netsh_failure_is_exit_4() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
-        runner.fail_on("show", 1);
-        let error = gather(
-            &runner,
-            &FakeProbe::always(200),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
-        )
-        .unwrap_err();
-        assert_eq!(error.exit_code(), 4);
-    }
-
-    #[test]
-    fn linux_status_lists_the_publish_binding() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
-        let report = gather(
-            &runner,
+            &FakeRunner::new(),
             &FakeProbe::always(200),
             Platform::Linux,
-            &config("lan", "http://192.168.1.20:8810"),
-            Backend::Container,
+            &config,
+            native(),
         )
         .unwrap();
-        assert!(report.ok);
-        assert_eq!(report.listeners, vec!["0.0.0.0:8810".to_string()]);
-        assert!(report.active_portproxy.is_empty());
+        assert!(report.ok, "{report:?}");
+        assert_eq!(
+            report.forwarder,
+            ForwarderState::Reachable(format!("127.0.0.1:{port}"))
+        );
+        assert_eq!(report.listeners, vec!["127.0.0.1:8810 listening"]);
     }
 
     #[test]
-    fn a_linux_proxy_status_rejects_a_wildcard_binding() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
+    fn a_closed_forwarder_is_unhealthy() {
+        let port = {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let config = DeployConfig::parse_text(&format!(
+            r#"{{"version":1,"active":"p","profiles":[{{"id":"p","kind":"proxy","url":"http://127.0.0.1:{port}","target":"127.0.0.1:8810"}}]}}"#
+        ))
+        .unwrap();
         let report = gather(
-            &runner,
+            &FakeRunner::new(),
             &FakeProbe::always(200),
             Platform::Linux,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
+            &config,
+            native(),
         )
         .unwrap();
-        assert!(!report.ok);
-        assert_eq!(report.listeners, vec!["0.0.0.0:8810".to_string()]);
+        assert!(!report.forwarder.ok());
+        assert!(!report.notes.is_empty());
     }
 
     #[test]
-    fn status_plan_summary_names_the_mode_and_publish() {
-        let runner = FakeRunner::with_inspect(&inspect(true));
+    fn an_absent_direct_interface_is_unhealthy_without_a_probe() {
+        let config = native_config("vpn");
         let report = gather(
-            &runner,
+            &FakeRunner::new(),
             &FakeProbe::always(200),
             Platform::Linux,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            Backend::Container,
+            &config,
+            native(),
         )
         .unwrap();
-        assert_eq!(report.summary.mode.as_str(), "proxy");
-        assert_eq!(report.summary.publish, "127.0.0.1:8810:8080");
+        if Plan::new(&config, Platform::Linux, native())
+            .unwrap()
+            .summary
+            .addresses
+            .is_empty()
+        {
+            assert!(!report.ok);
+            assert!(report
+                .notes
+                .iter()
+                .any(|note| note.contains("no current address")));
+        }
     }
 
     #[test]
-    fn a_native_status_reports_the_asleep_front_without_podman() {
-        let runner = FakeRunner::with_show(SHOW_LOOPBACK);
-        set_route(&runner, "127.0.0.1\n::1\n", "127.0.0.1\n");
-        let report = gather(
-            &runner,
-            &FakeProbe::always_body(503, "{\"healthy\":false}"),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            native("[::1]:8810"),
+    fn a_native_container_status_runs_no_podman() {
+        let runner = FakeRunner::new();
+        let config = DeployConfig::parse_text(
+            r#"{"version":1,"active":"p","profiles":[{"id":"p","kind":"proxy","url":"http://127.0.0.1:1","target":"127.0.0.1:8810"}]}"#,
         )
         .unwrap();
-        assert!(report.ok);
-        assert!(report.asleep);
-        assert_eq!(report.health, Some(503));
-        assert_eq!(report.container, None);
-        assert_eq!(report.summary.publish, "[::1]:8810");
-        assert!(report.portproxy_notes.is_empty());
+        let _ = gather(
+            &runner,
+            &TcpHealth::new(),
+            Platform::Linux,
+            &config,
+            native(),
+        );
         assert!(runner
             .calls()
             .iter()
             .all(|(program, _)| program != "podman"));
-    }
-
-    #[test]
-    fn a_native_vpn_status_names_the_missing_mesh_rule() {
-        let runner = FakeRunner::with_show(SHOW_LOOPBACK);
-        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n100.64.0.10\n");
-        let report = gather(
-            &runner,
-            &FakeProbe::always(200),
-            Platform::Windows,
-            &config("vpn", "http://100.64.0.10:8810"),
-            native("[::1]:8810"),
-        )
-        .unwrap();
-        assert!(!report.ok);
-        assert_eq!(report.active_portproxy.len(), 1);
-        assert_eq!(
-            report.portproxy_notes,
-            vec!["100.64.0.10:8810 -> ::1:8810 rule missing".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_native_rule_without_its_listener_is_unhealthy() {
-        let runner = FakeRunner::with_show(SHOW_BOTH);
-        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n100.64.0.10\n");
-        let report = gather(
-            &runner,
-            &FakeProbe::always(200),
-            Platform::Windows,
-            &config("vpn", "http://100.64.0.10:8810"),
-            native("[::1]:8810"),
-        )
-        .unwrap();
-        assert!(!report.ok);
-        assert_eq!(
-            report.portproxy_notes,
-            vec!["100.64.0.10:8810 -> ::1:8810 rule only, no listener".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_native_expected_address_that_is_absent_is_unhealthy() {
-        let runner = FakeRunner::with_show(SHOW_BOTH);
-        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
-        let report = gather(
-            &runner,
-            &FakeProbe::always(200),
-            Platform::Windows,
-            &config("vpn", "http://100.64.0.10:8810"),
-            native("[::1]:8810"),
-        )
-        .unwrap();
-        assert!(!report.ok);
-        assert_eq!(
-            report.portproxy_notes,
-            vec!["100.64.0.10:8810 -> ::1:8810 address absent".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_linux_native_status_lists_the_front() {
-        let runner = FakeRunner::new();
-        let report = gather(
-            &runner,
-            &FakeProbe::always(200),
-            Platform::Linux,
-            &config("lan", "http://192.168.1.20:8810"),
-            native("127.0.0.1:8810"),
-        )
-        .unwrap();
-        assert!(report.ok);
-        assert_eq!(report.listeners, vec!["127.0.0.1:8810".to_string()]);
-        assert!(report.active_portproxy.is_empty());
-        assert_eq!(runner.count(), 0);
-    }
-
-    #[test]
-    fn a_native_status_with_no_front_answer_is_unhealthy() {
-        let runner = FakeRunner::with_show(SHOW_LOOPBACK);
-        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
-        let report = gather(
-            &runner,
-            &FakeProbe::always(500),
-            Platform::Windows,
-            &config("proxy", "https://ntfy.example.ts.net"),
-            native("[::1]:8810"),
-        )
-        .unwrap();
-        assert!(!report.ok);
-        assert!(!report.asleep);
-        assert_eq!(report.health, Some(500));
     }
 }

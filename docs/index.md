@@ -13,7 +13,7 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 ## Network and TLS
 
 - [Private network](network.md): the private network, the loopback binding, the TLS terminator, the base URL matrix.
-- [TLS front end and firewall surface](https.md): the HTTPS switch, portproxy removal, firewall surface, rollback.
+- [TLS front end and firewall surface](https.md): the HTTPS switch, forwarder check, firewall surface, rollback.
 - [Network and VPN switching standard](specsheet/13-network-vpn-switching.md): the no-entanglement design: profile record, direct and proxy profiles, Tailscale, Nord Meshnet and LAN.
 
 ## Client

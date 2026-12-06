@@ -520,7 +520,7 @@ pub fn remove(
         } else {
             stop_relay(runner, platform, &paths.root, &mut report)?;
         }
-        remove_windows(runner, dry_run, &mut report)?;
+        remove_windows(runner, &paths.root, dry_run, &mut report)?;
     } else {
         if dry_run {
             report.push("relay: would stop".to_string());
@@ -986,10 +986,11 @@ fn install_windows(
 
 fn remove_windows(
     runner: &dyn CommandRunner,
+    root: &Path,
     dry_run: bool,
     report: &mut InstallReport,
 ) -> Result<(), DeployError> {
-    delete_task(runner, STARTUP_TASK, dry_run, report)?;
+    delete_task(runner, STARTUP_TASK, root, dry_run, report)?;
     remove_env(runner, dry_run, report)?;
     Ok(())
 }
@@ -1002,7 +1003,7 @@ fn remove_windows_autostart(
     dry_run: bool,
     report: &mut InstallReport,
 ) -> Result<(), DeployError> {
-    delete_task(runner, STARTUP_TASK, dry_run, report)?;
+    delete_task(runner, STARTUP_TASK, &paths.root, dry_run, report)?;
     set_env(runner, &paths.root, dry_run, report)?;
     Ok(())
 }
@@ -1272,16 +1273,31 @@ fn register_task(
 fn delete_task(
     runner: &dyn CommandRunner,
     name: &str,
+    root: &Path,
     dry_run: bool,
     report: &mut InstallReport,
 ) -> Result<(), DeployError> {
     let query = runner.run(
         "schtasks",
-        &["/Query".to_string(), "/TN".to_string(), name.to_string()],
+        &[
+            "/Query".to_string(),
+            "/TN".to_string(),
+            name.to_string(),
+            "/XML".to_string(),
+        ],
     )?;
     if query.status != 0 {
         report.push(format!("task: absent {name}"));
         return Ok(());
+    }
+    if let Some(command) = xml_element(&query.stdout, "Command") {
+        let expected = root.join("ntfy-relay.exe");
+        if !command.eq_ignore_ascii_case(&expected.to_string_lossy()) {
+            // The task name is global; a test root or a second install must
+            // not remove the live root's logon entry.
+            report.push(format!("task: kept {name} (another root)"));
+            return Ok(());
+        }
     }
     if dry_run {
         report.push(format!("task: would delete {name}"));
@@ -1439,6 +1455,25 @@ fn xml_escape(value: &str) -> String {
         }
     }
     out
+}
+
+/// The text of the first `<name>...</name>` element, unescaped. Used to read
+/// the registered task's command before a delete; an absent element is `None`.
+fn xml_element(text: &str, name: &str) -> Option<String> {
+    let open = format!("<{name}>");
+    let close = format!("</{name}>");
+    let start = text.find(&open)? + open.len();
+    let end = text[start..].find(&close)? + start;
+    Some(xml_unescape(&text[start..end]))
+}
+
+fn xml_unescape(value: &str) -> String {
+    value
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 fn task_header(description: &str, name: &str, sid: &str, trigger: &str, actions: &str) -> String {
@@ -2317,6 +2352,28 @@ mod tests {
             .calls()
             .iter()
             .all(|(program, _)| program != "schtasks"));
+    }
+
+    #[test]
+    fn a_startup_task_for_another_root_is_kept() {
+        let scratch = Scratch::new("task-other-root");
+        let root = scratch.path().join("root");
+        let runner = FakeRunner::new();
+        runner.set_stdout(
+            "schtasks",
+            "<Task><Actions><Exec><Command>C:\\other\\ntfy-relay.exe</Command></Exec></Actions></Task>",
+        );
+        let mut report = InstallReport { lines: Vec::new() };
+        delete_task(&runner, STARTUP_TASK, &root, false, &mut report).unwrap();
+        assert!(
+            report.lines.iter().any(|line| line.contains("task: kept")),
+            "{:?}",
+            report.lines
+        );
+        assert!(runner
+            .calls()
+            .iter()
+            .all(|(program, args)| !(program == "schtasks" && args[0] == "/Delete")));
     }
 
     #[test]

@@ -1,37 +1,66 @@
 # Switching networks - user manual
 
-How to move the ntfy server between Tailscale, NordVPN Meshnet, and the local network. The tool is `ntfy-deploy`, which sits beside the relay and never touches it. Install and first-run steps are in [operations.md](operations.md); the phone side is in [phone-app-user-manual.md](phone-app-user-manual.md). The target design is [specsheet 13](specsheet/13-network-vpn-switching.md); it removes the elevated portproxy switch described below, so the commands here are the current live shape.
+How to move the ntfy server between a proxy network, a direct VPN, and the local network. The tool is `ntfy-deploy`; the standard is [specsheet 13](specsheet/13-network-vpn-switching.md). A switch changes one file and nothing on the host network: no portproxy, no firewall rule, no route, no elevation. Install and first-run steps are in [operations.md](operations.md); the phone side is in [phone-app-user-manual.md](phone-app-user-manual.md).
 
 ## 1. What a switch does
 
-`ntfy-deploy mode` detects the network paths that exist on this host, rewrites `ntfy-deploy.json` for the one you pick, applies it, and prints the phone URL. The file must already exist; `mode` does not create it. On a container root the apply recreates the container with the new base URL. On a native root the relay owns ntfy and the front, and the apply only reconciles the network rule around them.
+A switch writes the active profile in `ntfy-deploy.json`. The relay's edge reads the record within a second:
 
-| | proxy (Tailscale) | vpn (Nord Meshnet) | lan |
+- A `direct` profile binds the interface's current address on the profile port and forwards to ntfy on loopback. It closes and rebinds when the address changes or disappears.
+- A `proxy` profile opens no public listener. The VPN client forwards its public name to the loopback front. The edge stays on loopback.
+
+The relay process and the front are not restarted. ntfy reloads its base URL so attachment links follow the phone-facing address; that is a short child restart, not a switch of the relay.
+
+| | proxy | direct VPN | direct LAN |
 |---|---|---|---|
-| server URL | `https://<name>` | `http://<private ip>:8810` | `http://<lan ip>:8810` |
-| TLS terminator | required | not used | not used |
-| Windows portproxy | loopback | loopback plus the mesh address | loopback plus the LAN address |
-| phone network | tailnet | Meshnet | same LAN |
+| record kind | `proxy` | `direct` | `direct` |
+| record holds | public URL, loopback target | interface name, port | interface name, port |
+| host listener | loopback front only | interface address on the profile port | interface address on the profile port |
+| phone URL | the proxy URL | `http://<address>:<port>` | `http://<address>:<port>` |
+| TLS | the client's terminator | none | none |
 
-A switch does not rebuild the image, restart the relay, change the token, or edit the relay config. On a container root the container is replaced, which takes a few seconds; the cache volume and all messages survive. On a native root nothing is replaced: the relay keeps its ntfy child and the front on 8810, and only the Windows portproxy and the base URL change. The relay's own server address stays on the backend port in both shapes.
+The record stores an interface name, never an IP address. A new VPN is a new profile, not a code change.
 
 ## 2. Before you start
 
-- The relay is running and `curl.exe -sS http://127.0.0.1:8810/v1/health` returns 200; on a native root that is asleep it returns 503 with `"healthy":false`, which still means the front is up.
-- Exactly one private network is active on the host: Tailscale or Nord Meshnet. Both use `100.64/10`, and two routes over that range make the phone path unpredictable.
-- On Windows, open an elevated PowerShell. The portproxy step uses `netsh` and fails with exit 4 without administrator rights.
+- The relay is running and `curl.exe -sS http://127.0.0.1:8810/v1/health` answers `200`, or `503` with `"healthy":false` while ntfy sleeps. Both mean the front is up.
+- Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.
+- `ntfy-deploy.json` exists in the relay root. `ntfy-deploy init` creates it once; `mode` and `profile` rewrite it.
 - The phone is on the same private network and you can reach its ntfy settings.
-- `ntfy-deploy.json` exists in the relay root; `mode` rewrites it and does not create it.
+- No elevated shell is needed. If an old 0.7.4 portproxy row still holds the port, see section 8.
 
-The commands below run from the repository root, or from the install directory with `ntfy-deploy` on `PATH`.
+## 3. The profile record
 
-## 3. The three paths
+`ntfy-deploy.json` holds the network record plus the container block this helper owns. A native root uses only the network part:
 
-**Tailscale.** Tailscale is connected and the TLS terminator still serves 443 to loopback. The tool reads the node's MagicDNS name and IPv4 from `tailscale status --json`. The phone uses the HTTPS name, so the certificate must cover it.
+```json
+{
+  "version": 1,
+  "active": "vpn",
+  "profiles": [
+    {
+      "id": "tailscale",
+      "kind": "proxy",
+      "url": "https://<name>.ts.net",
+      "target": "127.0.0.1:8810"
+    },
+    {
+      "id": "vpn",
+      "kind": "direct",
+      "interface": "<vpn-interface>",
+      "port": 8810
+    },
+    {
+      "id": "lan",
+      "kind": "direct",
+      "interface": "<lan-interface>",
+      "port": 8810
+    }
+  ]
+}
+```
 
-**Nord Meshnet.** NordVPN is connected with Meshnet enabled, and the host has a `100.64.x.x` mesh address on the Nord interface. The `10.5.x` address is the tunnel endpoint and is not reachable from the phone; the tool prefers the mesh address and prints a note when it finds only the tunnel one. The phone must be on Nord Meshnet too, from the same account.
-
-**Local network.** The host and the phone share a LAN and the host address is private. There is no TLS on this path; the phone uses plain HTTP inside the network. On Windows the tool adds `192.168.x.x:8810 -> ::1:8810` beside the loopback listener, so the phone reaches the front or the container through the host address. A host name or IPv6 `baseUrl` host adds no row; use the LAN IPv4 address.
+`active` is the only field a switch changes. The target of a proxy profile is the front's loopback listener; the forwarder configured in the VPN client points there.
 
 ## 4. Switch with the menu
 
@@ -39,42 +68,39 @@ The commands below run from the repository root, or from the install directory w
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" mode
 ```
 
-The tool lists what it found and waits for a number:
+The tool lists every profile and its current state:
 
 ```
-available network paths:
-1) Tailscale proxy  https://ntfy.example.ts.net
-2) NordVPN   vpn    http://100.64.0.10:8810
-3) Local network lan    http://192.168.1.20:8810
-     note: the phone must be on the same network
+available profiles:
+1) tailscale  https://<name>.ts.net -> 127.0.0.1:8810
+2) vpn        <vpn-interface>:8810 active  [<address>]
+3) lan        <lan-interface>:8810  [interface absent]
 
 select 1-3 or press Enter to cancel:
 ```
 
-An empty line cancels and writes nothing. A path is listed only when its address exists, so a stopped VPN is simply absent.
+An empty line cancels and writes nothing. A profile stays listed when its interface is absent; selecting it reports an unhealthy profile instead of inventing a path.
 
-After the pick it prints the written config path, the apply report, and the phone URL. A native root looks like this:
+After the pick it prints the record path, the apply report, and the phone URL:
 
 ```
-config written: %LOCALAPPDATA%\ntfy-relay\ntfy-deploy.json
-mode: proxy
-base url: https://ntfy.example.ts.net
+config written: <root>\ntfy-deploy.json
+profile: lan (direct)
+url: http://<address>:8810
 platform: windows
 backend: native
-front: [::1]:8810
+interface: <lan-interface>
+address: <address>
 route: applied
 health: 200
-portproxy: 127.0.0.1:8810 -> ::1:8810
 result: applied
-phone server URL: https://ntfy.example.ts.net
+phone server URL: http://<address>:8810
 set this URL in the app if it changed; the token stays the same.
 ```
 
-`health: 503 (asleep)` means the relay is holding ntfy down until the next publish; the route is still healthy and the phone wakes it. A container root prints `backend: container`, the `container:` and `publish:` lines, the `env:` pair, and `container state: reused` or `recreated` instead of `route: applied`. The sample is abridged: a real run also prints one `changed:` line per rule it writes.
+A proxy profile prints `forwarder: <target>` instead of `interface` and `address`. A container root prints `backend: container`, the container and env lines, and `container state: reused` or `recreated`.
 
 ## 5. Switch with a name
-
-Named targets skip the menu and are safe in a script:
 
 ```powershell
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" mode tailscale
@@ -82,59 +108,81 @@ Named targets skip the menu and are safe in a script:
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" mode lan
 ```
 
-An unavailable name exits 2 and names what was detected:
-
-```
-FAIL nord is not available; detected: tailscale, lan
-```
+`nord` selects the record's `vpn` profile. Any profile id is accepted; `tailscale`, `nord`, and `lan` are the tested names. An unknown name exits 2 and lists the ids.
 
 Preview a switch without changing anything:
 
 ```powershell
-& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" mode nord --dry-run
+& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" mode lan --dry-run
 ```
 
-This prints the exact JSON document it would write and the apply plan, and writes nothing.
+This prints the document it would write and the health plan, and writes nothing.
 
-## 6. Set the phone
+## 6. Add a profile
+
+A VPN that gives the host an interface address uses a `direct` profile. A VPN client that forwards a public name to loopback uses a `proxy` profile.
+
+```powershell
+& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile add --id office --kind direct --interface <interface> --port 8810
+& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile add --id work --kind proxy --url https://<name> --target 127.0.0.1:8810
+& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile list
+& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile remove office
+```
+
+The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only; switch to it with `mode <id>`.
+
+## 7. Set the phone
 
 After the switch, open ntfy on the phone, open the subscription, and set the server URL the command printed. The token in the custom `Authorization` header stays the same, and so does the topic.
 
-- Tailscale: `https://<name>`, no port.
-- Nord Meshnet: `http://100.64.x.x:8810`.
-- LAN: `http://192.168.x.x:8810`.
+- Proxy: the HTTPS name, no port.
+- Direct VPN: `http://<vpn-address>:8810`.
+- Direct LAN: `http://<lan-address>:8810`.
 
-On the Tailscale path the app reconnects over `wss://`; on the other two it uses `ws://` inside the private network. Send one message from the phone and answer it from the desktop to prove both directions.
+On a proxy path the app reconnects over `wss://`; on a direct path it uses `ws://` inside the private network. Send one message from the phone and answer it from the desktop to prove both directions.
 
-## 7. Check and roll back
+## 8. Migrating a 0.7.4 root
+
+The 0.7.4 file used `mode` and `baseUrl`; the profile-record build uses the record. With the network connected and the old file present, run:
+
+```powershell
+& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" init --mode <tailscale|nord|lan> --base-url <url>
+```
+
+`init` detects the old shape, keeps the container block, stores the interface name for a direct path, and prints `config migrated: <path>`. The old `vpn.ip` and `baseUrl` are not stored; the record holds the interface name.
+
+A 0.7.4 root may still have the retired Windows portproxy rows. The new edge binds the interface address directly, so delete the old rows once, elevated, before the new relay starts:
+
+```powershell
+netsh interface portproxy delete v4tov6 listenaddress=<address> listenport=8810
+netsh interface portproxy show all
+```
+
+This is a one-time migration from the old model, not a switch. The new tool never runs `netsh` and never asks for elevation. If a row still holds the port, the relay logs `edge: bind <address>: ...` and the profile stays unhealthy until the row is gone.
+
+## 9. Check and roll back
 
 ```powershell
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-`status` prints mode, base URL, backend, health, and the active portproxy or listener. On a native root it prints the front and counts both an awake 200 and an asleep 503 with `"healthy":false` as a healthy route. On Windows the required rows are the loopback listener plus the mesh address in vpn mode or the LAN address in lan mode. On a Windows native root it also probes the sockets listening on the deploy port: a row with no listener prints `portproxy: <row> rule only, no listener`, an expected address the host does not have prints `portproxy: <row> address absent`, and a row missing from the table prints `portproxy: <row> rule missing`. Exit 0 means the active shape is up and the rules the mode requires exist and have their listeners: on Windows the portproxy entries, on Linux the publish binding for a container or the front. Exit 3 means one of those is missing.
+`status` prints the active profile, its URL, the interface and every current address (direct) or the target and forwarder state (proxy), and the application health. Exit 0 means the active profile is healthy; 3 means it is not; 2 is an invalid record; 4 is a platform failure. A direct profile with no current address prints `interface <name> has no current address`.
 
-Rolling back is the same command with the other path, for example `mode tailscale` after a Nord session. Going back to proxy removes the mesh or LAN portproxy entry, because the apply of the new config also deletes the addresses the previous config owned. The relay pid and the token do not change.
+Rolling back is the same command with the other profile. The relay process, the token, and the topic do not change.
 
-## 8. When it fails
+## 10. When it fails
 
 | symptom | cause | fix |
 |---|---|---|
-| `no network path detected` | no VPN connected, no LAN address | connect the VPN, or check `ipconfig`; every path needs an address |
-| target exited 2 as unavailable | that VPN is down | connect it, then rerun with no target to see what is listed |
-| `FAIL ... netsh ...` exit 4 | shell is not elevated | rerun from PowerShell started as administrator |
-| `Cannot connect to Podman` exit 4 | a container root and the Podman machine is down | run `podman machine start`, then rerun the switch |
-| the phone cannot connect, health is 200 | phone URL or route | check the URL and that the base URL is the host's address on that network; the VPN client's existing allowance is the only inbound rule, and none is added |
-| `status` prints `health: 503 (asleep)` | the relay stopped ntfy after its idle window | send one phone message or publish; an authenticated write wakes it |
-| both `tailscale` and `nord` are listed | both VPNs are up | disconnect one; the note on the Nord entry says the same |
-| messages arrive, attachments do not open | `baseUrl` does not match the phone's network | switch to the path the phone is on; links follow `baseUrl` |
-| `status` exits 3 in vpn mode | the mesh portproxy entry is absent, or a VPN reconnect left the row without its listener | run `apply` in an elevated shell; it adds the entry or deletes and adds the stale row |
-| `status` exits 3 in lan mode | the LAN portproxy row is absent while the base URL names this host's LAN IPv4 address | run `apply` in an elevated shell; it adds the row |
-| the phone cannot connect in lan mode | the base URL is a host name or another machine's address, so the tool adds no LAN row | set the base URL to this host's LAN IPv4 address with `mode lan` |
-| `portproxy: ... rule only, no listener` | a VPN reconnect or an `iphlpsvc` restart left the row behind | run `apply` in an elevated shell; `status` returns to 0 |
+| `config: cannot read ...ntfy-deploy.json` | no record on this root | run `ntfy-deploy init --mode ... --base-url ...` |
+| `profile: <interface> has no current address` | the VPN is down or the adapter is disconnected | connect it; the edge binds when the address appears |
+| `edge: bind <address>: ...` in the relay log | an old portproxy row or another process holds the port | remove the old row once, or stop the process |
+| `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; the framework does not configure it |
+| `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
+| `health: 503 (asleep)` | the relay stopped ntfy after its idle window | send one phone message or publish; an authenticated write wakes it |
+| the phone cannot connect, status is ok | phone URL or its network | set the URL the switch printed; check the phone is on the same private network |
+| messages arrive, attachments do not open | the phone base URL does not match the current profile | switch to the profile the phone uses; links follow the base URL |
 
-If a switch writes a config and then fails at the health wait, the server is down but the config names the new path. Fix the cause, then run `apply` again; there is no separate undo step. A container switch never starts the Podman machine, so a machine that is down fails at the first podman command with exit 4. A native switch runs no podman command; it fails only on the portproxy or the front.
+## 11. Exit codes
 
-## 9. Exit codes
-
-`0` ok. `2` invalid config, unknown argument, or unavailable path. `3` unhealthy: the container is down or the front does not answer. `4` a platform command failed, most often `netsh` without elevation.
+`0` ok. `2` invalid config, unknown argument, or an unavailable name. `3` unhealthy: the active profile has no address, no listener, an unreachable forwarder, or an unhealthy application. `4` a platform command failed.

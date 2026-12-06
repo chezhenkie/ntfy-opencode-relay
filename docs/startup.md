@@ -2,7 +2,7 @@
 
 The stack is three layers: the host services and route, the ntfy server, and the relay. Check them in that order, because a failure in one hides the next. Commands run at the repository root in PowerShell 5.1 on Windows; Ubuntu commands are at the end.
 
-A fresh root is native: the relay owns ntfy as a child, writes `native\data\server.yml`, starts it on `127.0.0.1:8811` and runs the front on `[::1]:8810` on Windows or `127.0.0.1:8810` on Linux. There is no container or machine step. The `podman` commands below describe a container root, which keeps its config until `ntfy-deploy install --migrate-native` moves it.
+A fresh root is native: the relay owns ntfy as a child, writes `native\data\server.yml`, starts it on `127.0.0.1:8811` and runs the front on `[::1]:8810` on Windows or `127.0.0.1:8810` on Linux. A direct profile adds the interface listener; a proxy profile leaves the forwarder to the VPN client. There is no container or machine step. The `podman` commands below describe a container root, which is proxy-only and keeps its config until `ntfy-deploy install --migrate-native` moves it.
 
 ## Check everything
 
@@ -10,7 +10,7 @@ A fresh root is native: the relay owns ntfy as a child, writes `native\data\serv
 & "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status
 ```
 
-The report is read-only: the config, lock, state, and last log line, then twelve rows: `podman-binary`, `podman-machine`, `container-present`, `container-health`, `native`, `front`, `tailscale-serve`, `loopback-portproxy`, `relay-root-clean`, `https-health`, `elevated`, and `acl`, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or `ntfy-deploy install` from a release folder. On a native root the four container rows read `SKIP native shape`, `native` names the pinned binary and its idle window, `front` connects to the configured listener, and the Tailscale and portproxy rows use the front port 8810. The `tailscale-serve` row reads the deploy mode from `ntfy-deploy.json`; in `vpn` or `lan` mode it reads `SKIP tailscale-serve <mode> mode`, because Tailscale Serve carries proxy mode only. `https-health` against a front that is holding ntfy asleep prints `PASS ... asleep`, not a fault; a sleeping front is the designed state and the subscription reconnects when a publish wakes ntfy.
+The report is read-only: the config, lock, state, and last log line, then twelve rows: `podman-binary`, `podman-machine`, `container-present`, `container-health`, `native`, `front`, `edge`, `forwarder`, `relay-root-clean`, `https-health`, `elevated`, and `acl`, each PASS, FAIL, or SKIP. It starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault. The start or repair step is the logon task, or `ntfy-deploy install` from a release folder. On a native root the four container rows read `SKIP native shape`, `native` names the pinned binary and its idle window, and `front` connects to the loopback listener. `edge` reads the active direct profile, resolves its interface, and connects to the address on the profile port; it reads `SKIP <id> proxy` for a proxy profile. `forwarder` connects to a proxy profile's public name; it reads `SKIP direct profile` for a direct profile. `https-health` against a front that is holding ntfy asleep prints `PASS ... asleep`, not a fault; a sleeping front is the designed state and the subscription reconnects when a publish wakes ntfy.
 
 The server side alone is one command:
 
@@ -18,19 +18,19 @@ The server side alone is one command:
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-Expected output ends with the health line (`health: 200`, or `health: 503 (asleep)` on a native front), the portproxy line, and `status: ok`. Exit 3 means one of the three gates failed: the container is not running, the health body is not `"healthy":true`, or the mode's portproxy or publish rule is missing. On a Windows native root a managed row without its listener, or an expected address the host does not have, also exits 3. Exit 4 means a platform command failed.
+Expected output names the active profile and URL, then `listener:` lines for a direct profile or a `forwarder:` line for a proxy profile, the health line (`health: 200`, or `health: 503 (asleep)` on a native front), and `status: ok`. Exit 3 means the active profile is not healthy: the interface has no current address, the listener does not answer, the forwarder does not accept a connection, or the application health is not a valid body. Exit 2 means the record or shape is invalid. Exit 4 means a platform command failed.
 
-`ntfy-deploy status` probes the front listener on a native root and the container target on a container root. On a Windows native root it also probes the sockets listening on the deploy port, so a portproxy row left behind by a VPN reconnect does not pass. The relay's own health row uses `ntfy.server` from the relay config, which is loopback in the shipped config; `NTFY_HEALTH_URL` overrides that URL for the relay status report. Either check proves the server answers, not that the phone route works. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
+`ntfy-deploy status` resolves the active direct interface and probes each current address on the profile port; it opens a TCP connection to the proxy URL for a forwarder check. It runs no podman command on a native root and no netsh on any root. The relay's own health row uses `ntfy.server` from the relay config, which is loopback in the shipped config; `NTFY_HEALTH_URL` overrides that URL for the relay status report. Either check proves the server answers, not that the phone route works from the phone. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
 
 ## Check one layer
 
 | layer | check | expected |
 |---|---|---|
 | private network | `Get-Service Tailscale` | `Running` |
-| TLS route | `& "$env:ProgramFiles\Tailscale\tailscale.exe" serve status` | `proxy http://127.0.0.1:8810` |
-| loopback listener | `netsh interface portproxy show v4tov6` | `127.0.0.1 8810 ::1 8810` |
-| LAN route | `netsh interface portproxy show v4tov6` | `192.168.x.x 8810 ::1 8810` in lan mode |
-| Podman machine | `podman machine list --format '{{.Name}} running={{.Running}}'` | `running=true` |
+| forwarder | `tailscale serve status` | a 443 route to the loopback front |
+| direct edge | `Get-NetTCPConnection -LocalPort 8810 -State Listen` | the interface address on 8810 |
+| loopback front | `Get-NetTCPConnection -LocalPort 8810 -State Listen` | `::1` on Windows, `127.0.0.1` on Linux |
+| Podman machine | `podman machine list --format '{{.Name}} running={{.Running}}'` | `running=true` on a container root |
 | container | `podman ps -a --filter 'name=^ntfy$' --format '{{.Names}} {{.Status}}'` | `Up ... (healthy)` |
 | relay | `& "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status` | `lock ... alive`, a log line within 12 minutes, and the platform rows |
 | relay endpoint | `& "$env:NTFY_RELAY_HOME\ntfy-admin.exe" status` | `pid:`, `started:`, the roots, and the live topics |
@@ -38,11 +38,11 @@ Expected output ends with the health line (`health: 200`, or `health: 503 (aslee
 
 `ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`, and its `pid` must match a running `ntfy-relay.exe run`. `run` exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as `relay already running with pid <pid>`; a startup failure exits 1 and a bad command exits 2. `ensure` prints `running pid=<pid>` and exits 0 instead of starting a second relay.
 
-The route examples use Tailscale. For Nord Meshnet or LAN mode, check the equivalent client and use the base URL that `ntfy-deploy status` prints; see [switching networks](switching-networks-user-manual.md).
+The route examples use a proxy profile and Tailscale Serve. For a direct profile, check the interface address and the `listener:` line from `ntfy-deploy status`; see [switching networks](switching-networks-user-manual.md).
 
 ## Start
 
-At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Podman process; no console window opens. On a container root the machine is not started by any task, so after a reboot the phone path stays down until `podman machine start` runs; `ntfy-deploy apply` recreates the container once the machine is up. On a native root the relay starts its ntfy child, so the phone path returns with the relay. To start a container root by hand, in order:
+At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Podman process; no console window opens. On a native root the relay starts its ntfy child and binds the active direct interface within a second, so the phone path returns with the relay. On a container root the machine is not started by any task, so after a reboot the phone path stays down until `podman machine start` runs; `ntfy-deploy apply` recreates the container once the machine is up. A container root is proxy-only: the VPN client's forwarder points at the published loopback binding. To start a container root by hand, in order:
 
 ```powershell
 podman machine start
@@ -51,7 +51,7 @@ podman start ntfy                             # only after an explicit container
 & "$env:NTFY_RELAY_HOME\ntfy-relay.exe" ensure
 ```
 
-The machine start restores the container through the `unless-stopped` policy and `podman-restart.service`; `podman start ntfy` is for a container that was stopped on purpose. If the container is gone, `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply` recreates it from `%LOCALAPPDATA%\ntfy-relay\ntfy-deploy.json`. Do not use a bare `podman run`: the image has no base URL and the container exits.
+The machine start restores the container through the `unless-stopped` policy and `podman-restart.service`; `podman start ntfy` is for a container that was stopped on purpose. If the container is gone, `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply` recreates it from the record's active `proxy` profile and the container block in `ntfy-deploy.json`. Do not use a bare `podman run`: the image has no base URL and the container exits.
 
 `ensure` is idempotent. It prints `running pid=<n>` and exits 0 when the lock names a live, subscribed relay; `starting pid=<n>` when the relay is alive but still waiting for its token; `disabled` when the config sets `enabled: false`, after it stops a live relay. Otherwise it starts the binary detached, prints `started pid=<n>` when the lock appears, and exits 1 with a FAIL line in `logs\relay-ensure.log` when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: two processes against one state file handle every phone message twice.
 
@@ -90,7 +90,7 @@ podman machine stop
 
 `ntfy-admin stop` posts to the control endpoint. The daemon finishes the current message, drops the queue with one log line, joins the outbound and SSE tasks with a 5 s grace and a 6 s bound per task, and removes the lock and the endpoint file; the CLI waits up to 15 s for the pid and reports `still running` otherwise. A force stop is immediate and leaves the lock file behind; the next start replaces a readable dead pid once. A message in flight can be lost or repeated: restart within the 60-minute replay window. The Windows binary is windowless, so a foreground run receives no Ctrl+C. If the endpoint does not answer, the fallback on Windows is `Stop-Process -Id <pid> -Force`, which sends no signal; on Linux `kill <pid>` sends SIGTERM and follows the same clean stop path.
 
-`podman stop ntfy` stops only the server; the relay keeps running and retries. `podman machine stop` shuts down WSL2, the container, and `wslrelay`, so stop the relay first. Stopping the private network client takes the phone route down as well; `Stop-Service Tailscale` needs an elevated shell.
+`podman stop ntfy` stops only the server; the relay keeps running and retries. `podman machine stop` shuts down WSL2, the container, and `wslrelay`, so stop the relay first. Stopping the private network client takes the phone route down as well; the direct edge reports the interface absent and rebinds when it returns. `Stop-Service Tailscale` needs an elevated shell.
 
 ## Managed installs
 
@@ -98,7 +98,7 @@ A managed root is supported. `ntfy-deploy install --no-autostart` removes the st
 
 ## Restart
 
-On a container root, restart a hung server with `podman restart ntfy`; a config or image change needs `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply`, which recreates the container. A new relay binary or config needs `ntfy-admin stop` followed by `ntfy-relay.exe ensure`, or a re-run of `ntfy-deploy install` from the release folder. A token rotation restarts the relay through `tools\rotate-token.ps1 -RestartRelay`. After a reboot the logon task starts the relay; a native root starts ntfy with it, and a container root's machine and container stay down until `podman machine start`.
+On a container root, restart a hung server with `podman restart ntfy`; a config or image change needs `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply`, which recreates the container. A new relay binary or config needs `ntfy-admin stop` followed by `ntfy-relay.exe ensure`, or a re-run of `ntfy-deploy install` from the release folder. A token rotation restarts the relay through `tools\rotate-token.ps1 -RestartRelay`. After a reboot the logon task starts the relay; a native root starts ntfy with it and binds the active direct interface, and a container root's machine and container stay down until `podman machine start`.
 
 ## Ubuntu
 
@@ -120,7 +120,7 @@ podman stop ntfy
 podman logs --tail 50 ntfy
 ```
 
-`ntfy-deploy install` writes the systemd user unit on Linux: it places the four binaries and the pinned ntfy binary from the release's `native/` folder, writes `ntfy-relay-startup.service`, then enables it. The startup unit runs `ntfy-relay ensure`; the container returns through `unless-stopped` and `podman-restart.service`, and `apply` stays a deploy step. The Windows task does not apply. `ntfy-deploy status` and `ntfy-admin status|topics|stop` work on both platforms.
+`ntfy-deploy install` writes the systemd user unit on Linux: it places the four binaries and the pinned ntfy binary from the release's `native/` folder, writes `ntfy-relay-startup.service`, then enables it. The startup unit runs `ntfy-relay ensure`; a native edge binds the active direct interface without a firewall rule, a container returns through `unless-stopped` and `podman-restart.service`, and `apply` stays a deploy step. The Windows task does not apply. `ntfy-deploy status` and `ntfy-admin status|topics|stop` work on both platforms.
 
 Alpine and any other host without systemd take the same install with the unit step skipped. The report carries `unit: skipped, no systemd (systemctl not found)` and `warning: no autostart, run ntfy-relay ensure after each boot`, the relay still starts, and the last line reads `result: installed, without autostart`. A host whose `systemctl` answers but whose user manager is not running takes the same path and reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)`. The relay on such a host does not come back by itself after a reboot. The token comes from the host that runs the server: `ntfy-auth` drives `podman exec` on a container host, or the pinned native binary with `NTFY_CONFIG_FILE` on a native root.
 

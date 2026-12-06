@@ -212,7 +212,7 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
             let native_config = config.clone();
             let native_token = Some(token.clone());
             let native_logger = logger.clone();
-            let deploy_path = config
+            let network_path = config
                 .config_path
                 .as_ref()
                 .and_then(|path| path.parent())
@@ -222,7 +222,7 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
                     &native_config,
                     native_token,
                     native_logger,
-                    deploy_path,
+                    network_path,
                 )
             })
             .await
@@ -396,7 +396,18 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
             .unwrap_or_else(|_| front.listen.to_string());
         logger.info(&format!("front: listening on {bound}"));
         let front_shutdown = shutdown_rx.clone();
-        tokio::spawn(front.serve(listener, front_shutdown));
+        tokio::spawn(front.clone().serve(listener, front_shutdown));
+        match config_path.parent() {
+            Some(parent) => {
+                tokio::spawn(crate::edge::serve(
+                    front,
+                    parent.join("ntfy-deploy.json"),
+                    shutdown_rx.clone(),
+                    logger.clone(),
+                ));
+            }
+            None => logger.warn("edge: relay config has no parent; interface listeners disabled"),
+        }
     }
 
     let queue = Arc::new(Mutex::new(MessageQueue::new()));

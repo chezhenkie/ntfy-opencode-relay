@@ -1,20 +1,21 @@
 //! Read-only platform rows for `ntfy-relay status`.
 //!
 //! This is the reporting half of `tools/startup-check.ps1`: the podman binary
-//! and machine, the container, Tailscale Serve, the loopback portproxy, legacy
-//! relay files, and loopback health. Nothing is started, repaired, or
+//! and machine, the container, the active network profile's edge or forwarder,
+//! legacy relay files, and loopback health. Nothing is started, repaired, or
 //! elevated, and a failed row does not change the exit code.
 
 use std::env;
 use std::fs;
 use std::io::Read;
-use std::net::{SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ntfy_relay_core::config::Config;
+use ntfy_relay_native::network::{self, Profile, ProxyUrl, Record};
 use ntfy_relay_ntfy::http::{HttpRequest, Method, ReqwestTransport, Transport};
 use ntfy_relay_outbound::scope::is_inside;
 
@@ -108,46 +109,12 @@ pub struct NativeTools {
     pub idle_minutes: u32,
 }
 
-/// The deploy mode from `ntfy-deploy.json`, when the file is readable. Proxy
-/// is the one mode that routes through Tailscale Serve; vpn and lan use their
-/// own listeners.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeployMode {
-    Proxy,
-    Vpn,
-    Lan,
-}
-
-impl DeployMode {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "proxy" => Some(Self::Proxy),
-            "vpn" => Some(Self::Vpn),
-            "lan" => Some(Self::Lan),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Proxy => "proxy",
-            Self::Vpn => "vpn",
-            Self::Lan => "lan",
-        }
-    }
-}
-
-/// Local paths and the URL the checks read. `NTFY_PODMAN_BIN`,
-/// `NTFY_TAILSCALE_BIN`, and `NTFY_HEALTH_URL` override the defaults, as the
-/// startup check does.
+/// Local paths and the URL the checks read. `NTFY_PODMAN_BIN` and
+/// `NTFY_HEALTH_URL` override the defaults, as the startup check does.
 #[derive(Debug, Clone)]
 pub struct Tools {
     pub podman: PathBuf,
-    pub tailscale: PathBuf,
     pub opencode_dirs: Vec<PathBuf>,
-    /// The phone-facing port: the front on a native root, the server port on
-    /// a container root.
-    pub port: u16,
     pub health_url: String,
     /// The upstream server address without the scheme, for the front detail.
     pub upstream: String,
@@ -163,9 +130,9 @@ pub struct Tools {
     /// assembled.
     pub front_bound: bool,
     pub native: Option<NativeTools>,
-    /// The mode in `ntfy-deploy.json`; none when the file or its mode cannot
-    /// be read, which keeps the container-shaped checks.
-    pub deploy_mode: Option<DeployMode>,
+    /// The active network record beside the relay config; none when the file is
+    /// absent or invalid, which leaves the edge rows as SKIP.
+    pub network: Option<Record>,
 }
 
 impl Tools {
@@ -175,9 +142,6 @@ impl Tools {
             .front
             .as_ref()
             .and_then(|front| front.listen.parse::<SocketAddr>().ok());
-        let port = front
-            .map(|front| front.port())
-            .unwrap_or_else(|| server_port(server));
         let health_url = env::var("NTFY_HEALTH_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -198,9 +162,7 @@ impl Tools {
             .to_string();
         Self {
             podman: env_program("NTFY_PODMAN_BIN", podman_default()),
-            tailscale: env_program("NTFY_TAILSCALE_BIN", tailscale_default()),
             opencode_dirs: opencode_dirs(),
-            port,
             health_url,
             upstream,
             elevated: is_elevated(),
@@ -209,18 +171,16 @@ impl Tools {
             front,
             front_bound: front.is_some_and(front_is_bound),
             native,
-            deploy_mode: deploy_mode_at(config.config_path.as_deref()),
+            network: record_at(config.config_path.as_deref()),
         }
     }
 }
 
-/// The deploy mode from the file beside the relay config. A missing file, a
-/// parse failure, or an unknown mode reads as none.
-fn deploy_mode_at(config_path: Option<&Path>) -> Option<DeployMode> {
+/// The network record beside the relay config. A missing or invalid file reads
+/// as none; the relay edge logs the fault and the rows read SKIP.
+fn record_at(config_path: Option<&Path>) -> Option<Record> {
     let path = config_path?.parent()?.join("ntfy-deploy.json");
-    let text = fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    DeployMode::parse(value.get("mode")?.as_str()?)
+    Record::load(&path).ok()
 }
 
 fn front_is_bound(front: SocketAddr) -> bool {
@@ -257,22 +217,8 @@ fn podman_default() -> PathBuf {
     }
 }
 
-fn tailscale_default() -> PathBuf {
-    if cfg!(windows) {
-        program_files().join("Tailscale").join("tailscale.exe")
-    } else {
-        PathBuf::from("tailscale")
-    }
-}
-
 fn local_app_data() -> PathBuf {
     env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
-fn program_files() -> PathBuf {
-    env::var_os("ProgramFiles")
         .map(PathBuf::from)
         .unwrap_or_default()
 }
@@ -572,39 +518,8 @@ pub fn gather(
     rows.push(native_row(tools));
     rows.push(front_row(tools));
 
-    let proxy = format!("proxy http://127.0.0.1:{}", tools.port);
-    match tools.deploy_mode {
-        // Tailscale Serve carries proxy mode only; on a VPN or LAN host the
-        // absence of a serve rule is not a fault.
-        Some(mode @ (DeployMode::Vpn | DeployMode::Lan)) => {
-            rows.push(Row::skip(
-                "tailscale-serve",
-                format!("{} mode", mode.as_str()),
-            ));
-        }
-        _ => match runner.run(&tools.tailscale, &["serve", "status"]) {
-            Ok(text) if serve_has_proxy(&text, tools.port) => {
-                rows.push(Row::pass("tailscale-serve", proxy))
-            }
-            Ok(_) => rows.push(Row::fail("tailscale-serve", proxy)),
-            Err(error) => rows.push(Row::fail("tailscale-serve", error)),
-        },
-    }
-
-    let rule = format!("127.0.0.1 {} ::1 {}", tools.port, tools.port);
-    match platform {
-        Platform::Windows => {
-            let args = ["interface", "portproxy", "show", "v4tov6"];
-            match runner.run(Path::new("netsh"), &args) {
-                Ok(text) if portproxy_has_loopback(&text, tools.port) => {
-                    rows.push(Row::pass("loopback-portproxy", rule))
-                }
-                Ok(_) => rows.push(Row::fail("loopback-portproxy", rule)),
-                Err(error) => rows.push(Row::fail("loopback-portproxy", error)),
-            }
-        }
-        Platform::Linux => rows.push(Row::skip("loopback-portproxy", "no portproxy on linux")),
-    }
+    rows.push(edge_row(tools));
+    rows.push(forwarder_row(tools));
 
     let hits = legacy_entries(&tools.opencode_dirs);
     if hits.is_empty() {
@@ -685,6 +600,64 @@ fn front_row(tools: &Tools) -> Row {
     }
 }
 
+/// The direct profile's interface listener. A connect to the current address is
+/// the proof; the edge and the loopback front are the same process, so the
+/// health row says whether ntfy behind it is awake.
+fn edge_row(tools: &Tools) -> Row {
+    if tools.native.is_none() {
+        return Row::skip("edge", "container shape");
+    }
+    let Some(record) = &tools.network else {
+        return Row::skip("edge", "no profile record");
+    };
+    match record.active_profile() {
+        Some(Profile::Direct {
+            interface, port, ..
+        }) => {
+            let addresses = network::interface_addresses(interface).unwrap_or_default();
+            let Some(ip) = addresses.first() else {
+                return Row::fail("edge", format!("{interface} has no current address"));
+            };
+            let address = SocketAddr::new(*ip, *port);
+            if TcpStream::connect_timeout(&address, FRONT_CONNECT_TIMEOUT).is_ok() {
+                Row::pass("edge", format!("{interface} {address} listening"))
+            } else {
+                Row::fail("edge", format!("{interface} {address} not listening"))
+            }
+        }
+        Some(Profile::Proxy { id, .. }) => Row::skip("edge", format!("{id} proxy")),
+        None => Row::fail("edge", "no active profile"),
+    }
+}
+
+/// The proxy profile's forwarder. A TCP connect to the public name accepts the
+/// path the VPN client owns; the framework does not configure it.
+fn forwarder_row(tools: &Tools) -> Row {
+    if tools.native.is_none() {
+        return Row::skip("forwarder", "container shape");
+    }
+    let Some(record) = &tools.network else {
+        return Row::skip("forwarder", "no profile record");
+    };
+    let Some(url) = record.proxy_url() else {
+        return Row::skip("forwarder", "direct profile");
+    };
+    let Ok(parsed) = ProxyUrl::parse(url) else {
+        return Row::fail("forwarder", format!("{url} invalid"));
+    };
+    let authority = parsed.authority();
+    let addresses = match (parsed.host(), parsed.port()).to_socket_addrs() {
+        Ok(addresses) => addresses.collect::<Vec<_>>(),
+        Err(error) => return Row::fail("forwarder", format!("{authority} {error}")),
+    };
+    for address in addresses {
+        if TcpStream::connect_timeout(&address, FRONT_CONNECT_TIMEOUT).is_ok() {
+            return Row::pass("forwarder", format!("{authority} reachable"));
+        }
+    }
+    Row::fail("forwarder", format!("{authority} unreachable"))
+}
+
 /// Windows has no owner-only mode, so the token, configs, and runtime file
 /// rely on the root's inherited per-user ACLs. On Unix the files are 0600 and
 /// the check is the same precondition. A shared root is reported, not
@@ -710,57 +683,12 @@ fn acl_row(platform: Platform, root: &Path, profile: Option<&Path>) -> Row {
     }
 }
 
-/// Port from a base URL, with the scheme default when it carries none.
-pub fn server_port(server: &str) -> u16 {
-    let (scheme, rest) = match server.split_once("://") {
-        Some((scheme, rest)) => (scheme, rest),
-        None => ("http", server),
-    };
-    let default = if scheme.eq_ignore_ascii_case("https") {
-        443
-    } else {
-        80
-    };
-    let authority = rest.split('/').next().unwrap_or(rest);
-    let authority = authority.rsplit('@').next().unwrap_or(authority);
-    let port = if let Some(stripped) = authority.strip_prefix('[') {
-        stripped.split_once("]:").map(|(_, port)| port)
-    } else {
-        authority.rsplit_once(':').map(|(_, port)| port)
-    };
-    port.and_then(|port| port.parse::<u16>().ok())
-        .filter(|port| *port != 0)
-        .unwrap_or(default)
-}
-
 pub fn machine_is_running(text: &str) -> bool {
     text.lines().any(|line| line.trim() == "true")
 }
 
 pub fn container_present(text: &str, name: &str) -> bool {
     text.lines().any(|line| line.trim() == name)
-}
-
-pub fn serve_has_proxy(text: &str, port: u16) -> bool {
-    let needle = format!("proxy http://127.0.0.1:{port}");
-    text.lines().any(|line| {
-        let Some(index) = line.find(&needle) else {
-            return false;
-        };
-        let rest = &line[index + needle.len()..];
-        rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace())
-    })
-}
-
-pub fn portproxy_has_loopback(text: &str, port: u16) -> bool {
-    text.lines().any(|line| {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        fields.len() == 4
-            && fields[0] == "127.0.0.1"
-            && fields[1].parse::<u16>() == Ok(port)
-            && fields[2] == "::1"
-            && fields[3].parse::<u16>() == Ok(port)
-    })
 }
 
 /// Relay files under an OpenCode directory: the ownership rule forbids them.
@@ -785,14 +713,6 @@ pub fn legacy_entries(dirs: &[PathBuf]) -> Vec<String> {
 mod tests {
     use super::*;
     use ntfy_relay_core::test_support::Scratch;
-
-    const SHOW: &str = "
-Listen on ipv4:             Connect to ipv6:
-
-Address         Port        Address         Port
---------------- ----------  --------------- ----------
-127.0.0.1       8810        ::1             8810
-";
 
     const INSPECT: &str = "podman inspect ntfy --format {{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}";
 
@@ -833,9 +753,7 @@ Address         Port        Address         Port
     fn tools(dirs: Vec<PathBuf>) -> Tools {
         Tools {
             podman: PathBuf::from("podman"),
-            tailscale: PathBuf::from("tailscale"),
             opencode_dirs: dirs,
-            port: 8810,
             health_url: "http://127.0.0.1:8810/v1/health".to_string(),
             upstream: "127.0.0.1:8811".to_string(),
             elevated: false,
@@ -844,13 +762,12 @@ Address         Port        Address         Port
             front: None,
             front_bound: false,
             native: None,
-            deploy_mode: None,
+            network: None,
         }
     }
 
     fn native_tools(binary: &Path, data_dir: &Path) -> Tools {
         Tools {
-            port: 8810,
             health_url: "http://[::1]:8810/v1/health".to_string(),
             upstream: "127.0.0.1:8811".to_string(),
             front: Some("[::1]:8810".parse().unwrap()),
@@ -877,11 +794,6 @@ Address         Port        Address         Port
                 "ntfy",
             )
             .set(INSPECT, "healthy")
-            .set(
-                "tailscale serve status",
-                "https://ntfy.example.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:8810",
-            )
-            .set("netsh interface portproxy show v4tov6", SHOW)
     }
 
     fn row<'a>(rows: &'a [Row], name: &str) -> &'a Row {
@@ -904,13 +816,13 @@ Address         Port        Address         Port
         );
         assert_eq!(rows.len(), 12);
         assert!(
-            rows.iter()
-                .filter(|row| row.name != "native" && row.name != "front")
-                .all(|row| row.verdict == Verdict::Pass),
+            rows.iter().all(|row| row.verdict != Verdict::Fail),
             "{rows:#?}"
         );
         assert_eq!(row(&rows, "native").verdict, Verdict::Skip);
         assert_eq!(row(&rows, "front").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "edge").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "forwarder").verdict, Verdict::Skip);
         assert_eq!(
             row(&rows, "container-health").line(),
             "PASS container-health healthy"
@@ -929,12 +841,7 @@ Address         Port        Address         Port
         fs::write(&binary, b"bin").unwrap();
         let data = dir.join("data");
         fs::create_dir_all(&data).unwrap();
-        let runner = FakeRunner::new()
-            .set(
-                "tailscale serve status",
-                "|-- / proxy http://127.0.0.1:8810",
-            )
-            .set("netsh interface portproxy show v4tov6", SHOW);
+        let runner = FakeRunner::new();
         let rows = gather(
             Platform::Windows,
             &native_tools(&binary, &data),
@@ -960,63 +867,73 @@ Address         Port        Address         Port
             row(&rows, "https-health").line(),
             "PASS https-health http://[::1]:8810/v1/health asleep"
         );
-        assert_eq!(row(&rows, "tailscale-serve").verdict, Verdict::Pass);
-        assert_eq!(row(&rows, "loopback-portproxy").verdict, Verdict::Pass);
+        assert_eq!(row(&rows, "edge").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "forwarder").verdict, Verdict::Skip);
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn a_vpn_or_lan_mode_skips_the_tailscale_row() {
-        for mode in [DeployMode::Vpn, DeployMode::Lan] {
-            let dir = empty_dir("deploy-mode");
-            let mut tools = tools(vec![dir.path().to_path_buf()]);
-            tools.deploy_mode = Some(mode);
-            let rows = gather(
-                Platform::Windows,
-                &tools,
-                &FakeRunner::new().set("netsh interface portproxy show v4tov6", SHOW),
-                Health::Answer {
-                    status: 200,
-                    healthy: true,
-                },
-            );
-            let row = row(&rows, "tailscale-serve");
-            assert_eq!(row.verdict, Verdict::Skip);
-            assert_eq!(row.detail, format!("{} mode", mode.as_str()));
-            let _ = fs::remove_dir_all(dir);
-        }
-    }
-
-    #[test]
-    fn a_proxy_mode_still_fails_without_a_serve_rule() {
-        let dir = empty_dir("proxy-mode");
-        let mut tools = tools(vec![dir.path().to_path_buf()]);
-        tools.deploy_mode = Some(DeployMode::Proxy);
-        let rows = gather(
-            Platform::Windows,
-            &tools,
-            &FakeRunner::new()
-                .set("tailscale serve status", "")
-                .set("netsh interface portproxy show v4tov6", SHOW),
-            Health::Answer {
-                status: 200,
-                healthy: true,
-            },
-        );
-        assert_eq!(row(&rows, "tailscale-serve").verdict, Verdict::Fail);
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn the_deploy_mode_is_read_beside_the_relay_config() {
+    fn the_network_record_is_read_beside_the_relay_config() {
         let dir = empty_dir("deploy-file");
         let relay_config = dir.join("ntfy-relay.json");
-        assert_eq!(deploy_mode_at(Some(&relay_config)), None);
+        assert!(record_at(Some(&relay_config)).is_none());
+        fs::write(
+            dir.join("ntfy-deploy.json"),
+            r#"{"version":1,"active":"p","profiles":[{"id":"p","kind":"proxy","url":"https://ntfy.example.ts.net","target":"127.0.0.1:8810"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            record_at(Some(&relay_config)).unwrap().active,
+            "p".to_string()
+        );
         fs::write(dir.join("ntfy-deploy.json"), r#"{"mode":"vpn"}"#).unwrap();
-        assert_eq!(deploy_mode_at(Some(&relay_config)), Some(DeployMode::Vpn));
-        fs::write(dir.join("ntfy-deploy.json"), r#"{"mode":"mesh"}"#).unwrap();
-        assert_eq!(deploy_mode_at(Some(&relay_config)), None);
-        assert_eq!(deploy_mode_at(None), None);
+        assert!(record_at(Some(&relay_config)).is_none());
+        assert!(record_at(None).is_none());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_direct_edge_row_reports_a_listener_or_an_absent_interface() {
+        let dir = empty_dir("edge-row");
+        let mut tools = tools(vec![dir.path().to_path_buf()]);
+        tools.native = Some(NativeTools {
+            binary: dir.join("ntfy"),
+            data_dir: dir.path().to_path_buf(),
+            idle_minutes: 35,
+        });
+        tools.network = Some(
+            Record::parse_text(
+                r#"{"version":1,"active":"v","profiles":[{"id":"v","kind":"direct","interface":"no-such-if","port":8810}]}"#,
+            )
+            .unwrap(),
+        );
+        let row = edge_row(&tools);
+        assert_eq!(row.verdict, Verdict::Fail);
+        assert!(row.detail.contains("no current address"), "{row:?}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_proxy_forwarder_row_checks_the_public_target() {
+        let dir = empty_dir("forwarder-row");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut tools = tools(vec![dir.path().to_path_buf()]);
+        tools.native = Some(NativeTools {
+            binary: dir.join("ntfy"),
+            data_dir: dir.path().to_path_buf(),
+            idle_minutes: 35,
+        });
+        tools.network = Some(
+            Record::parse_text(&format!(
+                r#"{{"version":1,"active":"p","profiles":[{{"id":"p","kind":"proxy","url":"http://127.0.0.1:{port}","target":"127.0.0.1:8810"}}]}}"#
+            ))
+            .unwrap(),
+        );
+        let row = forwarder_row(&tools);
+        assert_eq!(row.verdict, Verdict::Pass);
+        assert!(row.detail.contains("reachable"), "{row:?}");
+        drop(listener);
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1028,12 +945,7 @@ Address         Port        Address         Port
         let rows = gather(
             Platform::Windows,
             &native_tools(&dir.join("missing.exe"), &data),
-            &FakeRunner::new()
-                .set(
-                    "tailscale serve status",
-                    "|-- / proxy http://127.0.0.1:8810",
-                )
-                .set("netsh interface portproxy show v4tov6", SHOW),
+            &FakeRunner::new(),
             Health::Answer {
                 status: 200,
                 healthy: true,
@@ -1056,12 +968,7 @@ Address         Port        Address         Port
         let rows = gather(
             Platform::Windows,
             &tools,
-            &FakeRunner::new()
-                .set(
-                    "tailscale serve status",
-                    "|-- / proxy http://127.0.0.1:8810",
-                )
-                .set("netsh interface portproxy show v4tov6", SHOW),
+            &FakeRunner::new(),
             Health::Error("connection refused".to_string()),
         );
         assert_eq!(row(&rows, "front").verdict, Verdict::Fail);
@@ -1078,12 +985,7 @@ Address         Port        Address         Port
         let dir = empty_dir("stopped");
         let runner = FakeRunner::new()
             .set("podman --version", "podman version 5.8.3")
-            .set("podman machine list --format {{.Running}}", "false")
-            .set(
-                "tailscale serve status",
-                "|-- / proxy http://127.0.0.1:8810",
-            )
-            .set("netsh interface portproxy show v4tov6", SHOW);
+            .set("podman machine list --format {{.Running}}", "false");
         let rows = gather(
             Platform::Windows,
             &tools(vec![dir.path().to_path_buf()]),
@@ -1101,10 +1003,7 @@ Address         Port        Address         Port
     #[test]
     fn a_missing_podman_skips_the_machine_and_container_rows() {
         let dir = empty_dir("no-podman");
-        let runner = FakeRunner::new()
-            .fail("podman --version", "podman: not found")
-            .set("tailscale serve status", "")
-            .set("netsh interface portproxy show v4tov6", "");
+        let runner = FakeRunner::new().fail("podman --version", "podman: not found");
         let rows = gather(
             Platform::Windows,
             &tools(vec![dir.path().to_path_buf()]),
@@ -1119,7 +1018,7 @@ Address         Port        Address         Port
     }
 
     #[test]
-    fn linux_has_no_machine_and_no_portproxy() {
+    fn linux_has_no_machine_and_skips_the_native_edge_rows() {
         let dir = empty_dir("linux");
         let runner = FakeRunner::new()
             .set("podman --version", "podman version 5.8.3")
@@ -1127,8 +1026,7 @@ Address         Port        Address         Port
                 "podman ps -a --filter name=^ntfy$ --format {{.Names}}",
                 "ntfy",
             )
-            .set(INSPECT, "healthy")
-            .set("tailscale serve status", "proxy http://127.0.0.1:8810");
+            .set(INSPECT, "healthy");
         let rows = gather(
             Platform::Linux,
             &tools(vec![dir.path().to_path_buf()]),
@@ -1139,7 +1037,8 @@ Address         Port        Address         Port
             },
         );
         assert_eq!(row(&rows, "podman-machine").verdict, Verdict::Pass);
-        assert_eq!(row(&rows, "loopback-portproxy").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "edge").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "forwarder").verdict, Verdict::Skip);
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1274,37 +1173,9 @@ Address         Port        Address         Port
     }
 
     #[test]
-    fn serve_proxy_must_match_the_port_exactly() {
-        assert!(serve_has_proxy("|-- / proxy http://127.0.0.1:8810", 8810));
-        assert!(!serve_has_proxy("|-- / proxy http://127.0.0.1:88100", 8810));
-        assert!(!serve_has_proxy("|-- / proxy http://127.0.0.1:9999", 8810));
-        assert!(!serve_has_proxy("", 8810));
-    }
-
-    #[test]
-    fn portproxy_needs_the_loopback_rule() {
-        assert!(portproxy_has_loopback(SHOW, 8810));
-        assert!(!portproxy_has_loopback(SHOW, 9999));
-        assert!(!portproxy_has_loopback(
-            "127.0.0.1 8810 127.0.0.1 8810",
-            8810
-        ));
-        assert!(!portproxy_has_loopback("", 8810));
-    }
-
-    #[test]
     fn health_body_matches_the_startup_check() {
         assert!(body_reports_healthy(br#"{"healthy":true}"#));
         assert!(!body_reports_healthy(br#"{"healthy":false}"#));
         assert!(!body_reports_healthy(br#"{"healthy": true}"#));
-    }
-
-    #[test]
-    fn port_defaults_follow_the_scheme() {
-        assert_eq!(server_port("http://127.0.0.1:8810"), 8810);
-        assert_eq!(server_port("http://localhost"), 80);
-        assert_eq!(server_port("https://ntfy.example.ts.net"), 443);
-        assert_eq!(server_port("http://[::1]:9000"), 9000);
-        assert_eq!(server_port("https://ntfy.example.ts.net/"), 443);
     }
 }

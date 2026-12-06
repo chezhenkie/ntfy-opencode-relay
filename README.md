@@ -35,9 +35,9 @@ Four binaries ship for each platform. Only `ntfy-relay` stays running; the other
 
 | binary | what it does |
 |---|---|
-| `ntfy-deploy` | installs the stack into its root, places the pinned ntfy binary, writes the configs, and switches the network mode; it creates or updates a container, or on a native root reconciles the route to the relay front |
+| `ntfy-deploy` | installs the stack into its root, places the pinned ntfy binary, writes the configs, owns the network profile record, and switches the active profile; it creates or updates a container, or on a native root the relay edge binds the active direct interface |
 | `ntfy-auth` | creates the `phone` user, the wildcard row and the token file |
-| `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and plans a mode |
+| `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and plans a profile switch |
 
 
 ## *isolation*
@@ -62,14 +62,14 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 ## *requirements*
 
 - A host for the ntfy server: the pinned native binary (the install default) or a container under Podman or Docker. `ntfy-deploy install` places the native binary and starts the relay; the container shape keeps its own compose or `apply` step
-- A private network from phone to host. The proxy route adds TLS on 443; vpn and lan mode serve plain HTTP on 8810 inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
+- A private network from phone to host. A proxy profile adds TLS on 443 through the VPN client's forwarder; a direct profile serves plain HTTP on 8810 on an interface address inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
 
 
 ## *install*
 
-Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the native install default, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network modes are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md). The network switching standard is [specsheet 13](docs/specsheet/13-network-vpn-switching.md).
+Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the native install default, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network profiles are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md). The network switching standard is [specsheet 13](docs/specsheet/13-network-vpn-switching.md).
 
 After the install, check the path:
 
@@ -95,7 +95,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 ## *everyday operations*
 
-`ntfy-deploy.exe mode` switches the server between a TLS proxy, a VPN address and the local network; the relay keeps running with the same pid and token. One path is configured at a time: on a container root the container is not firewalled per path, so in vpn and lan mode the other address can still answer on 8810, but it carries no certificate and no portproxy; on a native root the front listens on loopback only, so the portproxy rows decide which address reaches it. The target design is [specsheet 13](docs/specsheet/13-network-vpn-switching.md); it removes the portproxy and the elevated switch. `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
+`ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The relay keeps running with the same pid and token. A direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation. The record and the two kinds are defined in [specsheet 13](docs/specsheet/13-network-vpn-switching.md). `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
 The one-page check, start and stop guide for the host route, container and relay is [docs/startup.md](docs/startup.md).
 

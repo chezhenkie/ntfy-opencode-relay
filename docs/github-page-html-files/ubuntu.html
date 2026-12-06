@@ -394,7 +394,7 @@ podman ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;</code></pre>
 <p>Keep the container running without an active login and restore it on boot:</p>
 <pre><code class="language-bash">sudo loginctl enable-linger $USER
 systemctl --user enable --now podman-restart.service</code></pre>
-<p>Unlike the Windows machine, rootless Podman on Linux binds published ports on all interfaces, so no portproxy is needed.</p>
+<p>A native root binds the direct profile&#39;s interface address with the relay edge; a container root publishes a loopback binding for a proxy profile. Neither path needs a portproxy or a firewall rule.</p>
 <p>Verify:</p>
 <pre><code class="language-bash">curl -sS http://localhost:8810/v1/health
 podman logs --tail 5 ntfy</code></pre>

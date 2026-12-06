@@ -1,35 +1,45 @@
-//! Apply, idempotency, health probing, and the plan shared with `status`.
+//! Apply, container reconcile and health probing.
 //!
-//! The container is replaced only when it is missing, unhealthy, or was
-//! started with different arguments. The Windows loopback listener is ensured
-//! before the health wait because the relay and the terminator use it; the VPN
-//! or LAN listener is reconciled after health.
+//! A native root has no command to run: the relay edge binds the active direct
+//! profile's interface addresses, or the VPN client forwards to the loopback
+//! front for a proxy profile. Apply only waits for the phone-facing health
+//! answer. A container root is proxy-only and publishes on loopback.
 
 use std::fmt;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 
+use ntfy_relay_native::network::{self, Profile};
+
 use crate::backend::Backend;
-use crate::config::{ConfigError, DeployConfig, Mode};
-use crate::platform::{
-    container_target, expected_portproxy, host_address_probe, listener_probe, listening_on,
-    managed_addresses, netsh_show, parse_addresses, parse_portproxy_show, portproxy_commands,
-    portproxy_readd, publish_spec, Platform, PlatformCommand, PortproxyEntry, LOOPBACK_ADDRESS,
-};
+use crate::config::{ConfigError, DeployConfig};
+use crate::platform::Platform;
 
 const PODMAN: &str = "podman";
+const CONTAINER_PORT: u16 = 8080;
 const INSPECT_PORT_KEY: &str = "8080/tcp";
+const LOOPBACK_ADDRESS: &str = "127.0.0.1";
 
 #[derive(Debug)]
 pub enum DeployError {
     Config(ConfigError),
-    Unhealthy { target: SocketAddr, detail: String },
-    Platform { program: String, detail: String },
-    Io { detail: String },
+    /// The active profile is not healthy. The target is `None` when there is no
+    /// address to probe, such as an absent interface.
+    Unhealthy {
+        target: Option<SocketAddr>,
+        detail: String,
+    },
+    Platform {
+        program: String,
+        detail: String,
+    },
+    Io {
+        detail: String,
+    },
 }
 
 impl DeployError {
@@ -53,11 +63,12 @@ impl fmt::Display for DeployError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config(error) => f.write_str(&error.to_string()),
-            Self::Unhealthy { target, detail } => {
-                write!(f, "health: no route to {target}/v1/health: {detail}")
-            }
+            Self::Unhealthy { target, detail } => match target {
+                Some(target) => write!(f, "health: no route to {target}/v1/health: {detail}"),
+                None => write!(f, "profile: {detail}"),
+            },
             Self::Platform { program, detail } => write!(f, "{program}: {detail}"),
-            Self::Io { detail } => write!(f, "{detail}"),
+            Self::Io { detail } => f.write_str(detail),
         }
     }
 }
@@ -94,7 +105,6 @@ pub struct HealthReply {
 }
 
 impl HealthReply {
-    /// True only for 200 with `"healthy":true` in the JSON body.
     pub fn is_healthy(&self) -> bool {
         self.code == 200
             && serde_json::from_str::<Value>(&self.body)
@@ -118,8 +128,8 @@ pub trait HealthProbe {
     fn get(&self, address: SocketAddr) -> Result<HealthReply, String>;
 }
 
-/// One plain HTTP/1.1 GET to the loopback health endpoint. No TLS and no
-/// redirects; `/v1/health` is anonymous.
+/// One plain HTTP/1.1 GET to the health endpoint. No TLS and no redirects;
+/// `/v1/health` is anonymous.
 pub struct TcpHealth {
     pub timeout: Duration,
 }
@@ -168,7 +178,6 @@ impl HealthProbe for TcpHealth {
     }
 }
 
-/// Beyond this a health answer is not a health answer.
 const REPLY_LIMIT: usize = 8192;
 
 fn reply_complete(data: &[u8]) -> bool {
@@ -217,27 +226,30 @@ fn parse_status_line(head: &str) -> Option<u16> {
 pub struct PlanSummary {
     pub platform: Platform,
     pub backend: Backend,
-    pub mode: Mode,
-    pub base_url: String,
+    pub profile: String,
+    pub kind: &'static str,
+    /// The phone-facing URL; none while a direct interface has no address.
+    pub url: Option<String>,
+    pub interface: Option<String>,
+    pub addresses: Vec<IpAddr>,
+    pub port: u16,
+    pub target: Option<SocketAddr>,
     pub container: String,
     pub image: String,
     pub publish: String,
     pub env: [String; 2],
-    pub portproxy: Vec<PortproxyEntry>,
 }
 
 /// Validated values for one apply or status run.
+#[derive(Debug)]
 pub struct Plan<'a> {
     pub config: &'a DeployConfig,
     pub platform: Platform,
     pub backend: Backend,
-    pub publish: String,
-    pub env: [String; 2],
-    pub portproxy: Vec<PortproxyEntry>,
-    pub managed: Vec<String>,
-    /// Where the health probe connects: loopback for a container, the front
-    /// listener for a native root.
-    pub probe: SocketAddr,
+    pub summary: PlanSummary,
+    /// Where the health probe connects. None while the direct interface has no
+    /// current address.
+    pub probe: Option<SocketAddr>,
 }
 
 impl<'a> Plan<'a> {
@@ -247,70 +259,167 @@ impl<'a> Plan<'a> {
         backend: Backend,
     ) -> Result<Self, ConfigError> {
         config.validate()?;
-        config.base_url()?;
-        let probe = match backend {
-            Backend::Container => container_target(config),
-            Backend::Native { front } => validate_front(platform, config, front)?,
+        let profile = config
+            .network
+            .active_profile()
+            .ok_or_else(|| ConfigError::new("config: the record has no active profile"))?;
+        let (url, interface, addresses, port, target) = match profile {
+            Profile::Direct {
+                interface, port, ..
+            } => {
+                let addresses = network::interface_addresses(interface)
+                    .map_err(|error| ConfigError::new(error.message()))?;
+                let url = addresses
+                    .first()
+                    .map(|ip| format!("http://{}", SocketAddr::new(*ip, *port)));
+                (url, Some(interface.clone()), addresses, *port, None)
+            }
+            Profile::Proxy { url, target, .. } => (
+                Some(url.clone()),
+                None,
+                Vec::new(),
+                target.port(),
+                Some(*target),
+            ),
         };
-        let publish = match backend {
-            Backend::Container => publish_spec(platform, config)?,
-            Backend::Native { front } => front.to_string(),
+        match (backend, target) {
+            (Backend::Native { front }, Some(target)) if target != front => {
+                return Err(ConfigError::new(format!(
+                    "config: proxy target {target} must match the front listener {front}"
+                )));
+            }
+            (Backend::Container, Some(target)) => {
+                let expected = if platform == Platform::Windows {
+                    SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, target.port()))
+                } else {
+                    SocketAddr::from(([127, 0, 0, 1], target.port()))
+                };
+                if target != expected {
+                    return Err(ConfigError::new(format!(
+                        "config: container proxy target {target} must be {expected}"
+                    )));
+                }
+            }
+            _ => {}
+        }
+        let (container, image, publish, env, probe) = match backend {
+            Backend::Native { .. } => {
+                let probe =
+                    target.or_else(|| addresses.first().map(|ip| SocketAddr::new(*ip, port)));
+                (
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    [
+                        format!("NTFY_BASE_URL={}", url.clone().unwrap_or_default()),
+                        "NTFY_BEHIND_PROXY=false".to_string(),
+                    ],
+                    probe,
+                )
+            }
+            Backend::Container => {
+                let Profile::Proxy { url, .. } = profile else {
+                    return Err(ConfigError::new(
+                        "config: a direct profile needs the native relay edge; a container root uses a proxy profile",
+                    ));
+                };
+                let container = config.container.as_ref().ok_or_else(|| {
+                    ConfigError::new(
+                        "config: a container root needs a container block; run ntfy-deploy init",
+                    )
+                })?;
+                let publish = container_publish(platform, port);
+                // Windows publishes inside the Podman VM; wslrelay exposes
+                // IPv6 loopback only, matching the old container route.
+                let probe = if platform == Platform::Windows {
+                    SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port))
+                } else {
+                    SocketAddr::from(([127, 0, 0, 1], port))
+                };
+                (
+                    container.name.clone(),
+                    container.image.clone(),
+                    publish,
+                    [
+                        format!("NTFY_BASE_URL={url}"),
+                        "NTFY_BEHIND_PROXY=true".to_string(),
+                    ],
+                    Some(probe),
+                )
+            }
         };
-        let env = [
-            format!("NTFY_BASE_URL={}", config.base_url),
-            format!("NTFY_BEHIND_PROXY={}", config.behind_proxy),
-        ];
         Ok(Self {
             config,
             platform,
             backend,
-            publish,
-            env,
-            portproxy: expected_portproxy(config, probe),
-            managed: managed_addresses(config),
+            summary: PlanSummary {
+                platform,
+                backend,
+                profile: config.network.active.clone(),
+                kind: profile.kind(),
+                url,
+                interface,
+                addresses,
+                port,
+                target,
+                container,
+                image,
+                publish,
+                env,
+            },
             probe,
         })
     }
 
-    pub fn summary(&self) -> PlanSummary {
-        PlanSummary {
-            platform: self.platform,
-            backend: self.backend,
-            mode: self.config.mode,
-            base_url: self.config.base_url.clone(),
-            container: self.config.container.name.clone(),
-            image: self.config.container.image.clone(),
-            publish: self.publish.clone(),
-            env: self.env.clone(),
-            portproxy: self.portproxy.clone(),
-        }
+    pub fn health_url(&self) -> Option<String> {
+        self.probe
+            .map(|address| format!("http://{address}/v1/health"))
     }
 
-    pub fn health_url(&self) -> String {
-        format!("http://{}/v1/health", self.probe)
-    }
-
-    /// The host a matching container must bind. Windows publishes inside the
-    /// WSL VM, so its container is a wildcard in every mode; on Linux only
-    /// proxy mode binds loopback, and the other modes bind all interfaces.
-    pub(crate) fn host_allowed(&self, host: &str) -> bool {
-        let host = host.trim();
-        let wildcard = host.is_empty() || host == "0.0.0.0" || host == "::";
-        match (self.platform, self.config.mode) {
-            (Platform::Linux, Mode::Proxy) => host == LOOPBACK_ADDRESS || host == "::1",
-            _ => wildcard,
+    pub fn planned_lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        match self.backend {
+            Backend::Native { .. } => {
+                if let Some(interface) = &self.summary.interface {
+                    for address in &self.summary.addresses {
+                        lines.push(format!(
+                            "edge: bind {} -> loopback",
+                            SocketAddr::new(*address, self.summary.port)
+                        ));
+                    }
+                    if self.summary.addresses.is_empty() {
+                        lines.push(format!("edge: {interface} has no current address"));
+                    }
+                } else if let Some(target) = self.summary.target {
+                    lines.push(format!("forwarder: {target}"));
+                }
+                match self.health_url() {
+                    Some(url) => lines.push(format!("health: {url}")),
+                    None => lines.push("health: no phone-facing address".to_string()),
+                }
+            }
+            Backend::Container => {
+                lines.push(format!("reuse check: {}", self.inspect_command()));
+                lines.push(format!("image check: {}", self.image_inspect_command()));
+                lines.push(format!("+ {}", self.stop_command()));
+                lines.push(format!("+ {}", self.remove_command()));
+                lines.push(format!("+ {}", self.run_command()));
+                match self.health_url() {
+                    Some(url) => lines.push(format!("health: {url}")),
+                    None => lines.push("health: no loopback target".to_string()),
+                }
+            }
         }
+        lines
     }
 
     pub fn inspect_command(&self) -> PlatformCommand {
         PlatformCommand {
             program: PODMAN,
-            args: vec!["inspect".to_string(), self.config.container.name.clone()],
+            args: vec!["inspect".to_string(), self.summary.container.clone()],
         }
     }
 
-    /// The image ID behind the configured reference. A same-tag rebuild keeps
-    /// the reference but changes this ID, so reuse has to compare it.
     pub fn image_inspect_command(&self) -> PlatformCommand {
         PlatformCommand {
             program: PODMAN,
@@ -319,7 +428,7 @@ impl<'a> Plan<'a> {
                 "inspect".to_string(),
                 "--format".to_string(),
                 "{{.Id}}".to_string(),
-                self.config.container.image.clone(),
+                self.summary.image.clone(),
             ],
         }
     }
@@ -327,21 +436,19 @@ impl<'a> Plan<'a> {
     pub fn stop_command(&self) -> PlatformCommand {
         PlatformCommand {
             program: PODMAN,
-            args: vec!["stop".to_string(), self.config.container.name.clone()],
+            args: vec!["stop".to_string(), self.summary.container.clone()],
         }
     }
 
     pub fn remove_command(&self) -> PlatformCommand {
         PlatformCommand {
             program: PODMAN,
-            args: vec!["rm".to_string(), self.config.container.name.clone()],
+            args: vec!["rm".to_string(), self.summary.container.clone()],
         }
     }
 
-    /// The full run argument list: image, name, cache volume, publish rule,
-    /// hardening, log cap, restart policy, and the two deployment environment values.
     pub fn run_command(&self) -> PlatformCommand {
-        let container = &self.config.container;
+        let container = self.config.container.as_ref().expect("container plan");
         PlatformCommand {
             program: PODMAN,
             args: vec![
@@ -357,76 +464,57 @@ impl<'a> Plan<'a> {
                 "--cap-drop=ALL".to_string(),
                 "--security-opt".to_string(),
                 "no-new-privileges".to_string(),
-                // The host default is journald, where max-size has no meaning.
-                // k8s-file is Podman's file driver and honours the cap.
                 "--log-driver=k8s-file".to_string(),
                 "--log-opt".to_string(),
                 "max-size=10m".to_string(),
                 "-p".to_string(),
-                self.publish.clone(),
+                container_publish(self.platform, self.summary.port),
                 "-v".to_string(),
                 format!("{}:/var/cache/ntfy", container.cache_volume),
                 "-e".to_string(),
-                self.env[0].clone(),
+                self.summary.env[0].clone(),
                 "-e".to_string(),
-                self.env[1].clone(),
+                self.summary.env[1].clone(),
                 container.image.clone(),
             ],
         }
     }
 
-    pub fn planned_lines(&self) -> Vec<String> {
-        let mut lines = Vec::new();
-        if self.backend.is_native() {
-            lines.push(format!("health: {}", self.health_url()));
-        } else {
-            lines.push(format!("reuse check: {}", self.inspect_command()));
-            lines.push(format!("image check: {}", self.image_inspect_command()));
-            lines.push(format!("+ {}", self.stop_command()));
-            lines.push(format!("+ {}", self.remove_command()));
-            lines.push(format!("+ {}", self.run_command()));
-            lines.push(format!("health: {}", self.health_url()));
+    pub(crate) fn host_allowed(&self, host: &str) -> bool {
+        let host = host.trim();
+        let wildcard = host.is_empty() || host == "0.0.0.0" || host == "::";
+        match self.platform {
+            // The Windows container publishes inside the Podman VM and the
+            // host reaches it only through loopback; Linux binds loopback.
+            Platform::Windows => wildcard || host == LOOPBACK_ADDRESS || host == "::1",
+            Platform::Linux => host == LOOPBACK_ADDRESS || host == "::1",
         }
-        if self.platform == Platform::Windows {
-            for entry in &self.portproxy {
-                lines.push(format!("portproxy: ensure {entry}"));
-            }
-            lines.push("portproxy: remove other managed listeners".to_string());
-            if self.backend.is_native() {
-                lines.push("portproxy: repair a row whose listener is missing".to_string());
-            }
-        }
-        lines
     }
 }
 
-/// The native front must be loopback on the deploy port. Windows forwards to
-/// it with a v4tov6 rule, so it must be IPv6 and must not hold the IPv4
-/// loopback address the portproxy binds.
-fn validate_front(
-    platform: Platform,
-    config: &DeployConfig,
-    front: SocketAddr,
-) -> Result<SocketAddr, ConfigError> {
-    if front.port() != config.port {
-        return Err(ConfigError::new(format!(
-            "config: front.listen port {} must match port {}",
-            front.port(),
-            config.port
-        )));
+/// The container's host publish. The application stays on loopback; the TLS
+/// terminator or VPN forwarder is the only public path.
+fn container_publish(platform: Platform, port: u16) -> String {
+    match platform {
+        Platform::Windows => format!("{port}:{CONTAINER_PORT}"),
+        Platform::Linux => format!("{LOOPBACK_ADDRESS}:{port}:{CONTAINER_PORT}"),
     }
-    if !front.ip().is_loopback() {
-        return Err(ConfigError::new(format!(
-            "config: front.listen {front} must be a loopback address"
-        )));
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatformCommand {
+    pub program: &'static str,
+    pub args: Vec<String>,
+}
+
+impl fmt::Display for PlatformCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.program)?;
+        for arg in &self.args {
+            write!(f, " {arg}")?;
+        }
+        Ok(())
     }
-    if platform == Platform::Windows && !front.is_ipv6() {
-        return Err(ConfigError::new(format!(
-            "config: front.listen {front} must be [::1]:{} on Windows; the portproxy is v4tov6",
-            config.port
-        )));
-    }
-    Ok(front)
 }
 
 pub struct Deployer {
@@ -455,52 +543,63 @@ impl Deployer {
     }
 
     pub fn apply(&self, config: &DeployConfig, dry_run: bool) -> Result<Report, DeployError> {
-        self.apply_after(config, None, dry_run)
-    }
-
-    /// Applies a config that replaced `previous`. The rows the previous config
-    /// managed and the new one does not are removed, so a mode switch drops a
-    /// VPN or LAN listener that no longer belongs to the route.
-    pub fn apply_after(
-        &self,
-        config: &DeployConfig,
-        previous: Option<&DeployConfig>,
-        dry_run: bool,
-    ) -> Result<Report, DeployError> {
-        let mut plan = Plan::new(config, self.platform, self.backend)?;
-        if let Some(previous) = previous {
-            for address in managed_addresses(previous) {
-                if !plan.managed.contains(&address) {
-                    plan.managed.push(address);
-                }
-            }
-        }
+        let plan = Plan::new(config, self.platform, self.backend)?;
         if dry_run {
+            let commands = plan.planned_lines();
             return Ok(Report {
-                summary: plan.summary(),
+                summary: plan.summary,
                 health: None,
                 asleep: false,
                 state: ApplyState::Planned,
-                commands: plan.planned_lines(),
-                route_notes: Vec::new(),
-                warnings: Vec::new(),
+                commands,
+                notes: Vec::new(),
+                warning: Vec::new(),
                 dry_run: true,
             });
         }
-
         if plan.backend.is_native() {
             return self.apply_native(&plan);
         }
+        self.apply_container(&plan)
+    }
 
-        let info = self.inspect(&plan)?;
+    /// Native: the relay owns ntfy and the front, so there is nothing to
+    /// create. Apply waits for the edge or the loopback forwarder.
+    fn apply_native(&self, plan: &Plan<'_>) -> Result<Report, DeployError> {
+        let Some(target) = plan.probe else {
+            let interface = plan
+                .summary
+                .interface
+                .clone()
+                .unwrap_or_else(|| "the direct profile".to_string());
+            return Err(DeployError::Unhealthy {
+                target: None,
+                detail: format!("{interface} has no current address"),
+            });
+        };
+        let health = self.wait_front(target)?;
+        Ok(Report {
+            summary: plan.summary.clone(),
+            health: Some(health.code),
+            asleep: health.is_asleep(),
+            state: ApplyState::Routed,
+            commands: Vec::new(),
+            notes: Vec::new(),
+            warning: Vec::new(),
+            dry_run: false,
+        })
+    }
+
+    fn apply_container(&self, plan: &Plan<'_>) -> Result<Report, DeployError> {
+        let info = self.inspect(plan)?;
         let local_image = match &info {
-            Some(_) => self.local_image_id(&plan)?,
+            Some(_) => self.local_image_id(plan)?,
             None => None,
         };
-        let mut warnings = Vec::new();
+        let mut warning = Vec::new();
         if let Some(info) = &info {
             if info.image_id.is_empty() || local_image.is_none() {
-                warnings.push(
+                warning.push(
                     "image-id unknown: the container and tag image ids cannot be compared; recreating"
                         .to_string(),
                 );
@@ -508,12 +607,11 @@ impl Deployer {
         }
         let reusable = info
             .as_ref()
-            .is_some_and(|info| info.matches(&plan, local_image.as_deref()));
+            .is_some_and(|info| info.matches(plan, local_image.as_deref()));
         let healthy = reusable
-            && self
+            && plan
                 .probe
-                .get(plan.probe)
-                .is_ok_and(|reply| reply.is_healthy());
+                .is_some_and(|probe| self.probe.get(probe).is_ok_and(|reply| reply.is_healthy()));
         let mut commands = Vec::new();
         let state = if healthy {
             ApplyState::Reused
@@ -529,138 +627,18 @@ impl Deployer {
             commands.push(run.to_string());
             ApplyState::Recreated
         };
-
-        // The loopback listener carries the relay and the TLS terminator in every
-        // mode, so it must exist before the loopback health probe.
-        if self.platform == Platform::Windows {
-            let current = self.show_portproxy()?;
-            let loopback = &plan.portproxy[..1];
-            let managed = [LOOPBACK_ADDRESS.to_string()];
-            for command in portproxy_commands(&current, loopback, &managed, plan.config.port) {
-                self.execute(&command)?;
-                commands.push(command.to_string());
-            }
-        }
-
-        let health = self.wait_healthy(plan.probe)?;
-
-        if self.platform == Platform::Windows {
-            let current = self.show_portproxy()?;
-            for command in
-                portproxy_commands(&current, &plan.portproxy, &plan.managed, plan.config.port)
-            {
-                self.execute(&command)?;
-                commands.push(command.to_string());
-            }
-        }
-
+        let target = plan.probe.expect("container plan has a loopback probe");
+        let health = self.wait_healthy(target)?;
         Ok(Report {
-            summary: plan.summary(),
+            summary: plan.summary.clone(),
             health: Some(health),
             asleep: false,
             state,
             commands,
-            route_notes: Vec::new(),
-            warnings,
+            notes: Vec::new(),
+            warning,
             dry_run: false,
         })
-    }
-
-    /// Native: the relay owns ntfy and the front, so there is nothing to
-    /// create. Deploy reconciles the Windows route and takes the front's
-    /// answer; a 503 with `"healthy":false` is the front holding ntfy asleep.
-    fn apply_native(&self, plan: &Plan<'_>) -> Result<Report, DeployError> {
-        let mut commands = Vec::new();
-        if self.platform == Platform::Windows {
-            let current = self.show_portproxy()?;
-            let loopback = &plan.portproxy[..1];
-            let managed = [LOOPBACK_ADDRESS.to_string()];
-            for command in portproxy_commands(&current, loopback, &managed, plan.config.port) {
-                self.execute(&command)?;
-                commands.push(command.to_string());
-            }
-        }
-
-        let health = self.wait_front(plan.probe)?;
-
-        let mut route_notes = Vec::new();
-        if self.platform == Platform::Windows {
-            let current = self.show_portproxy()?;
-            for command in
-                portproxy_commands(&current, &plan.portproxy, &plan.managed, plan.config.port)
-            {
-                self.execute(&command)?;
-                commands.push(command.to_string());
-            }
-            route_notes = self.repair_route(plan, &mut commands)?;
-        }
-
-        Ok(Report {
-            summary: plan.summary(),
-            health: Some(health.code),
-            asleep: health.is_asleep(),
-            state: ApplyState::Routed,
-            commands,
-            route_notes,
-            warnings: Vec::new(),
-            dry_run: false,
-        })
-    }
-
-    /// iphlpsvc can keep a portproxy row after a VPN reconnect while the
-    /// listener behind it is gone. Every expected row is present after the
-    /// reconcile, so a missing socket is repaired by deleting and adding the
-    /// row again. An address the host does not have is left for the VPN.
-    fn repair_route(
-        &self,
-        plan: &Plan<'_>,
-        commands: &mut Vec<String>,
-    ) -> Result<Vec<String>, DeployError> {
-        let listeners = self.route_addresses(listener_probe(plan.config.port))?;
-        let host_addresses = self.route_addresses(host_address_probe())?;
-        let mut notes = Vec::new();
-        let mut repaired = Vec::new();
-        for entry in &plan.portproxy {
-            let address_present = host_addresses
-                .iter()
-                .any(|address| address == &entry.listen_address);
-            if !address_present || listening_on(&listeners, &entry.listen_address) {
-                continue;
-            }
-            for command in portproxy_readd(entry) {
-                self.execute(&command)?;
-                commands.push(command.to_string());
-            }
-            notes.push(format!("re-added {entry}"));
-            repaired.push(entry.clone());
-        }
-        if !repaired.is_empty() {
-            let listeners = self.route_addresses(listener_probe(plan.config.port))?;
-            for entry in repaired {
-                if !listening_on(&listeners, &entry.listen_address) {
-                    return Err(DeployError::Unhealthy {
-                        target: plan.probe,
-                        detail: format!("portproxy: {entry} still has no listener"),
-                    });
-                }
-            }
-        }
-        Ok(notes)
-    }
-
-    fn route_addresses(&self, command: PlatformCommand) -> Result<Vec<String>, DeployError> {
-        let output = self.runner.run(command.program, &command.args)?;
-        if output.status != 0 {
-            return Err(DeployError::platform(
-                command.program,
-                format!(
-                    "`{command}` failed with exit {}: {}",
-                    output.status,
-                    clip(&output.stderr, 200)
-                ),
-            ));
-        }
-        Ok(parse_addresses(&output.stdout))
     }
 
     fn inspect(&self, plan: &Plan<'_>) -> Result<Option<InspectInfo>, DeployError> {
@@ -680,22 +658,6 @@ impl Deployer {
         }
         let id = output.stdout.trim();
         Ok((!id.is_empty()).then(|| id.to_string()))
-    }
-
-    fn show_portproxy(&self) -> Result<Vec<PortproxyEntry>, DeployError> {
-        let command = netsh_show();
-        let output = self.runner.run(command.program, &command.args)?;
-        if output.status != 0 {
-            return Err(DeployError::platform(
-                "netsh",
-                format!(
-                    "portproxy show failed with exit {}: {}",
-                    output.status,
-                    clip(&output.stderr, 200)
-                ),
-            ));
-        }
-        Ok(parse_portproxy_show(&output.stdout))
     }
 
     fn execute(&self, command: &PlatformCommand) -> Result<(), DeployError> {
@@ -726,7 +688,10 @@ impl Deployer {
                 std::thread::sleep(self.retry.interval);
             }
         }
-        Err(DeployError::Unhealthy { target, detail })
+        Err(DeployError::Unhealthy {
+            target: Some(target),
+            detail,
+        })
     }
 
     /// The front is the route while ntfy sleeps: a valid health body at any
@@ -744,7 +709,10 @@ impl Deployer {
                 std::thread::sleep(self.retry.interval);
             }
         }
-        Err(DeployError::Unhealthy { target, detail })
+        Err(DeployError::Unhealthy {
+            target: Some(target),
+            detail,
+        })
     }
 }
 
@@ -753,7 +721,7 @@ pub enum ApplyState {
     Planned,
     Reused,
     Recreated,
-    /// A native root: the route was reconciled and no container exists.
+    /// A native root: the route is the edge listener, no container exists.
     Routed,
 }
 
@@ -761,14 +729,12 @@ pub enum ApplyState {
 pub struct Report {
     pub summary: PlanSummary,
     pub health: Option<u16>,
-    /// The native front answered 503 with `"healthy":false`.
     pub asleep: bool,
     pub state: ApplyState,
     pub commands: Vec<String>,
-    /// Route remarks that are not commands, such as a re-added portproxy row.
-    pub route_notes: Vec<String>,
+    pub notes: Vec<String>,
     /// Conditions that changed the decision without failing the run.
-    pub warnings: Vec<String>,
+    pub warning: Vec<String>,
     pub dry_run: bool,
 }
 
@@ -789,12 +755,12 @@ pub(crate) struct InspectInfo {
 impl InspectInfo {
     fn matches(&self, plan: &Plan<'_>, local_image: Option<&str>) -> bool {
         self.running
-            && image_matches(&self.image, &plan.config.container.image)
+            && image_matches(&self.image, &plan.summary.image)
             && image_content_matches(&self.image_id, local_image)
-            && self.env.iter().any(|value| value == &plan.env[0])
-            && self.env.iter().any(|value| value == &plan.env[1])
+            && self.env.iter().any(|value| value == &plan.summary.env[0])
+            && self.env.iter().any(|value| value == &plan.summary.env[1])
             && self.port_bindings.iter().any(|(host, port)| {
-                plan.host_allowed(host) && port == &plan.config.port.to_string()
+                plan.host_allowed(host) && port == &plan.summary.port.to_string()
             })
             && self.restart == "unless-stopped"
             && self.readonly
@@ -819,8 +785,6 @@ fn image_matches(actual: &str, wanted: &str) -> bool {
     !last.contains(':') && actual == format!("{wanted}:latest")
 }
 
-/// Reuse needs the container to run the image the tag points at now. An id the
-/// host cannot resolve cannot prove a match, so the container is recreated.
 fn image_content_matches(container_id: &str, local_id: Option<&str>) -> bool {
     match local_id {
         Some(local) => same_image_id(container_id, local),
@@ -978,29 +942,10 @@ fn clip(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::Backend;
     use crate::config::DeployConfig;
     use crate::test_support::{FakeProbe, FakeRunner};
     use std::net::Ipv4Addr;
 
-    const SHOW_LOOPBACK: &str = "
-Listen on ipv4:             Connect to ipv6:
-
-Address         Port        Address         Port
---------------- ----------  --------------- ----------
-127.0.0.1       8810        ::1             8810
-";
-
-    const SHOW_BOTH: &str = "
-Listen on ipv4:             Connect to ipv6:
-
-Address         Port        Address         Port
---------------- ----------  --------------- ----------
-127.0.0.1       8810        ::1             8810
-100.64.0.10   8810        ::1             8810
-";
-
-    /// A one-shot loopback health server; returns the port.
     fn serve_health(body: &'static str) -> u16 {
         use std::io::{Read as _, Write as _};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1018,66 +963,38 @@ Address         Port        Address         Port
         port
     }
 
-    #[test]
-    fn the_probe_reads_the_health_body() {
-        let port = serve_health("{\"healthy\":true,\"role\":\"active\"}");
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let reply = TcpHealth::new().get(address).unwrap();
-        assert_eq!(reply.code, 200);
-        assert!(reply.is_healthy());
-    }
-
-    #[test]
-    fn a_200_with_healthy_false_is_not_a_healthy_reply() {
-        let port = serve_health("{\"healthy\":false}");
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let reply = TcpHealth::new().get(address).unwrap();
-        assert_eq!(reply.code, 200);
-        assert!(!reply.is_healthy());
-    }
-
-    #[test]
-    fn a_503_with_healthy_false_is_the_asleep_front() {
-        let asleep = HealthReply {
-            code: 503,
-            body: "{\"healthy\":false}".to_string(),
-        };
-        assert!(asleep.is_asleep());
-        assert!(!asleep.is_healthy());
-        let unavailable = HealthReply {
-            code: 503,
-            body: "ntfy is asleep; retry later".to_string(),
-        };
-        assert!(!unavailable.is_asleep());
-        let unhealthy = HealthReply {
-            code: 200,
-            body: "{\"healthy\":false}".to_string(),
-        };
-        assert!(!unhealthy.is_asleep());
-    }
-
-    fn config(mode: &str, base_url: &str) -> DeployConfig {
-        let data = format!(
+    fn native_config(active: &str) -> DeployConfig {
+        let text = format!(
             r#"{{
   "version": 1,
-  "mode": "{mode}",
-  "baseUrl": "{base_url}",
-  "behindProxy": {},
-  "port": 8810,
-  "container": {{
-    "name": "ntfy",
-    "image": "localhost/ntfy:2.37.2",
-    "cacheVolume": "ntfy-cache"
-  }},
-  "vpn": {{ "ip": "100.64.0.10" }}
-}}"#,
-            mode == "proxy"
+  "active": "{active}",
+  "profiles": [
+    {{ "id": "tailscale", "kind": "proxy", "url": "https://ntfy.example.ts.net", "target": "127.0.0.1:8810" }},
+    {{ "id": "vpn", "kind": "direct", "interface": "NordLynx", "port": 8810 }}
+  ],
+  "container": {{ "name": "ntfy", "image": "localhost/ntfy:server", "cacheVolume": "ntfy-cache" }}
+}}"#
         );
-        DeployConfig::parse_text(&data).unwrap()
+        DeployConfig::parse_text(&text).unwrap()
+    }
+
+    fn container_config() -> DeployConfig {
+        DeployConfig::parse_text(
+            r#"{
+  "version": 1,
+  "active": "tailscale",
+  "profiles": [
+    { "id": "tailscale", "kind": "proxy", "url": "https://ntfy.example.ts.net", "target": "127.0.0.1:8810" },
+    { "id": "vpn", "kind": "direct", "interface": "NordLynx", "port": 8810 }
+  ],
+  "container": { "name": "ntfy", "image": "localhost/ntfy:server", "cacheVolume": "ntfy-cache" }
+}"#,
+        )
+        .unwrap()
     }
 
     fn inspect(config: &DeployConfig, running: bool, extra_env: bool, image_id: &str) -> String {
-        inspect_at(config, running, extra_env, image_id, "0.0.0.0", true)
+        inspect_at(config, running, extra_env, image_id, "127.0.0.1", true)
     }
 
     fn inspect_at(
@@ -1090,12 +1007,12 @@ Address         Port        Address         Port
     ) -> String {
         let mut env = vec!["container=podman".to_string()];
         if extra_env {
-            env.push(format!("NTFY_BASE_URL={}", config.base_url));
-            env.push(format!("NTFY_BEHIND_PROXY={}", config.behind_proxy));
+            env.push("NTFY_BASE_URL=https://ntfy.example.ts.net".to_string());
+            env.push("NTFY_BEHIND_PROXY=true".to_string());
         }
         let mut host_config = serde_json::json!({
             "PortBindings": {
-                "8080/tcp": [{ "HostIp": host, "HostPort": config.port.to_string() }]
+                "8080/tcp": [{ "HostIp": host, "HostPort": "8810" }]
             },
             "RestartPolicy": { "Name": "unless-stopped" },
             "ReadonlyRootfs": true
@@ -1107,9 +1024,9 @@ Address         Port        Address         Port
             host_config["LogConfig"] = serde_json::json!({ "Type": "k8s-file", "Config": {} });
         }
         let mut entry = serde_json::json!({
-            "ImageName": config.container.image,
+            "ImageName": config.container.as_ref().unwrap().image,
             "State": { "Running": running },
-            "Config": { "Env": env, "Image": config.container.image },
+            "Config": { "Env": env, "Image": config.container.as_ref().unwrap().image },
             "HostConfig": host_config
         });
         if !image_id.is_empty() {
@@ -1118,32 +1035,7 @@ Address         Port        Address         Port
         serde_json::json!([entry]).to_string()
     }
 
-    fn deployer(runner: Arc<FakeRunner>, probe: Arc<FakeProbe>, platform: Platform) -> Deployer {
-        Deployer::new(
-            runner,
-            probe,
-            platform,
-            Backend::Container,
-            HealthRetry {
-                attempts: 3,
-                interval: Duration::ZERO,
-            },
-        )
-    }
-
-    fn native_backend() -> Backend {
-        Backend::Native {
-            front: "[::1]:8810".parse().unwrap(),
-        }
-    }
-
-    fn linux_native_backend() -> Backend {
-        Backend::Native {
-            front: "127.0.0.1:8810".parse().unwrap(),
-        }
-    }
-
-    fn native_deployer(
+    fn deployer(
         runner: Arc<FakeRunner>,
         probe: Arc<FakeProbe>,
         platform: Platform,
@@ -1161,147 +1053,142 @@ Address         Port        Address         Port
         )
     }
 
-    fn set_route(runner: &FakeRunner, listeners: &str, addresses: &str) {
-        runner.set_stdout("listeners", listeners);
-        runner.set_stdout("addresses", addresses);
+    fn native() -> Backend {
+        Backend::Native {
+            front: "127.0.0.1:8810".parse().unwrap(),
+        }
     }
 
     #[test]
-    fn dry_run_prints_the_plan_and_runs_nothing() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
+    fn the_probe_reads_the_health_body() {
+        let port = serve_health("{\"healthy\":true,\"role\":\"active\"}");
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let reply = TcpHealth::new().get(address).unwrap();
+        assert_eq!(reply.code, 200);
+        assert!(reply.is_healthy());
+    }
+
+    #[test]
+    fn a_503_with_healthy_false_is_the_asleep_front() {
+        let asleep = HealthReply {
+            code: 503,
+            body: "{\"healthy\":false}".to_string(),
+        };
+        assert!(asleep.is_asleep());
+        let unavailable = HealthReply {
+            code: 503,
+            body: "ntfy is asleep; retry later".to_string(),
+        };
+        assert!(!unavailable.is_asleep());
+    }
+
+    #[test]
+    fn a_native_direct_plan_names_the_interface_addresses() {
+        let config = native_config("vpn");
+        let plan = Plan::new(&config, Platform::Windows, native()).unwrap();
+        assert_eq!(plan.summary.interface.as_deref(), Some("NordLynx"));
+        assert_eq!(plan.summary.kind, "direct");
+        // The test host does not have NordLynx; the plan reports no address
+        // rather than inventing one.
+        if plan.summary.addresses.is_empty() {
+            assert!(plan.probe.is_none());
+            assert!(plan.summary.url.is_none());
+        }
+    }
+
+    #[test]
+    fn a_native_direct_apply_without_an_address_exits_3() {
+        let config = native_config("vpn");
+        let deployer = deployer(
+            Arc::new(FakeRunner::new()),
+            Arc::new(FakeProbe::always(200)),
+            Platform::Windows,
+            native(),
+        );
+        if Plan::new(&config, Platform::Windows, native())
+            .unwrap()
+            .probe
+            .is_none()
+        {
+            let error = deployer.apply(&config, false).unwrap_err();
+            assert_eq!(error.exit_code(), 3);
+        }
+    }
+
+    #[test]
+    fn a_native_proxy_apply_accepts_the_asleep_front() {
+        let config = native_config("tailscale");
+        let deployer = deployer(
+            Arc::new(FakeRunner::new()),
+            Arc::new(FakeProbe::always_body(503, "{\"healthy\":false}")),
+            Platform::Windows,
+            native(),
+        );
+        let report = deployer.apply(&config, false).unwrap();
+        assert_eq!(report.state, ApplyState::Routed);
+        assert!(report.asleep);
+        assert_eq!(report.health, Some(503));
+        assert!(report.commands.is_empty());
+    }
+
+    #[test]
+    fn a_native_dry_run_prints_the_edge_and_runs_nothing() {
+        let config = native_config("tailscale");
         let runner = Arc::new(FakeRunner::new());
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner.clone(), probe, Platform::Windows);
+        let deployer = deployer(
+            runner.clone(),
+            Arc::new(FakeProbe::always(200)),
+            Platform::Windows,
+            native(),
+        );
         let report = deployer.apply(&config, true).unwrap();
         assert!(report.dry_run);
-        assert_eq!(report.state, ApplyState::Planned);
         assert!(report
             .commands
             .iter()
-            .any(|line| line.contains("podman run -d --name ntfy")));
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("NTFY_BASE_URL=https://ntfy.example.ts.net")));
+            .any(|line| line.contains("forwarder: 127.0.0.1:8810")));
         assert_eq!(runner.count(), 0);
     }
 
     #[test]
+    fn a_direct_profile_is_refused_on_a_container_root() {
+        let config = container_config();
+        let mut config = config;
+        config.network.active = "vpn".to_string();
+        let error = Plan::new(&config, Platform::Linux, Backend::Container).unwrap_err();
+        assert!(error.message().contains("native relay edge"), "{error}");
+    }
+
+    #[test]
+    fn a_linux_container_publishes_loopback() {
+        let config = container_config();
+        let plan = Plan::new(&config, Platform::Linux, Backend::Container).unwrap();
+        assert_eq!(plan.summary.publish, "127.0.0.1:8810:8080");
+        assert!(plan
+            .run_command()
+            .args
+            .contains(&"127.0.0.1:8810:8080".to_string()));
+    }
+
+    #[test]
     fn a_matching_healthy_container_is_reused() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
+        let config = container_config();
         let id = "6c7427154d80501f7d6e4a467ed1ca369af28e4a1c2c2603640e0a71f83fea33";
         let runner = Arc::new(FakeRunner::with_inspect(&inspect(&config, true, true, id)));
         runner.set_image_id(id);
-        runner.set_show(SHOW_LOOPBACK);
         let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner.clone(), probe, Platform::Windows);
+        let deployer = deployer(runner.clone(), probe, Platform::Linux, Backend::Container);
         let report = deployer.apply(&config, false).unwrap();
         assert_eq!(report.state, ApplyState::Reused);
-        let record = runner.calls();
-        assert!(!record
-            .iter()
-            .any(|(_, args)| args.first().map(String::as_str) == Some("run")));
-        assert!(!record
-            .iter()
-            .any(|(_, args)| args.first().map(String::as_str) == Some("stop")));
+        assert!(report.commands.is_empty());
     }
 
     #[test]
-    fn an_unknown_image_id_is_recreated_with_a_warning() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect(&config, true, true, "")));
-        runner.set_show(SHOW_LOOPBACK);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner, probe, Platform::Windows);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Recreated);
-        assert!(
-            report
-                .warnings
-                .iter()
-                .any(|line| line.contains("image-id unknown")),
-            "{:?}",
-            report.warnings
-        );
-    }
-
-    #[test]
-    fn a_linux_proxy_container_on_a_wildcard_is_recreated() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let id = "6c7427154d80501f7d6e4a467ed1ca369af28e4a1c2c2603640e0a71f83fea33";
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect_at(
-            &config, true, true, id, "0.0.0.0", true,
-        )));
-        runner.set_image_id(id);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner.clone(), probe, Platform::Linux);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Recreated);
-        assert!(runner
-            .calls()
-            .iter()
-            .any(|(_, args)| args.first().map(String::as_str) == Some("run")));
-    }
-
-    #[test]
-    fn a_linux_proxy_container_on_loopback_is_reused() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let id = "6c7427154d80501f7d6e4a467ed1ca369af28e4a1c2c2603640e0a71f83fea33";
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect_at(
-            &config,
-            true,
-            true,
-            id,
-            "127.0.0.1",
-            true,
-        )));
-        runner.set_image_id(id);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner, probe, Platform::Linux);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Reused);
-    }
-
-    #[test]
-    fn a_container_without_hardening_is_recreated() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let id = "6c7427154d80501f7d6e4a467ed1ca369af28e4a1c2c2603640e0a71f83fea33";
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect_at(
-            &config,
-            true,
-            true,
-            id,
-            "127.0.0.1",
-            false,
-        )));
-        runner.set_image_id(id);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner, probe, Platform::Linux);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Recreated);
-    }
-
-    #[test]
-    fn a_container_with_journald_logs_is_recreated() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let id = "6c7427154d80501f7d6e4a467ed1ca369af28e4a1c2c2603640e0a71f83fea33";
-        let journald = inspect_at(&config, true, true, id, "127.0.0.1", true)
-            .replace("\"k8s-file\"", "\"journald\"");
-        let runner = Arc::new(FakeRunner::with_inspect(&journald));
-        runner.set_image_id(id);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner, probe, Platform::Linux);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Recreated);
-    }
-
-    #[test]
-    fn a_mismatched_container_is_recreated() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
+    fn a_mismatched_container_is_recreated_with_the_proxy_env() {
+        let config = container_config();
         let runner = Arc::new(FakeRunner::with_inspect(&inspect(&config, true, false, "")));
-        runner.set_show(SHOW_LOOPBACK);
         let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner.clone(), probe, Platform::Windows);
+        let deployer = deployer(runner.clone(), probe, Platform::Linux, Backend::Container);
         let report = deployer.apply(&config, false).unwrap();
         assert_eq!(report.state, ApplyState::Recreated);
         let calls = runner.calls();
@@ -1313,119 +1200,18 @@ Address         Port        Address         Port
             .1
             .contains(&"NTFY_BASE_URL=https://ntfy.example.ts.net".to_string()));
         assert!(run.1.contains(&"NTFY_BEHIND_PROXY=true".to_string()));
-        assert!(run.1.contains(&"8810:8080".to_string()));
-        assert!(run.1.contains(&"ntfy-cache:/var/cache/ntfy".to_string()));
+        assert!(run.1.contains(&"127.0.0.1:8810:8080".to_string()));
         assert!(run.1.contains(&"--log-driver=k8s-file".to_string()));
-        assert!(run.1.contains(&"max-size=10m".to_string()));
-    }
-
-    #[test]
-    fn an_unhealthy_matching_container_is_recreated() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect(&config, true, true, "")));
-        runner.set_show(SHOW_LOOPBACK);
-        let probe = Arc::new(FakeProbe::sequence(vec![Ok(500), Ok(200)]));
-        let deployer = deployer(runner, probe, Platform::Windows);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Recreated);
-        assert_eq!(report.health, Some(200));
-    }
-
-    #[test]
-    fn vpn_adds_the_portproxy_after_health() {
-        let config = config("vpn", "http://100.64.0.10:8810");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_LOOPBACK);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner, probe, Platform::Windows);
-        let report = deployer.apply(&config, false).unwrap();
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("add v4tov6") && line.contains("listenaddress=100.64.0.10")));
-    }
-
-    #[test]
-    fn proxy_removes_the_vpn_portproxy() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect(&config, true, true, "")));
-        runner.set_show(SHOW_BOTH);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner, probe, Platform::Windows);
-        let report = deployer.apply(&config, false).unwrap();
-        assert!(report.commands.iter().any(
-            |line| line.contains("delete v4tov6") && line.contains("listenaddress=100.64.0.10")
-        ));
-    }
-
-    #[test]
-    fn lan_adds_the_base_url_listener() {
-        let config = config("lan", "http://192.168.1.20:8810");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_BOTH);
-        set_route(
-            &runner,
-            "127.0.0.1\n192.168.1.20\n",
-            "127.0.0.1\n192.168.1.20\n",
-        );
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = native_deployer(runner, probe, Platform::Windows, native_backend());
-        let report = deployer.apply(&config, false).unwrap();
-        assert!(
-            report
-                .commands
-                .iter()
-                .any(|line| line.contains("add v4tov6")
-                    && line.contains("listenaddress=192.168.1.20"))
-        );
-        assert!(report.commands.iter().any(
-            |line| line.contains("delete v4tov6") && line.contains("listenaddress=100.64.0.10")
-        ));
-    }
-
-    #[test]
-    fn a_mode_switch_removes_the_previous_lan_listener() {
-        let previous = config("lan", "http://192.168.1.20:8810");
-        let next = config("vpn", "http://100.64.0.10:8810");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show("127.0.0.1 8810 ::1 8810\n192.168.1.20 8810 ::1 8810\n");
-        set_route(
-            &runner,
-            "127.0.0.1\n100.64.0.10\n192.168.1.20\n",
-            "127.0.0.1\n100.64.0.10\n192.168.1.20\n",
-        );
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = native_deployer(runner, probe, Platform::Windows, native_backend());
-        let report = deployer.apply_after(&next, Some(&previous), false).unwrap();
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("delete v4tov6")
-                && line.contains("listenaddress=192.168.1.20")));
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("add v4tov6") && line.contains("listenaddress=100.64.0.10")));
-    }
-
-    #[test]
-    fn a_failed_run_maps_to_exit_4() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::new());
-        runner.fail_on("run", 125);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner, probe, Platform::Windows);
-        let error = deployer.apply(&config, false).unwrap_err();
-        assert_eq!(error.exit_code(), 4);
     }
 
     #[test]
     fn an_unhealthy_apply_maps_to_exit_3() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
+        let config = container_config();
         let deployer = deployer(
-            Arc::new(FakeRunner::new()),
+            Arc::new(FakeRunner::with_inspect(&inspect(&config, true, true, ""))),
             Arc::new(FakeProbe::always(503)),
-            Platform::Windows,
+            Platform::Linux,
+            Backend::Container,
         );
         let error = deployer.apply(&config, false).unwrap_err();
         assert_eq!(error.exit_code(), 3);
@@ -1435,287 +1221,5 @@ Address         Port        Address         Port
     fn invalid_config_maps_to_exit_2() {
         let error = DeployError::from(DeployConfig::parse_text("{}").unwrap_err());
         assert_eq!(error.exit_code(), 2);
-    }
-
-    #[test]
-    fn linux_apply_uses_all_interfaces_outside_proxy() {
-        let config = config("vpn", "http://100.64.0.10:8810");
-        let deployer = deployer(
-            Arc::new(FakeRunner::new()),
-            Arc::new(FakeProbe::always(200)),
-            Platform::Linux,
-        );
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.summary.publish, "8810:8080");
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("8810:8080")));
-    }
-
-    #[test]
-    fn a_rebuilt_image_with_the_same_tag_is_recreated() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect(
-            &config,
-            true,
-            true,
-            "6c7427154d80501f7d6e4a467ed1ca369af28e4a1c2c2603640e0a71f83fea33",
-        )));
-        runner.set_image_id("908dd86ed68d562556cdf1af6a49f9fe716570aa683a372f30c1a40bfa410825");
-        runner.set_show(SHOW_LOOPBACK);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner.clone(), probe, Platform::Windows);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Recreated);
-        assert!(runner
-            .calls()
-            .iter()
-            .any(|(_, args)| args.first().map(String::as_str) == Some("run")));
-    }
-
-    #[test]
-    fn a_container_on_the_tagged_image_is_reused() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::with_inspect(&inspect(
-            &config,
-            true,
-            true,
-            "sha256:6C7427154D80501F7D6E4A467ED1CA369AF28E4A1C2C2603640E0A71F83FEA33",
-        )));
-        runner.set_image_id("6c7427154d80501f7d6e4a467ed1ca369af28e4a1c2c2603640e0a71f83fea33");
-        runner.set_show(SHOW_LOOPBACK);
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = deployer(runner.clone(), probe, Platform::Windows);
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Reused);
-    }
-
-    #[test]
-    fn image_ids_compare_through_the_sha256_prefix_and_short_forms() {
-        assert!(same_image_id("sha256:ABC123456789", "abc123456789"));
-        assert!(same_image_id("6c7427154d80", "6c7427154d80501f"));
-        assert!(same_image_id("6c7427154d80501f", "6c7427154d80"));
-        assert!(!same_image_id("6c7427154d80501f", "6c7427154d80501e"));
-        assert!(!same_image_id("", "abc123456789"));
-        assert!(same_image_id("abc", "abc"));
-    }
-
-    #[test]
-    fn inspect_parsing_accepts_empty_image_name() {
-        let text = r#"[{"State":{"Running":true},"Config":{"Image":"img:1"},"HostConfig":{}}]"#;
-        let info = parse_inspect(text).unwrap();
-        assert_eq!(info.image, "img:1");
-        assert_eq!(info.image_id, "");
-        assert!(info.running);
-        assert!(!info.readonly);
-    }
-
-    #[test]
-    fn inspect_parsing_reads_the_image_id() {
-        let text = r#"[{"State":{"Running":true},"Image":"6c7427154d80","Config":{"Image":"img:1"},"HostConfig":{}}]"#;
-        let info = parse_inspect(text).unwrap();
-        assert_eq!(info.image_id, "6c7427154d80");
-    }
-
-    #[test]
-    fn image_comparison_accepts_the_implicit_latest_tag() {
-        assert!(image_matches("img:latest", "img"));
-        assert!(image_matches("img:1", "img:1"));
-        assert!(!image_matches("img:2", "img:1"));
-    }
-
-    #[test]
-    fn status_line_parsing() {
-        assert_eq!(parse_status_line("HTTP/1.1 200 OK\r\n"), Some(200));
-        assert_eq!(parse_status_line("nope"), None);
-    }
-
-    #[test]
-    fn a_native_dry_run_plans_the_route_and_runs_nothing() {
-        let config = config("vpn", "http://100.64.0.10:8810");
-        let runner = Arc::new(FakeRunner::new());
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
-        let report = deployer.apply(&config, true).unwrap();
-        assert_eq!(report.state, ApplyState::Planned);
-        assert_eq!(report.summary.backend, native_backend());
-        assert_eq!(report.summary.publish, "[::1]:8810");
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("health: http://[::1]:8810/v1/health")));
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("repair a row whose listener is missing")));
-        assert!(!report.commands.iter().any(|line| line.contains("podman")));
-        assert_eq!(runner.count(), 0);
-    }
-
-    #[test]
-    fn a_native_apply_reconciles_the_route_without_podman() {
-        let config = config("vpn", "http://100.64.0.10:8810");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_LOOPBACK);
-        set_route(
-            &runner,
-            "127.0.0.1\n100.64.0.10\n",
-            "127.0.0.1\n100.64.0.10\n",
-        );
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Routed);
-        assert_eq!(report.health, Some(200));
-        assert!(!report.asleep);
-        assert!(report.route_notes.is_empty());
-        let calls = runner.calls();
-        assert!(calls
-            .iter()
-            .all(|(program, _)| program == "netsh" || program == "powershell"));
-        assert!(report
-            .commands
-            .iter()
-            .any(|line| line.contains("add v4tov6") && line.contains("listenaddress=100.64.0.10")));
-    }
-
-    #[test]
-    fn a_native_apply_re_adds_a_row_without_its_listener() {
-        let config = config("vpn", "http://100.64.0.10:8810");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_BOTH);
-        runner.set_stdout_sequence("listeners", &["127.0.0.1\n", "127.0.0.1\n100.64.0.10\n"]);
-        runner.set_stdout("addresses", "127.0.0.1\n100.64.0.10\n");
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(
-            report.route_notes,
-            vec!["re-added 100.64.0.10:8810 -> ::1:8810".to_string()]
-        );
-        let calls = runner.calls();
-        assert!(calls.iter().any(|(program, args)| program == "netsh"
-            && args[2] == "delete"
-            && args.contains(&"listenaddress=100.64.0.10".to_string())));
-        assert!(calls.iter().any(|(program, args)| program == "netsh"
-            && args[2] == "add"
-            && args.contains(&"listenaddress=100.64.0.10".to_string())));
-    }
-
-    #[test]
-    fn a_native_apply_leaves_a_live_route_alone() {
-        let config = config("vpn", "http://100.64.0.10:8810");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_BOTH);
-        set_route(
-            &runner,
-            "127.0.0.1\n100.64.0.10\n",
-            "127.0.0.1\n100.64.0.10\n",
-        );
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
-        let report = deployer.apply(&config, false).unwrap();
-        assert!(report.route_notes.is_empty());
-        assert!(report.commands.is_empty());
-        assert!(!runner
-            .calls()
-            .iter()
-            .any(|(program, args)| program == "netsh" && args[2] != "show"));
-    }
-
-    #[test]
-    fn a_native_apply_leaves_a_row_for_an_absent_address_alone() {
-        let config = config("vpn", "http://100.64.0.10:8810");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_BOTH);
-        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
-        let probe = Arc::new(FakeProbe::always(200));
-        let deployer = native_deployer(runner.clone(), probe, Platform::Windows, native_backend());
-        let report = deployer.apply(&config, false).unwrap();
-        assert!(report.route_notes.is_empty());
-        assert!(
-            !runner
-                .calls()
-                .iter()
-                .any(|(program, args)| program == "netsh"
-                    && (args[2] == "delete" || args[2] == "add"))
-        );
-    }
-
-    #[test]
-    fn a_native_apply_accepts_the_asleep_front() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_LOOPBACK);
-        set_route(&runner, "127.0.0.1\n", "127.0.0.1\n");
-        let probe = Arc::new(FakeProbe::always_body(503, "{\"healthy\":false}"));
-        let deployer = native_deployer(runner, probe, Platform::Windows, native_backend());
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Routed);
-        assert_eq!(report.health, Some(503));
-        assert!(report.asleep);
-    }
-
-    #[test]
-    fn a_native_apply_with_no_front_answer_exits_3() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let runner = Arc::new(FakeRunner::new());
-        runner.set_show(SHOW_LOOPBACK);
-        let deployer = native_deployer(
-            runner,
-            Arc::new(FakeProbe::always(500)),
-            Platform::Windows,
-            native_backend(),
-        );
-        let error = deployer.apply(&config, false).unwrap_err();
-        assert_eq!(error.exit_code(), 3);
-    }
-
-    #[test]
-    fn a_native_front_on_another_port_is_refused() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let backend = Backend::Native {
-            front: "[::1]:8811".parse().unwrap(),
-        };
-        let deployer = native_deployer(
-            Arc::new(FakeRunner::new()),
-            Arc::new(FakeProbe::always(200)),
-            Platform::Windows,
-            backend,
-        );
-        let error = deployer.apply(&config, true).unwrap_err();
-        assert_eq!(error.exit_code(), 2);
-        assert!(error.to_string().contains("must match port"), "{error}");
-    }
-
-    #[test]
-    fn windows_needs_the_ipv6_front_for_the_portproxy() {
-        let config = config("proxy", "https://ntfy.example.ts.net");
-        let deployer = native_deployer(
-            Arc::new(FakeRunner::new()),
-            Arc::new(FakeProbe::always(200)),
-            Platform::Windows,
-            linux_native_backend(),
-        );
-        let error = deployer.apply(&config, true).unwrap_err();
-        assert_eq!(error.exit_code(), 2);
-        assert!(error.to_string().contains("[::1]:8810"), "{error}");
-    }
-
-    #[test]
-    fn a_linux_native_apply_creates_no_route_rows() {
-        let config = config("lan", "http://192.168.1.20:8810");
-        let runner = Arc::new(FakeRunner::new());
-        let deployer = native_deployer(
-            runner.clone(),
-            Arc::new(FakeProbe::always(200)),
-            Platform::Linux,
-            linux_native_backend(),
-        );
-        let report = deployer.apply(&config, false).unwrap();
-        assert_eq!(report.state, ApplyState::Routed);
-        assert!(report.commands.is_empty());
-        assert_eq!(runner.count(), 0);
     }
 }

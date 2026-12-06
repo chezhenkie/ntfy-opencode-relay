@@ -11,11 +11,9 @@ struct RunnerState {
     calls: Vec<(String, Vec<String>)>,
     inspect: Option<String>,
     image_id: Option<String>,
-    show: String,
     failures: Vec<(String, i32)>,
     call_failures: Vec<(String, Vec<String>, i32)>,
     outputs: Vec<(String, String)>,
-    sequences: Vec<(String, VecDeque<String>)>,
     missing: Vec<String>,
 }
 
@@ -36,18 +34,8 @@ impl FakeRunner {
         runner
     }
 
-    pub fn with_show(text: &str) -> Self {
-        let runner = Self::new();
-        runner.set_show(text);
-        runner
-    }
-
     pub fn set_inspect(&self, text: &str) {
         self.state.lock().unwrap().inspect = Some(text.to_string());
-    }
-
-    pub fn set_show(&self, text: &str) {
-        self.state.lock().unwrap().show = text.to_string();
     }
 
     pub fn set_image_id(&self, id: &str) {
@@ -60,14 +48,6 @@ impl FakeRunner {
             .unwrap()
             .outputs
             .push((key.to_string(), text.to_string()));
-    }
-
-    /// Successive answers for one key; once the queue is empty the key falls
-    /// back to `set_stdout` and the built-in default.
-    pub fn set_stdout_sequence(&self, key: &str, values: &[&str]) {
-        let mut state = self.state.lock().unwrap();
-        let queue: VecDeque<String> = values.iter().map(|value| value.to_string()).collect();
-        state.sequences.push((key.to_string(), queue));
     }
 
     pub fn fail_on(&self, key: &str, status: i32) {
@@ -130,9 +110,6 @@ impl FakeRunner {
         if program == "podman" && args.first().map(String::as_str) == Some("inspect") {
             return "inspect".to_string();
         }
-        if program == "netsh" && args.get(2).map(String::as_str) == Some("show") {
-            return "show".to_string();
-        }
         args.first().cloned().unwrap_or_else(|| program.to_string())
     }
 }
@@ -176,19 +153,6 @@ impl CommandRunner for FakeRunner {
                 stderr: format!("fake {key} failure"),
             });
         }
-        let sequence = state
-            .sequences
-            .iter_mut()
-            .find(|(sequence_key, _)| sequence_key == &key);
-        if let Some((_, queue)) = sequence {
-            if let Some(text) = queue.pop_front() {
-                return Ok(CommandOutput {
-                    status: 0,
-                    stdout: text,
-                    stderr: String::new(),
-                });
-            }
-        }
         if let Some((_, text)) = state
             .outputs
             .iter()
@@ -214,11 +178,6 @@ impl CommandRunner for FakeRunner {
                     stderr: "no such container".to_string(),
                 }),
             },
-            "show" => Ok(CommandOutput {
-                status: 0,
-                stdout: state.show.clone(),
-                stderr: String::new(),
-            }),
             "image" => match &state.image_id {
                 Some(id) => Ok(CommandOutput {
                     status: 0,
@@ -258,10 +217,6 @@ impl FakeProbe {
 
     pub fn always_body(status: u16, body: &str) -> Self {
         Self::sequence_with_body(vec![Ok(status)], body)
-    }
-
-    pub fn sequence(replies: Vec<Result<u16, String>>) -> Self {
-        Self::sequence_with_body(replies, HEALTHY_BODY)
     }
 
     fn sequence_with_body(replies: Vec<Result<u16, String>>, body: &str) -> Self {

@@ -8,7 +8,7 @@ Healthcheck missing from the image: the build used the OCI format. Rebuild with 
 
 Container cannot bind port 80: the Windows machine is rootless. Keep the container port at 8080 and publish a high host port, or switch with `podman machine set --rootful`.
 
-The phone cannot reach the Windows container: check the actual listener. If it is `::1` only, a TLS terminator is the clean fix. If a portproxy is used, it must be `v4tov6` with `connectaddress=::1`; a v4tov4 rule to `127.0.0.1` gives connection reset.
+The phone cannot reach the Windows container: a container root is proxy-only, so the forwarder must target `[::1]:8810`. A portproxy row is retired; remove an old one once. Do not create a v4tov4 rule to `127.0.0.1`: `wslrelay` does not listen there and the connection resets.
 
 Do not add an inbound firewall rule for the private address. The VPN client's inbound rule already allows it. Adding another rule only widens the surface if the listener ever binds to other interfaces.
 

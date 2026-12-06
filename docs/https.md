@@ -1,38 +1,37 @@
 # 5. TLS front end and firewall surface
 
-The walkthrough applies a TLS terminator on the host that proxies to `127.0.0.1:8810`. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. The same steps apply to a native root, where the terminator reaches the relay front instead of the container.
+The walkthrough applies a TLS terminator on the host that proxies to the relay front on loopback. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. On a native root the terminator reaches the relay front; on a container root it reaches the published loopback binding through IPv6 loopback on Windows or plain loopback on Linux.
 
-## 5.1 What the switch changes (applied)
+## 5.1 What the switch changes
 
-Before:
-
-```
-client -> http://ntfy.example.ts.net:8810
-       -> portproxy 100.64.0.10:8810 -> [::1]:8810
-       -> container :8080
-```
-
-After:
+Before, on a direct profile:
 
 ```
-client -> https://ntfy.example.ts.net (443)
-       -> TLS terminator
-       -> http://127.0.0.1:8810 -> container :8080
+client -> http://<address>:8810
+       -> relay edge (interface address) -> 127.0.0.1:8811
+```
+
+After, on a proxy profile:
+
+```
+client -> https://<name> (443)
+       -> VPN client forwarder or TLS terminator
+       -> http://127.0.0.1:8810 (relay front) -> 127.0.0.1:8811
 ```
 
 Consequences:
 
-- The URL loses the port: `https://ntfy.example.ts.net`.
+- The URL loses the port: `https://<name>`.
 - WebSockets become `wss://` automatically.
-- `base-url` becomes the HTTPS name. A container root also sets `behind-proxy: true`; a native root keeps `behind-proxy: false`, because the front forwards bytes and adds no client header.
-- The VPN-facing portproxy is removed on apply; the loopback listener remains. `mode` keeps the detected VPN address in `vpn.ip` so apply knows which row it owns.
-- HTTP remains only on loopback between the terminator, the host, and the container.
+- `base-url` becomes the HTTPS name. A container root sets `behind-proxy: true`; a native root keeps `behind-proxy: false`, because the front forwards bytes and adds no client header.
+- The direct listener on the interface address is closed when the active profile becomes `proxy`; the loopback front stays.
+- HTTP remains only on loopback between the forwarder, the front, and ntfy.
 
 ## 5.2 Prerequisites
 
 - A DNS name that the phone resolves on the private network.
 - A certificate for that name, trusted by the phone.
-- A TLS terminator that listens on 443 and proxies to `http://127.0.0.1:8810`.
+- A forwarder or terminator that presents the name and reaches the loopback front. Tailscale Serve is one tested option; any client forwarder works.
 - No public exposure feature. The server stays inside the private network.
 
 A certificate for a private address is normally unavailable, so HTTPS requires the DNS name. The hostname is published in the Certificate Transparency ledger and cannot be removed; the message traffic stays private.
@@ -40,111 +39,105 @@ A certificate for a private address is normally unavailable, so HTTPS requires t
 Check the certificate before changing anything:
 
 ```powershell
-curl.exe -sS -o NUL -w "%{http_code}`n" https://ntfy.example.ts.net/
+curl.exe -sS -o NUL -w "%{http_code}`n" https://<name>/
 ```
 
 `200` means the terminator and the certificate are working. A TLS error means the name, certificate, or trust store does not match.
 
 ## 5.3 Enable and verify
 
-Windows:
+Tailscale Serve on Windows and Linux:
+
+```
+tailscale serve --bg --https=443 http://127.0.0.1:8810
+tailscale serve status
+```
+
+On Windows the front listens on `[::1]:8810`; use `http://[::1]:8810` as the target if the client rejects an IPv4 loopback target. A local terminator uses the same loopback target:
 
 ```
 terminator :443 -> http://127.0.0.1:8810
-curl.exe -sS https://ntfy.example.ts.net/v1/health
 ```
 
-If the terminator rejects an IPv6 literal target, keep the loopback listener. The minimal Windows portproxy is a loopback-only rule, `127.0.0.1:8810 -> [::1]:8810`. It adds no firewall rule and listens only on loopback. Elevated:
+Then check:
 
 ```powershell
-netsh interface portproxy add v4tov6 listenaddress=127.0.0.1 listenport=8810 connectaddress=::1 connectport=8810
-netsh interface portproxy show all
+curl.exe -sS https://<name>/v1/health
 ```
 
-Then point the terminator at `http://127.0.0.1:8810` and verify:
+No portproxy row is involved. A native root has no `wslrelay`; the relay front owns the loopback listener.
 
-```powershell
-curl.exe -sS https://ntfy.example.ts.net/v1/health
-```
+## 5.4 Profile changes
 
-A native root has no `wslrelay`: the relay front owns `[::1]:8810` and the terminator reaches it through the same loopback portproxy. On the container route, a terminator inside the Podman machine also removes `wslrelay` from the path.
-
-Ubuntu native and Podman:
-
-```
-terminator :443 -> http://127.0.0.1:8080   (native, or 8810 for Podman)
-```
-
-## 5.4 Config changes
-
-The deploy config switches to proxy mode:
-
-```json
-{
-  "version": 1,
-  "mode": "proxy",
-  "baseUrl": "https://ntfy.example.ts.net",
-  "behindProxy": true,
-  "port": 8810,
-  "container": {
-    "name": "ntfy",
-    "image": "localhost/ntfy:server",
-    "cacheVolume": "ntfy-cache"
-  }
-}
-```
+Switch to the proxy profile:
 
 ```powershell
 ntfy-deploy mode tailscale
 ntfy-deploy status
 ```
 
-`mode tailscale` rewrites `mode`, `baseUrl`, `behindProxy`, and `vpn.ip` (the detected address) in the existing `ntfy-deploy.json` from the detected MagicDNS name and applies it; the other keys keep their values. The file must already exist, because `mode` does not create it.
+The record becomes:
 
-The auth keys from [section 2.3](windows-podman.md#23-build-context) stay unchanged. The terminator ends TLS, so `baseUrl` must be the HTTPS name. On a container root `behindProxy: true` makes ntfy read the `X-Forwarded-For` header the terminator sets; without it, rate limiting and logs see `127.0.0.1` for every client. A native root keeps `behind-proxy: false`: the terminator reaches `front.listen`, and the front forwards bytes without adding a header, so logs see the front's loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
+```json
+{
+  "version": 1,
+  "active": "tailscale",
+  "profiles": [
+    {
+      "id": "tailscale",
+      "kind": "proxy",
+      "url": "https://<name>",
+      "target": "127.0.0.1:8810"
+    }
+  ]
+}
+```
+
+The target is the actual loopback front: `[::1]:8810` on a Windows native root, `127.0.0.1:8810` on Linux, and `[::1]:8810` on a Windows container root. The record must match the listener; `init` reads it from `ntfy-relay.json`.
+
+The auth keys from [section 2.3](windows-podman.md#23-build-context) stay unchanged. The terminator ends TLS, so the proxy `url` is the HTTPS name. On a container root `behind-proxy` makes ntfy read the `X-Forwarded-For` header the terminator sets; without it, rate limiting and logs see the forwarder's address. A native root keeps `behind-proxy: false`: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front's loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
 
 `ntfy.server` may carry a reverse-proxy path prefix, for example `https://host/notify/`. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use `/<topic>` under the same prefix, which must be preserved.
 
-The container is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. The image and the cache volume are unchanged, and the relay config and token are not touched. A native root rewrites `native/data/server.yml` with the base URL, keeps `behind-proxy: false`, and restarts only the ntfy child; the relay keeps running. On Ubuntu the same command applies; it publishes on all interfaces outside proxy mode and on loopback in proxy mode.
+A container root is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. A native root rewrites `native/data/server.yml` with the base URL, keeps `behind-proxy: false`, and restarts only the ntfy child; the relay keeps running.
 
-## 5.5 Remove the VPN-facing portproxy
+## 5.5 Remove an old VPN-facing portproxy
 
-Procedure, elevated, after the HTTPS checks pass:
+A root migrated from 0.7.4 can still carry the retired rows. Delete them once, elevated, before the new relay binds the interface address:
 
 ```powershell
-netsh interface portproxy delete v4tov6 listenaddress=100.64.0.10 listenport=8810
+netsh interface portproxy delete v4tov6 listenaddress=<old-address> listenport=8810
 netsh interface portproxy show all
 ```
 
-Expected: no entry for `100.64.0.10:8810`, only the loopback listener `127.0.0.1:8810 -> [::1]:8810`. The portproxy listens only on loopback and is not reachable from the private network. The VPN entry is never restored; it would expose the port outside loopback.
+Expected after the migration: no portproxy row remains. This is a one-time migration command, not part of a switch. The new tool never runs `netsh`.
 
 ## 5.6 Firewall surface after the switch
 
 No inbound rule is added, and none is needed:
 
-- The terminator accepts connections on the private interface and already has the client's inbound allow rule.
-- Nothing listens on the LAN or WAN address unless the private interface is the LAN.
-- The container port stays on loopback through `wslrelay`.
-- The deleted portproxy was the only Windows-side listener on `100.64.0.10:8810`.
-- The optional loopback listener listens only on `127.0.0.1`; it is not reachable from the private network or the LAN.
-- Access control is the private network itself, with the phone token as the only application credential. The terminator exposes only port 443.
+- The terminator or forwarder accepts connections on the private interface and already has the client's inbound allowance.
+- The relay edge opens no public listener for a proxy profile.
+- Nothing listens on the LAN or WAN address unless the active profile is a direct LAN profile.
+- Access control is the private network itself, with the phone token as the only application credential.
+- The front enforces its own connection cap and token check for a wake.
 
 Verify:
 
 ```powershell
-netsh interface portproxy show all
+Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess
 Get-NetTCPConnection -LocalPort 443 -State Listen
 Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory
 ```
 
-Expected: no portproxy entry for `100.64.0.10:8810`, a 443 listener on the private address only, and the private interface in the Private profile. If the interface flips to Public, the client's allow rule can stop matching; set it back to Private.
+Expected: a loopback listener on 8810, a 443 listener on the private address only, and the private interface in the Private profile. If the interface flips to Public, the client's allowance can stop matching; set it back to Private.
 
 ## 5.7 Verification checklist
 
 ```powershell
-curl.exe -sS https://ntfy.example.ts.net/v1/health
-curl.exe -sS -o NUL -w "web ui http=%{http_code}`n" https://ntfy.example.ts.net/
-curl.exe -sS -o NUL -w "https publish http=%{http_code}`n" -H "Authorization: Bearer <token>" -d "https publish test" https://ntfy.example.ts.net/ntfy-proj
+curl.exe -sS https://<name>/v1/health
+curl.exe -sS -o NUL -w "web ui http=%{http_code}`n" https://<name>/
+curl.exe -sS -o NUL -w "https publish http=%{http_code}`n" -H "Authorization: Bearer <token>" -d "https publish test" https://<name>/ntfy-proj
 ```
 
 Expected:
@@ -155,39 +148,30 @@ web ui http=200
 https publish http=200
 ```
 
-Phone: change the server URL to `https://ntfy.example.ts.net`, no port. The app reconnects with `wss://`. Publish again with the app backgrounded.
+Phone: change the server URL to `https://<name>`, no port. The app reconnects with `wss://`. Publish again with the app backgrounded.
 
 ## 5.8 Rollback
 
-Stop the terminator or remove its 443 listener. Then switch back with `ntfy-deploy mode nord` (or the target matching the VPN), or set the full deploy config by hand and run `ntfy-deploy apply`:
+Switch back to the direct profile:
 
-```json
-{
-  "version": 1,
-  "mode": "vpn",
-  "baseUrl": "http://100.64.0.10:8810",
-  "behindProxy": false,
-  "port": 8810,
-  "vpn": {
-    "ip": "100.64.0.10"
-  },
-  "container": {
-    "name": "ntfy",
-    "image": "localhost/ntfy:server",
-    "cacheVolume": "ntfy-cache"
-  }
-}
+```powershell
+ntfy-deploy mode nord
 ```
 
-On a container root the container is recreated with the HTTP base URL; on a native root the relay rewrites `server.yml` and restarts only its ntfy child. Apply restores the VPN portproxy row from `vpn.ip`. The old VPN URL works again.
+Or switch to the local network:
+
+```powershell
+ntfy-deploy mode lan
+```
+
+The record's `active` changes; the edge closes the loopback-only path and binds the direct interface address. The relay pid and the token do not change. There is no portproxy to restore and no elevated step.
 
 ## 5.9 Expected end state
 
-- The terminator answers `https://<name>` and forwards to `http://127.0.0.1:8810`.
-- Only the loopback portproxy remains; no VPN-facing entry.
-- `ntfy-deploy.json` has mode `proxy`, the HTTPS name and `behindProxy: true`, and the front or the container is healthy.
+- The forwarder answers `https://<name>` and forwards to the loopback front.
+- No portproxy row exists.
+- `ntfy-deploy.json` has an active `proxy` profile with the HTTPS name and the loopback target; `ntfy-deploy status` exits 0.
 - The phone uses the HTTPS name, because the certificate covers the name and not the private address.
 - A `wss://` subscribe and publish cycle works with the app backgrounded.
 - Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.
-- On reboot the private network client starts automatically; a native root starts ntfy with the relay, and a container root returns after `podman machine start`.
-- Ubuntu is unaffected: the terminator targets the published port directly, with the same deploy `baseUrl` and `behindProxy` values.
+- On reboot the private network client starts automatically; the relay's logon task starts the relay and its ntfy child.

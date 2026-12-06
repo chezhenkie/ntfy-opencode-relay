@@ -119,7 +119,7 @@ sudo loginctl enable-linger $USER
 systemctl --user enable --now podman-restart.service
 ```
 
-Unlike the Windows machine, rootless Podman on Linux binds published ports on all interfaces, so no portproxy is needed.
+A native root binds the direct profile's interface address with the relay edge; a container root publishes a loopback binding for a proxy profile. Neither path needs a portproxy or a firewall rule.
 
 Verify:
 

@@ -252,8 +252,35 @@ fn pid_is_relay(pid: u32, expected_exe: &str) -> bool {
 }
 
 /// `None` means the image could not be read; the caller must stay conservative.
+/// A protected process can refuse the full image query; its executable name is
+/// then read from a tool-help snapshot, which is enough to rule out a pid
+/// reused by an unrelated service.
 #[cfg(windows)]
 fn same_image(pid: u32, expected_exe: &str) -> Option<bool> {
+    if let Some(target) = full_image(pid) {
+        let current = std::env::current_exe().ok()?;
+        return Some(image_matches(
+            &target,
+            &current.to_string_lossy(),
+            expected_exe,
+        ));
+    }
+    let name = process_image_name(pid)?;
+    let expected_name = if expected_exe.is_empty() {
+        std::env::current_exe().ok().and_then(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+    } else {
+        Path::new(expected_exe)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    }?;
+    Some(name.eq_ignore_ascii_case(&expected_name))
+}
+
+#[cfg(windows)]
+fn full_image(pid: u32) -> Option<String> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -271,13 +298,42 @@ fn same_image(pid: u32, expected_exe: &str) -> Option<bool> {
     if ok == 0 {
         return None;
     }
-    let target = String::from_utf16_lossy(&buffer[..size as usize]);
-    let current = std::env::current_exe().ok()?;
-    Some(image_matches(
-        &target,
-        &current.to_string_lossy(),
-        expected_exe,
-    ))
+    Some(String::from_utf16_lossy(&buffer[..size as usize]))
+}
+
+/// The executable name from a process snapshot. Unlike `OpenProcess`, the
+/// snapshot can see a protected service such as a VPN daemon.
+#[cfg(windows)]
+fn process_image_name(pid: u32) -> Option<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+    let mut found = None;
+    let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) };
+    while ok != 0 {
+        if entry.th32ProcessID == pid {
+            let len = entry
+                .szExeFile
+                .iter()
+                .position(|value| *value == 0)
+                .unwrap_or(entry.szExeFile.len());
+            found = Some(String::from_utf16_lossy(&entry.szExeFile[..len]));
+            break;
+        }
+        ok = unsafe { Process32NextW(snapshot, &mut entry) };
+    }
+    unsafe {
+        CloseHandle(snapshot);
+    }
+    found
 }
 
 #[cfg(windows)]
@@ -362,6 +418,18 @@ mod tests {
         assert_eq!(acquire_lock(&path, pid, 1).unwrap(), Acquired::Yes);
         let _ = child.kill();
         let _ = child.wait();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_process_snapshot_names_this_image() {
+        let name = process_image_name(std::process::id()).expect("a snapshot entry for this pid");
+        let current = std::env::current_exe()
+            .unwrap()
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap();
+        assert_eq!(name.to_lowercase(), current.to_lowercase());
     }
 
     #[cfg(windows)]

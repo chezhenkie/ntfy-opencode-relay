@@ -1,9 +1,11 @@
-//! `ntfy-deploy`: switches the ntfy container between proxy, VPN, and LAN
-//! modes.
+//! `ntfy-deploy`: the network profile record, the container shape, and the
+//! install/remove host integration.
 //!
-//! The crate owns the deployment config, the container environment, and the
-//! Windows portproxy. It never touches the relay daemon, its config, or its
-//! token, and it reads no OpenCode file. Spec `docs/specsheet/10-deploy-mode.md`.
+//! The crate owns `ntfy-deploy.json` and the container environment. It never
+//! touches the relay daemon, its config, or its token, writes no host network
+//! state, and reads no OpenCode file. The network standard is
+//! `docs/specsheet/13-network-vpn-switching.md`; the request lifecycle is in
+//! `docs/specsheet/10-deploy-mode.md`.
 
 pub mod backend;
 pub mod config;
@@ -18,9 +20,9 @@ pub mod status;
 pub(crate) mod test_support;
 
 pub use backend::Backend;
-pub use config::{BaseUrl, ConfigError, DeployConfig, Mode};
+pub use config::{ConfigError, ContainerConfig, DeployConfig};
 pub use deploy::{DeployError, Deployer, HealthProbe, HealthReply, HealthRetry, Report, TcpHealth};
 pub use install::{install, remove, InstallPaths, InstallReport};
-pub use mode::{Choice, TailscaleStatus};
+pub use mode::Choice;
 pub use platform::Platform;
 pub use runner::{CommandOutput, CommandRunner, SystemRunner};

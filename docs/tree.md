@@ -65,13 +65,15 @@ ntfy-proj\
         Cargo.toml
         src\pin.rs, archive.rs, fetch.rs              ntfy pin, archive verify and extract
         src\server_config.rs                          server.yml renderer, base URL, attachment dir
-        src\child.rs, front.rs                        child supervisor, front listener, idle clock
+        src\child.rs, front.rs, network.rs            child supervisor, front listener, idle clock,
+                                                      profile record and interface resolution
       app\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
         src\main.rs, runner.rs, relay.rs              CLI, run loop, message handler
         src\supervisor.rs                             restart policy for the SSE and outbound tasks
         src\native.rs                                 native supervisor, wake gate, idle sleep, base-url watcher
+        src\edge.rs                                   interface-bound edge listener, follows the record
         src\mcp.rs                                    stdio MCP server and send_file tool
         tests\mcp.rs                                  spawned stdio handshake, tool contract, fake publish
         src\api_client.rs                             rediscovering OpenCode client
@@ -84,10 +86,11 @@ ntfy-proj\
       deploy\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
-        src\main.rs                                   ntfy-deploy apply|status|mode|init|install|remove CLI
-        src\config.rs, platform.rs                    deploy config rules, publish and portproxy plans
-        src\deploy.rs, status.rs, runner.rs           apply, health wait, status, command seam
-        src\mode.rs                                   interface detection, path menu, config write
+        src\main.rs                                   ntfy-deploy apply|status|mode|profile|init|install|remove CLI
+        src\config.rs                                 profile record plus container block
+        src\deploy.rs, status.rs, runner.rs           apply, health wait, profile status, command seam
+        src\mode.rs                                   init, profile menu, switch, profile edits
+        src\platform.rs                               Windows and Linux target names
         src\install.rs                                release placement, config defaults, tasks, units
       auth\
         Cargo.toml
@@ -121,7 +124,7 @@ ntfy-proj\
     windows-podman.md       Windows Podman route: machine, image, run
     ubuntu.md               native systemd and rootless Podman on Ubuntu
     network.md              private network, loopback binding, TLS terminator, base-url matrix
-    https.md                HTTPS switch, portproxy removal, firewall, rollback
+    https.md                HTTPS switch, forwarder check, firewall, rollback
     android.md              F-Droid client, WebSockets, battery, tests
     operations.md           lifecycle, tokens, startup check, notifications, relay, Rust smoke
     startup.md              check, start, stop and restart the host route, container and relay
@@ -139,7 +142,7 @@ ntfy-proj\
       07-reconnect-backfill.md    Rust-only event gap recovery
       08-comms-and-mcp.md         comms surfaces, MCP topology, shared crates
       09-permission-reply-routing.md  phone permission replies bound to the ask
-      10-deploy-mode.md               file ownership, relay root, VPN mode switch
+      10-deploy-mode.md               file ownership, relay root, profile record, container shape
       11-auth-bootstrap.md            one principal, wildcard row, token file
       12-control-path.md              loopback endpoint, topic edits, stop, ntfy-admin
       13-network-vpn-switching.md     no-entanglement standard: profiles, direct and proxy, no elevation
@@ -180,7 +183,7 @@ The workspace separates the harness-neutral relay from the OpenCode integration.
 
 - `core`: `SessionApi` and `PermissionApi`, the topic rule, config parsing, the state file, text budgets, and link safety. It knows no product name, HTTP route, or session id format.
 - `ntfy`: the ntfy wire: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.
-- `native`: the pinned ntfy binary, its archive pin and extraction, the rendered `server.yml`, the child supervisor and the front listener. It depends on no workspace crate.
+- `native`: the pinned ntfy binary, its archive pin and extraction, the rendered `server.yml`, the child supervisor, the front listener, and the network profile record and interface resolution. It depends on no workspace crate.
 - `inbound`: filter, dedupe, queue, routing, control engine, prompts, permission replies, inbox retention. It depends on the `core` traits, never on `opencode`.
 - `opencode`: the only harness crate today: API client, service registration and auth, event types, and the trait implementations. It is OpenCode-specific by design.
 - `app`: composition root: config gate, lock, log, discovery, SSE task, queue drain, CLI, `status`. It builds the OpenCode adapter and injects it into `inbound`.

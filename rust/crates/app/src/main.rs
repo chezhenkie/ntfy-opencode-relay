@@ -15,6 +15,7 @@ mod api_client;
 mod config_write;
 mod control_endpoint;
 mod discovery;
+mod edge;
 mod ensure;
 mod lock;
 mod logger;
