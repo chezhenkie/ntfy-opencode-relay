@@ -42,7 +42,7 @@ The route examples use a proxy profile and Tailscale Serve. For a direct profile
 
 ## Start
 
-At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Podman process; no console window opens. On a native root the relay starts its ntfy child and binds the active direct interface within a second, so the phone path returns with the relay. On a container root the machine is not started by any task, so after a reboot the phone path stays down until `podman machine start` runs; `ntfy-deploy apply` recreates the container once the machine is up. A container root is proxy-only: the VPN client's forwarder points at the published loopback binding. To start a container root by hand, in order:
+At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Podman process; no console window opens. On a native root the relay starts its ntfy child and binds the active direct interface within a second, so the phone path returns with the relay. The first direct bind on Windows may raise the OS firewall prompt for a per-program allow; decline it - the listener is private and the VPN client's peer rule carries the phone ([switching manual](switching-networks-user-manual.md), section 7). On a container root the machine is not started by any task, so after a reboot the phone path stays down until `podman machine start` runs; `ntfy-deploy apply` recreates the container once the machine is up. A container root is proxy-only: the VPN client's forwarder points at the published loopback binding. To start a container root by hand, in order:
 
 ```powershell
 podman machine start
