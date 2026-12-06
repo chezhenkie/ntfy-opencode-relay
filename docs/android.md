@@ -59,7 +59,7 @@ curl -H "Authorization: Bearer <token>" -H "Title: WS test" -d "websocket backgr
 
 ## 6.6 Troubleshooting
 
-"WebSocket not supported": wrong URL, TLS mismatch, or a proxy stripping the Upgrade headers. Test the same URL in the phone browser. With a TLS terminator in the path, check its status and the container log for the upgrade request.
+"WebSocket not supported": wrong URL, TLS mismatch, or a proxy stripping the Upgrade headers. Test the same URL in the phone browser. With a TLS terminator in the path, check its status and the ntfy log for the upgrade request: `native/data/ntfy.log` on a native root, `podman logs ntfy` on a container root.
 
 Delayed after the screen turns off: check the exact alarms permission, battery optimization, and the foreground notification. Also confirm the VPN is still connected; Android may pause it.
 

@@ -377,7 +377,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ol>
 <h2><span class="num">6</span>6.6 Troubleshooting</h2>
 <div class="rule"></div>
-<p>&quot;WebSocket not supported&quot;: wrong URL, TLS mismatch, or a proxy stripping the Upgrade headers. Test the same URL in the phone browser. With a TLS terminator in the path, check its status and the container log for the upgrade request.</p>
+<p>&quot;WebSocket not supported&quot;: wrong URL, TLS mismatch, or a proxy stripping the Upgrade headers. Test the same URL in the phone browser. With a TLS terminator in the path, check its status and the ntfy log for the upgrade request: <code>native/data/ntfy.log</code> on a native root, <code>podman logs ntfy</code> on a container root.</p>
 <p>Delayed after the screen turns off: check the exact alarms permission, battery optimization, and the foreground notification. Also confirm the VPN is still connected; Android may pause it.</p>
 <p>Battery drain on mobile data: expected with a persistent socket plus VPN. Prefer Wi-Fi, or accept FCM if battery outweighs the Google requirement.</p>
   </main>

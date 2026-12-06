@@ -23,7 +23,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 
 ## 2. Before you start
 
-- The relay is running and `curl.exe -sS http://127.0.0.1:8810/v1/health` answers `200`, or `503` with `"healthy":false` while ntfy sleeps. Both mean the front is up.
+- The relay is running and `curl.exe -sS http://[::1]:8810/v1/health` answers `200`, or `503` with `"healthy":false` while ntfy sleeps. Both mean the front is up. On Linux use `http://127.0.0.1:8810`.
 - Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.
 - `ntfy-deploy.json` exists in the relay root. `ntfy-deploy init` creates it once; `mode` and `profile` rewrite it.
 - The phone is on the same private network and you can reach its ntfy settings.
@@ -42,7 +42,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
       "id": "tailscale",
       "kind": "proxy",
       "url": "https://<name>.ts.net",
-      "target": "127.0.0.1:8810"
+      "target": "[::1]:8810"
     },
     {
       "id": "vpn",
@@ -60,7 +60,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 }
 ```
 
-`active` is the only field a switch changes. The target of a proxy profile is the front's loopback listener; the forwarder configured in the VPN client points there.
+`active` is the only field a switch changes. The target of a proxy profile is the front's loopback listener (`[::1]:8810` on Windows, `127.0.0.1:8810` on Linux); the forwarder configured in the VPN client points there.
 
 ## 4. Switch with the menu
 
@@ -72,7 +72,7 @@ The tool lists every profile and its current state:
 
 ```
 available profiles:
-1) tailscale  https://<name>.ts.net -> 127.0.0.1:8810
+1) tailscale  https://<name>.ts.net -> [::1]:8810  [forwarder]
 2) vpn        <vpn-interface>:8810 active  [<address>]
 3) lan        <lan-interface>:8810  [interface absent]
 
@@ -124,7 +124,7 @@ A VPN that gives the host an interface address uses a `direct` profile. A VPN cl
 
 ```powershell
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile add --id office --kind direct --interface <interface> --port 8810
-& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile add --id work --kind proxy --url https://<name> --target 127.0.0.1:8810
+& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile add --id work --kind proxy --url https://<name>
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile list
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile remove office
 ```
@@ -177,7 +177,7 @@ netsh interface portproxy delete v4tov6 listenaddress=<address> listenport=8810
 netsh interface portproxy show all
 ```
 
-This is a one-time migration from the old model, not a switch. The new tool never runs `netsh` and never asks for elevation. If a row still holds the port, the relay logs `edge: bind <address>: ...` and the profile stays unhealthy until the row is gone.
+This is a one-time migration from the old model, not a switch. The new tool never runs `netsh` and never asks for elevation. If a row still holds the port, the relay logs `edge: bind <address>: ...`; an old row can still answer health, so remove the row and let the edge rebind.
 
 ## 9. Check and roll back
 
@@ -185,7 +185,7 @@ This is a one-time migration from the old model, not a switch. The new tool neve
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-`status` prints the active profile, its URL, the interface and every current address (direct) or the target and forwarder state (proxy), and the application health. Exit 0 means the active profile is healthy; 3 means it is not; 2 is an invalid record; 4 is a platform failure. A direct profile with no current address prints `interface <name> has no current address`.
+`status` prints the active profile, its URL, the interface and every current address (direct) or the target and forwarder state (proxy), and the application health. Exit 0 means the active profile is healthy; 3 means it is not; 2 is an invalid record; 4 is a platform failure. A direct profile with no current address prints `note: interface <name> has no current address`.
 
 Rolling back is the same command with the other profile. The relay process, the token, and the topic do not change.
 

@@ -343,7 +343,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2><span class="num">2</span>2. Before you start</h2>
 <div class="rule"></div>
 <ul>
-<li>The relay is running and <code>curl.exe -sS http://127.0.0.1:8810/v1/health</code> answers <code>200</code>, or <code>503</code> with <code>&quot;healthy&quot;:false</code> while ntfy sleeps. Both mean the front is up.</li>
+<li>The relay is running and <code>curl.exe -sS http://[::1]:8810/v1/health</code> answers <code>200</code>, or <code>503</code> with <code>&quot;healthy&quot;:false</code> while ntfy sleeps. Both mean the front is up. On Linux use <code>http://127.0.0.1:8810</code>.</li>
 <li>Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.</li>
 <li><code>ntfy-deploy.json</code> exists in the relay root. <code>ntfy-deploy init</code> creates it once; <code>mode</code> and <code>profile</code> rewrite it.</li>
 <li>The phone is on the same private network and you can reach its ntfy settings.</li>
@@ -360,7 +360,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
       &quot;id&quot;: &quot;tailscale&quot;,
       &quot;kind&quot;: &quot;proxy&quot;,
       &quot;url&quot;: &quot;https://&lt;name&gt;.ts.net&quot;,
-      &quot;target&quot;: &quot;127.0.0.1:8810&quot;
+      &quot;target&quot;: &quot;[::1]:8810&quot;
     },
     {
       &quot;id&quot;: &quot;vpn&quot;,
@@ -376,13 +376,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
     }
   ]
 }</code></pre>
-<p><code>active</code> is the only field a switch changes. The target of a proxy profile is the front&#39;s loopback listener; the forwarder configured in the VPN client points there.</p>
+<p><code>active</code> is the only field a switch changes. The target of a proxy profile is the front&#39;s loopback listener (<code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux); the forwarder configured in the VPN client points there.</p>
 <h2><span class="num">4</span>4. Switch with the menu</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode</code></pre>
 <p>The tool lists every profile and its current state:</p>
 <pre><code>available profiles:
-1) tailscale  https://&lt;name&gt;.ts.net -&gt; 127.0.0.1:8810
+1) tailscale  https://&lt;name&gt;.ts.net -&gt; [::1]:8810  [forwarder]
 2) vpn        &lt;vpn-interface&gt;:8810 active  [&lt;address&gt;]
 3) lan        &lt;lan-interface&gt;:8810  [interface absent]
 
@@ -415,7 +415,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <div class="rule"></div>
 <p>A VPN that gives the host an interface address uses a <code>direct</code> profile. A VPN client that forwards a public name to loopback uses a <code>proxy</code> profile.</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile add --id office --kind direct --interface &lt;interface&gt; --port 8810
-&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile add --id work --kind proxy --url https://&lt;name&gt; --target 127.0.0.1:8810
+&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile add --id work --kind proxy --url https://&lt;name&gt;
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile list
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile remove office</code></pre>
 <p>The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only; switch to it with <code>mode &lt;id&gt;</code>.</p>
@@ -445,11 +445,11 @@ netsh advfirewall firewall show rule name=&quot;ntfy-relay.exe&quot;</code></pre
 <p>A 0.7.4 root may still have the retired Windows portproxy rows. The new edge binds the interface address directly, so delete the old rows once, elevated, before the new relay starts:</p>
 <pre><code class="language-powershell">netsh interface portproxy delete v4tov6 listenaddress=&lt;address&gt; listenport=8810
 netsh interface portproxy show all</code></pre>
-<p>This is a one-time migration from the old model, not a switch. The new tool never runs <code>netsh</code> and never asks for elevation. If a row still holds the port, the relay logs <code>edge: bind &lt;address&gt;: ...</code> and the profile stays unhealthy until the row is gone.</p>
+<p>This is a one-time migration from the old model, not a switch. The new tool never runs <code>netsh</code> and never asks for elevation. If a row still holds the port, the relay logs <code>edge: bind &lt;address&gt;: ...</code>; an old row can still answer health, so remove the row and let the edge rebind.</p>
 <h2><span class="num">9</span>9. Check and roll back</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
-<p><code>status</code> prints the active profile, its URL, the interface and every current address (direct) or the target and forwarder state (proxy), and the application health. Exit 0 means the active profile is healthy; 3 means it is not; 2 is an invalid record; 4 is a platform failure. A direct profile with no current address prints <code>interface &lt;name&gt; has no current address</code>.</p>
+<p><code>status</code> prints the active profile, its URL, the interface and every current address (direct) or the target and forwarder state (proxy), and the application health. Exit 0 means the active profile is healthy; 3 means it is not; 2 is an invalid record; 4 is a platform failure. A direct profile with no current address prints <code>note: interface &lt;name&gt; has no current address</code>.</p>
 <p>Rolling back is the same command with the other profile. The relay process, the token, and the topic do not change.</p>
 <h2><span class="num">10</span>10. When it fails</h2>
 <div class="rule"></div>

@@ -12,14 +12,14 @@ Each product owns its files. The relay root holds the relay config, token files,
 
 - One path only. No fallback reads, no dual config, no compatibility shim, no legacy path check.
 - The deploy tool reads no OpenCode file and calls no OpenCode endpoint.
-- `ntfy-deploy` writes no host network state: no route, portproxy row, firewall rule, task, service, registry entry or DNS record. It never elevates.
+- `ntfy-deploy` writes no host network state: no route, portproxy row, firewall rule or DNS record. It never elevates. The installer writes the one startup entry and the root variable; those are install state, not network state.
 
 ## Install root
 
 - Windows: the directory holding `ntfy-relay.exe`, by default `%LOCALAPPDATA%\ntfy-relay\` or the path in `NTFY_RELAY_HOME`.
 - Linux: the install directory holding the binary, for example `/opt/ntfy-relay`.
 - Override for staging and tests: `NTFY_RELAY_HOME`. A Windows install sets it to the install root; a Linux install leaves it unset and resolves the root as the binary's directory. Resolution is strict, and a missing root fails without a fallback.
-- No file in this root is tracked in git. Tokens are `0600` on Unix. On Windows the token, configs, and runtime file rely on the root's inherited per-user ACLs, so the root must sit under `%LOCALAPPDATA%`; `install` warns when it does not, and the `status` `acl` row names the root.
+- No file in this root is tracked in git. Tokens are `0600` on Unix. On Windows the token, configs, and runtime file rely on the root's inherited per-user ACLs, so the root must sit under `%LOCALAPPDATA%`; `install` warns when it does not, and the `ntfy-relay status` `acl` row names the root.
 
 Contents:
 
@@ -101,7 +101,7 @@ A switch is never started by the relay. The relay returns a validated plan with 
 - Build source: the tracked context holds the Dockerfile, `server.yml`, and `.dockerignore`. The Dockerfile is a standard one; Podman builds it directly, so there is no second builder file, and `--format docker` selects the image format that keeps the healthcheck. A build stage fetches the pinned ntfy release tarball and checks it against `NTFY_SHA256` before the binary enters a layer, so the tree holds no binary and no download step precedes the build. A version change updates `NTFY_VERSION` and `NTFY_SHA256` together.
 - Engine: the artifact is engine-neutral. The Dockerfile is standard, the saved archive is docker-archive, and either `podman load` or `docker load` restores the same `localhost/ntfy:server` tag. `ntfy-deploy` currently runs `podman`; `ntfy-relay status` and `tools\build-image.ps1` honor `NTFY_PODMAN_BIN`, and deploy does not. Docker is a manual route until engine detection and installation are designed (open-work 10.10).
 - Reference: `localhost/ntfy:server`, plus `:latest` as an alias. When a rebuild keeps the tag, the image-ID rule in `apply` replaces the container on the next run.
-- Distribution: no registry. A release ships one `docker save` archive per claimed architecture, named `ntfy-server-<ntfy version>-<arch>-docker-podman.tar` and carrying the `server` tag and `latest`.
+- Distribution: no registry. A release ships one `docker save` archive per claimed architecture, named `ntfy-server-<ntfy version>-x86_64-docker-podman.tar` and carrying the `server` tag and `latest`.
 - Architecture: amd64 is claimed, and the pinned base digest and release checksum name it. Another architecture needs its own base digest and release checksum, and ships only after a live run on that architecture.
 
 ## Profiles
@@ -133,7 +133,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 - A target selects that profile. An unknown name exits 2 and lists the ids. `nord` selects the record's `vpn` profile.
 - Writes `active` after proving the exact document parses, then waits for the phone-facing health answer and prints the phone URL.
 - `--dry-run` prints the document and the health plan and writes nothing.
-- The relay and its child are not restarted; the edge follows the record. No elevation and no host command.
+- The relay process and the front are not restarted; the ntfy child restarts when the base URL changes, and the edge follows the record. No elevation and no host command.
 
 `ntfy-deploy apply [--config <path>] [--dry-run]`
 
@@ -158,7 +158,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 ## Installer
 
-`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file and answers `running pid=<n>` to the final `ensure`, and `ntfy-auth apply` attaches the token without a restart.
+`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file and the final `ensure` prints `started pid=<n>` on a cold start or `running pid=<n>` when the relay is already live, and `ntfy-auth apply` attaches the token without a restart.
 
 A fresh root gets the native backend: `ntfy.server` on `127.0.0.1:8811`, an `ntfy.native` block naming the pinned binary and `native/data`, a loopback `front` listener, and an `ntfy-auth.json` with the `native` block. A root whose config already exists keeps it; `--migrate-native` is the explicit move from the container shape.
 

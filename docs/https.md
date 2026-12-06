@@ -46,17 +46,22 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://<name>/
 
 ## 5.3 Enable and verify
 
-Tailscale Serve on Windows and Linux:
+Tailscale Serve. The target is the relay front on the platform's loopback form:
 
 ```
+# Windows
+tailscale serve --bg --https=443 http://[::1]:8810
+
+# Linux
 tailscale serve --bg --https=443 http://127.0.0.1:8810
+
 tailscale serve status
 ```
 
-On Windows the front listens on `[::1]:8810`; use `http://[::1]:8810` as the target if the client rejects an IPv4 loopback target. A local terminator uses the same loopback target:
+A local terminator uses the same target:
 
 ```
-terminator :443 -> http://127.0.0.1:8810
+terminator :443 -> http://[::1]:8810
 ```
 
 Then check:
@@ -87,7 +92,7 @@ The record becomes:
       "id": "tailscale",
       "kind": "proxy",
       "url": "https://<name>",
-      "target": "127.0.0.1:8810"
+      "target": "[::1]:8810"
     }
   ]
 }
@@ -95,7 +100,7 @@ The record becomes:
 
 The target is the actual loopback front: `[::1]:8810` on a Windows native root, `127.0.0.1:8810` on Linux, and `[::1]:8810` on a Windows container root. The record must match the listener; `init` reads it from `ntfy-relay.json`.
 
-The auth keys from [section 2.3](windows-podman.md#23-build-context) stay unchanged. The terminator ends TLS, so the proxy `url` is the HTTPS name. On a container root `behind-proxy` makes ntfy read the `X-Forwarded-For` header the terminator sets; without it, rate limiting and logs see the forwarder's address. A native root keeps `behind-proxy: false`: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front's loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
+The auth keys from [operations 7.2](operations.md#72-auth-and-tokens) stay unchanged. The terminator ends TLS, so the proxy `url` is the HTTPS name. On a container root `behind-proxy` makes ntfy read the `X-Forwarded-For` header the terminator sets; without it, rate limiting and logs see the forwarder's address. A native root keeps `behind-proxy: false`: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front's loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
 
 `ntfy.server` may carry a reverse-proxy path prefix, for example `https://host/notify/`. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use `/<topic>` under the same prefix, which must be preserved.
 

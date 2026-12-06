@@ -70,7 +70,7 @@ rust/
 
 ## 5. Outbound design
 
-Subscribe with `types` set to the minimum: `session.text.ended`, `session.execution.*`, `session.status`, `permission.*`, `session.created`, `filesystem.changed`. Idle comes from `session.status` with type idle or from `session.execution.succeeded`. Deltas are not needed if `session.text.ended` carries the complete part text, which the outbound worker relies on.
+Subscribe with `types` set to the minimum: `session.created`, `session.deleted`, `session.status`, `session.execution.*`, `session.text.ended`, `filesystem.changed`, `permission.*`, `form.created`. Idle comes from `session.status` with type idle or from `session.execution.succeeded`. Deltas are not needed if `session.text.ended` carries the complete part text, which the outbound worker relies on.
 
 Mapping, carried over from patches 1 to 5:
 

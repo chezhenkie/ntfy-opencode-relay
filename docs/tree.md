@@ -6,7 +6,6 @@ ntfy-proj\
   CHANGELOG.md                    change list, versioned
   requirements.md                 host, network and client requirements
   AGENT-NOTES-NTFY.md             accepted decision record: standalone and managed shapes
-  relay-front-plan.md             native server and relay-front design record
   LICENSE                         MIT
   package.json                    type module, Node >= 20, tlds/links/secrets scripts
   rust\                           Rust workspace root
@@ -109,7 +108,7 @@ ntfy-proj\
     workflows\release.yml         patch bump, three targets, image, release, cleanup
     workflows\release-check.yml   stage and verify the archives without publishing
   release\
-    README-RELEASE.md.in          release notes template with case labels
+    README-RELEASE.md.in          release notes template: changes, assets, install, phone, checks
   docs\
     index.md                manual contents and scope
     index.html              site front page: diagram cards and a document table
@@ -121,15 +120,15 @@ ntfy-proj\
     switching-networks-user-manual.md  switching Tailscale, Nord Meshnet, and LAN
     zero-google.md          the three leak paths, and how each is disabled
     binaries.md             ntfy binaries and checksums
-    windows-podman.md       Windows Podman route: machine, image, run
-    ubuntu.md               native systemd and rootless Podman on Ubuntu
+    windows-podman.md       optional Windows container route: machine, image, run
+    ubuntu.md               relay install, and the optional container root on Ubuntu
     network.md              private network, loopback binding, TLS terminator, base-url matrix
     https.md                HTTPS switch, forwarder check, firewall, rollback
     android.md              F-Droid client, WebSockets, battery, tests
     operations.md           lifecycle, tokens, startup check, notifications, relay, Rust smoke
     startup.md              check, start, stop and restart the relay, child and container
     troubleshooting.md      symptom, cause, fix
-    open-work.md            remaining work before publication
+    open-work.md            remaining work and deferred items
     tree.md                 this file
     specsheet\
       00-overview.md              system overview and part index

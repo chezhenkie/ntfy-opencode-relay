@@ -379,7 +379,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li><code>phone</code>: the only principal since 0.14.0, with one row, <code>*</code> read-write. Any topic works from the phone; anonymous stays denied. The <code>admin</code> and <code>system</code> users and the per-topic rows were removed on 2026-11-18.</li>
 </ul>
-<p>Setup, no container rebuild, is <code>ntfy-auth apply</code> (<code>11-auth-bootstrap.md</code>). The equivalent commands are:</p>
+<p>Setup, no container rebuild, is <code>ntfy-auth apply</code> (<code>11-auth-bootstrap.md</code>). On a container root the equivalent commands are:</p>
 <pre><code class="language-powershell">podman exec -e &quot;NTFY_PASSWORD=&lt;random&gt;&quot; ntfy ntfy user add --role=user phone
 podman exec ntfy ntfy access phone &quot;*&quot; rw
 podman exec ntfy ntfy token add --label=owner phone</code></pre>
@@ -462,7 +462,7 @@ zip 7z tar gz</code></pre>
 <li>Serve <code>ntfy_send_file</code> from <code>ntfy-relay mcp</code>; the live registration is <code>mcp.servers.ntfy</code> with <code>codemode: false</code>.</li>
 <li>Input: <code>path</code> string, optional <code>message</code> string.</li>
 <li>Description: send a local file to the user&#39;s phone only when the user explicitly asks for it.</li>
-<li>Resolve relative paths against <code>ctx.location.directory</code>; reject paths outside the project canonical; reject non-regular files and files over 15 MB.</li>
+<li>Resolve relative paths against the process working directory; reject paths outside the project canonical; reject non-regular files and files over 15 MB.</li>
 <li>Project-confined is the contract: an absolute path outside the project canonical is rejected, including a Desktop or user-home path, and there is no configuration override.</li>
 <li>Publish with <code>oc-out,oc-manual</code>, title <code>&lt;project&gt; - &lt;filename&gt;</code>, message the optional text.</li>
 <li>Return a short success or failure string to the model. Never throw.</li>
@@ -588,7 +588,7 @@ zip 7z tar gz</code></pre>
 <li>Message time is at least now minus <code>replayWindowMinutes</code>, measured against the enqueue time (<code>receivedAt</code>), not the drain time, so a backlog does not make accepted messages stale.</li>
 <li>Message ID has not been processed.</li>
 </ul>
-<p>Reject silently with a debug log line. Keep a bounded processed set of the last 500 IDs per topic. The replay cursor (<code>lastProcessed</code>) advances only after a message is handled; a queue drop never moves it, so a dropped message can be replayed.</p>
+<p>Reject silently with a debug log line. Keep a bounded processed set of the last 500 IDs per topic. The replay cursor (<code>lastProcessed</code>) and the processed id are recorded once the message is accepted, before control or prompt delivery; a queue drop never moves the cursor, so a dropped message can be replayed.</p>
 <h3>6.6 State</h3>
 <p><code>~/.local/state/opencode/ntfy-relay-state.json</code>, now <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.json</code>:</p>
 <pre><code class="language-json">{
@@ -642,14 +642,14 @@ zip 7z tar gz</code></pre>
 <ul>
 <li>Use <code>attachment.url</code>, <code>attachment.name</code>, <code>attachment.size</code>.</li>
 <li>Download without a token, over HTTPS except on a loopback host. Cap at 15 MB and verify the size when present.</li>
-<li>Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the <code>ntfy.server</code> host or the deployment <code>baseUrl</code> host on every hop.</li>
+<li>Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the <code>ntfy.server</code> host or a host of the active profile (the <code>url</code> host for a proxy profile, an interface address for a direct profile) on every hop.</li>
 <li>Sanitize the name: basename only, strip control characters, keep <code>[A-Za-z0-9._-]</code>, limit to 120 characters, fallback <code>file-&lt;epoch ms&gt;</code>.</li>
 <li>Save to <code>&lt;project canonical&gt;/&lt;inboxDir&gt;/&lt;unix&gt;-&lt;name&gt;</code>. Create the directory.</li>
 <li>On collision, prefix with unix milliseconds.</li>
 <li>If download fails, publish an error push and do not send the prompt.</li>
 <li>The inbox directory is local working data. Add it to a global git ignore; do not edit project files automatically.</li>
-<li>Retention: prune <code>&lt;inboxDir&gt;</code> at startup and every 6 hours, deleting regular files whose name matches <code>^[0-9]{10}([0-9]{3})?-</code> and whose modification time is older than 7 days. Seven days clears the 72-hour server cache and attachment expiry with room for a paused multi-day session. Skip symlinks, directories, and anything that does not match the name pattern. Log one line per run with roots, removed count, and bytes; a per-root failure is logged and does not stop the relay.</li>
-<li>The Rust inbound path also holds a 200 MB per-project byte budget. At prune time and when a file arrives, the oldest matching <code>&lt;epoch&gt;-&lt;name&gt;</code> files are removed first; if the new file still does not fit, it publishes one error push and sends no prompt.</li>
+<li>Retention: prune <code>&lt;inboxDir&gt;</code> at startup and every 6 hours, deleting regular files whose name matches <code>^[0-9]{10}([0-9]{3})?-</code> and whose name epoch is older than 7 days (the modification time is the fallback). Seven days clears the 72-hour server cache and attachment expiry with room for a paused multi-day session. Skip symlinks, directories, and anything that does not match the name pattern. Log one line per run with roots, removed count, and bytes; a per-root failure is logged and does not stop the relay.</li>
+<li>The Rust inbound path also holds a 200 MB per-project byte budget. When a file arrives, the oldest matching <code>&lt;epoch&gt;-&lt;name&gt;</code> files are removed first; if the new file still does not fit, it publishes one error push and sends no prompt.</li>
 </ul>
 <h3>6.10 Permission replies</h3>
 <ul>
@@ -803,7 +803,7 @@ zip 7z tar gz</code></pre>
 </ol>
 <p>Rollback:</p>
 <ul>
-<li>Stop the relay. Outbound notifications continue.</li>
+<li>Stop the relay. Outbound notifications stop with it; the phone receives nothing until it is started again.</li>
 <li>Restore a previous <code>ntfy-relay.exe</code> build for the Rust path, or check out the last known good commit and rebuild. The deleted plugin and patch script are not restored.</li>
 <li>Auth changes are additive. A wiped token file is restored by <code>ntfy-auth apply</code>, and the phone token never changes, so the app stays as it is. Re-adding <code>system</code> and <code>admin</code> is not a rollback: it restores the dual-token model that was removed.</li>
 </ul>

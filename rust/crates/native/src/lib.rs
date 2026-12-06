@@ -2,7 +2,7 @@
 //! supervision and the relay's front listener.
 //!
 //! The relay owns the ntfy process. This crate has no CLI; `ntfy-relay` and
-//! `ntfy-deploy` call it. See `relay-front-plan.md`.
+//! `ntfy-deploy` call it.
 
 pub mod archive;
 pub mod child;

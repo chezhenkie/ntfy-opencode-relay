@@ -332,7 +332,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The server side alone is one command:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
 <p>Expected output names the active profile and URL, then <code>listener:</code> lines for a direct profile or a <code>forwarder:</code> line for a proxy profile, the health line (<code>health: 200</code>, or <code>health: 503 (asleep)</code> on a native front), and <code>status: ok</code>. Exit 3 means the active profile is not healthy: the interface has no current address, the listener does not answer, the forwarder does not accept a connection, or the application health is not a valid body. Exit 2 means the record or shape is invalid. Exit 4 means a platform command failed.</p>
-<p><code>ntfy-deploy status</code> resolves the active direct interface and probes each current address on the profile port; it opens a TCP connection to the proxy URL for a forwarder check. It runs no podman command on a native root and no netsh on any root. The relay&#39;s own health row uses <code>ntfy.server</code> from the relay config, which is loopback in the shipped config; <code>NTFY_HEALTH_URL</code> overrides that URL for the relay status report. Either check proves the server answers, not that the phone route works from the phone. Check the route by name with <code>curl.exe -sS https://&lt;private-dns-name&gt;/v1/health</code>.</p>
+<p><code>ntfy-deploy status</code> resolves the active direct interface and probes each current address on the profile port; it opens a TCP connection to the proxy URL for a forwarder check. It runs no podman command on a native root and no netsh on any root. The relay&#39;s own health row uses <code>front.listen</code> when configured, else <code>ntfy.server</code>; both are loopback in the shipped config, and <code>NTFY_HEALTH_URL</code> overrides the URL for the relay status report. Either check proves the server answers, not that the phone route works from the phone. Check the route by name with <code>curl.exe -sS https://&lt;private-dns-name&gt;/v1/health</code>.</p>
 <h2><span class="num">2</span>Check one layer</h2>
 <div class="rule"></div>
 <table><thead><tr><th>layer</th><th>check</th><th>expected</th></tr></thead><tbody>
@@ -346,7 +346,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>relay endpoint</td><td><code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-admin.exe&quot; status</code></td><td><code>pid:</code>, <code>started:</code>, the roots, and the live topics</td></tr>
 <tr><td>logon start</td><td><code>Get-ScheduledTask -TaskName ntfy-relay-startup</code></td><td><code>Ready</code></td></tr>
 </tbody></table>
-<p><code>ntfy-relay status</code> proves the process and the lock, not the subscription; <code>ntfy-admin status</code> proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock</code>, and its <code>pid</code> must match a running <code>ntfy-relay.exe run</code>. <code>run</code> exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as <code>relay already running with pid &lt;pid&gt;</code>; a startup failure exits 1 and a bad command exits 2. <code>ensure</code> prints <code>running pid=&lt;pid&gt;</code> and exits 0 instead of starting a second relay.</p>
+<p><code>ntfy-relay status</code> proves the process and the lock, not the subscription; <code>ntfy-admin status</code> proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file sits beside the state file under the install root (default <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock</code>), and its <code>pid</code> must match a running <code>ntfy-relay.exe run</code>. <code>run</code> exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as <code>relay already running with pid &lt;pid&gt;</code>; a startup failure exits 1 and a bad command exits 2. <code>ensure</code> prints <code>running pid=&lt;pid&gt;</code> and exits 0 instead of starting a second relay.</p>
 <p>The route examples use a proxy profile and Tailscale Serve. For a direct profile, check the interface address and the <code>listener:</code> line from <code>ntfy-deploy status</code>; see <a href="switching-networks-user-manual.html">switching networks</a>.</p>
 <h2><span class="num">3</span>Start</h2>
 <div class="rule"></div>
@@ -355,8 +355,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
 podman machine list --format &#39;{{.Running}}&#39;   # wait for true
 podman start ntfy                             # only after an explicit container stop
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-relay.exe&quot; ensure</code></pre>
-<p>The machine start restores the container through the <code>unless-stopped</code> policy and <code>podman-restart.service</code>; <code>podman start ntfy</code> is for a container that was stopped on purpose. If the container is gone, <code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; apply</code> recreates it from the record&#39;s active <code>proxy</code> profile and the container block in <code>ntfy-deploy.json</code>. Do not use a bare <code>podman run</code>: the image has no base URL and the container exits.</p>
-<p><code>ensure</code> is idempotent. It prints <code>running pid=&lt;n&gt;</code> and exits 0 when the lock names a live, subscribed relay; <code>starting pid=&lt;n&gt;</code> when the relay is alive but still waiting for its token; <code>disabled</code> when the config sets <code>enabled: false</code>, after it stops a live relay. Otherwise it starts the binary detached, prints <code>started pid=&lt;n&gt;</code> when the lock appears, and exits 1 with a FAIL line in <code>logs\relay-ensure.log</code> when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: two processes against one state file handle every phone message twice.</p>
+<p>The machine start restores the container through the <code>unless-stopped</code> policy and <code>podman-restart.service</code>; <code>podman start ntfy</code> is for a container that was stopped on purpose. If the container is gone, <code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; apply</code> recreates it from the record&#39;s active <code>proxy</code> profile and the container block in <code>ntfy-deploy.json</code>. Do not use a bare <code>podman run</code>: the image bakes no base URL, so push and attachment links are wrong. Use <code>apply</code> or compose with <code>NTFY_BASE_URL</code>.</p>
+<p><code>ensure</code> is idempotent. It prints <code>running pid=&lt;n&gt;</code> and exits 0 when the lock names a live, subscribed relay; <code>starting pid=&lt;n&gt;</code> when the relay is alive but still waiting for its token; <code>disabled</code> when the config sets <code>enabled: false</code>, after it stops a live relay. Otherwise it starts the binary detached, prints <code>started pid=&lt;n&gt;</code> when the lock appears, and exits 1 with a FAIL line in <code>logs\relay-ensure.log</code> when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: the lock rejects it with exit 4, and separate state files would give every phone message two handlers.</p>
 <p>The Tailscale service is Automatic and needs no manual start. <code>Start-Service Tailscale</code> is the recovery step, and it needs an elevated shell.</p>
 <h2><span class="num">4</span>Project topics</h2>
 <div class="rule"></div>
@@ -379,17 +379,17 @@ podman machine stop</code></pre>
 <p><code>podman stop ntfy</code> stops only the server; the relay keeps running and retries. <code>podman machine stop</code> shuts down WSL2, the container, and <code>wslrelay</code>, so stop the relay first. Stopping the private network client takes the phone route down as well; the direct edge reports the interface absent and rebinds when it returns. <code>Stop-Service Tailscale</code> needs an elevated shell.</p>
 <h2><span class="num">6</span>Managed installs</h2>
 <div class="rule"></div>
-<p>A managed root is supported. <code>ntfy-deploy install --no-autostart</code> removes the startup task or unit, writes <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json</code> with <code>{&quot;version&quot;:1,&quot;mode&quot;:&quot;managed&quot;}</code>, stops a live relay and does not start one; <code>ntfy-relay ensure</code> then prints <code>managed</code> and starts nothing. The manager runs <code>ntfy-relay.exe run</code> itself and stops it with <code>ntfy-admin stop</code> plus a 20-second grace. Plain <code>install</code> deletes the marker and restores the one startup entry, so the commands above stay the current path.</p>
+<p>A managed root is supported. <code>ntfy-deploy install --no-autostart</code> removes the startup task or unit, writes <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json</code> with <code>{&quot;version&quot;:1,&quot;mode&quot;:&quot;managed&quot;}</code>, stops a live relay and does not start one; <code>ntfy-relay ensure</code> then prints <code>managed</code> and starts nothing. The manager runs <code>ntfy-relay.exe run</code> itself and stops it with <code>ntfy-admin stop</code> plus a 15-second grace. Plain <code>install</code> deletes the marker and restores the one startup entry, so the commands above stay the current path.</p>
 <h2><span class="num">7</span>Restart</h2>
 <div class="rule"></div>
 <p>On a container root, restart a hung server with <code>podman restart ntfy</code>; a config or image change needs <code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; apply</code>, which recreates the container. A new relay binary or config needs <code>ntfy-admin stop</code> followed by <code>ntfy-relay.exe ensure</code>, or a re-run of <code>ntfy-deploy install</code> from the release folder. A token rotation restarts the relay through <code>tools\rotate-token.ps1 -RestartRelay</code>. After a reboot the logon task starts the relay; a native root starts ntfy with it and binds the active direct interface, and a container root&#39;s machine and container stay down until <code>podman machine start</code>.</p>
 <h2><span class="num">8</span>Ubuntu</h2>
 <div class="rule"></div>
-<p>Native ntfy with systemd:</p>
-<pre><code class="language-bash">systemctl status ntfy --no-pager
-sudo systemctl start ntfy
-sudo systemctl stop ntfy
-journalctl -u ntfy -f</code></pre>
+<p>Native relay:</p>
+<pre><code class="language-bash">systemctl --user status ntfy-relay-startup --no-pager
+systemctl --user start ntfy-relay-startup
+journalctl --user -u ntfy-relay-startup -f</code></pre>
+<p>The unit is a oneshot that runs <code>ensure</code>; stop the relay with <code>ntfy-admin stop</code>, not with the unit.</p>
 <p>Rootless Podman:</p>
 <pre><code class="language-bash">podman ps -a --filter name=^ntfy$
 podman start ntfy
@@ -400,7 +400,7 @@ podman logs --tail 50 ntfy</code></pre>
 <h2><span class="num">9</span>Logs</h2>
 <div class="rule"></div>
 <table><thead><tr><th>file</th><th>holds</th></tr></thead><tbody>
-<tr><td><code>logs\relay-ensure.log</code></td><td>one line per start or failed start through <code>ensure</code></td></tr>
+<tr><td><code>&lt;root&gt;\logs\relay-ensure.log</code></td><td>one line per start or failed start through <code>ensure</code></td></tr>
 <tr><td><code>logs\relay-stdout.log</code>, <code>logs\relay-stderr.log</code></td><td>the daemon&#39;s own output</td></tr>
 <tr><td><code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay.log</code></td><td>relay heartbeat, subscription, delivery, errors</td></tr>
 <tr><td><code>podman logs --tail 50 ntfy</code></td><td>server log</td></tr>

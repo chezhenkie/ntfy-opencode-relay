@@ -67,7 +67,7 @@ Users:
 
 - `phone`: the only principal since 0.14.0, with one row, `*` read-write. Any topic works from the phone; anonymous stays denied. The `admin` and `system` users and the per-topic rows were removed on 2026-11-18.
 
-Setup, no container rebuild, is `ntfy-auth apply` (`11-auth-bootstrap.md`). The equivalent commands are:
+Setup, no container rebuild, is `ntfy-auth apply` (`11-auth-bootstrap.md`). On a container root the equivalent commands are:
 
 ```powershell
 podman exec -e "NTFY_PASSWORD=<random>" ntfy ntfy user add --role=user phone
@@ -168,7 +168,7 @@ Explicit tool:
 - Serve `ntfy_send_file` from `ntfy-relay mcp`; the live registration is `mcp.servers.ntfy` with `codemode: false`.
 - Input: `path` string, optional `message` string.
 - Description: send a local file to the user's phone only when the user explicitly asks for it.
-- Resolve relative paths against `ctx.location.directory`; reject paths outside the project canonical; reject non-regular files and files over 15 MB.
+- Resolve relative paths against the process working directory; reject paths outside the project canonical; reject non-regular files and files over 15 MB.
 - Project-confined is the contract: an absolute path outside the project canonical is rejected, including a Desktop or user-home path, and there is no configuration override.
 - Publish with `oc-out,oc-manual`, title `<project> - <filename>`, message the optional text.
 - Return a short success or failure string to the model. Never throw.
@@ -312,7 +312,7 @@ Accept only when all are true:
 - Message time is at least now minus `replayWindowMinutes`, measured against the enqueue time (`receivedAt`), not the drain time, so a backlog does not make accepted messages stale.
 - Message ID has not been processed.
 
-Reject silently with a debug log line. Keep a bounded processed set of the last 500 IDs per topic. The replay cursor (`lastProcessed`) advances only after a message is handled; a queue drop never moves it, so a dropped message can be replayed.
+Reject silently with a debug log line. Keep a bounded processed set of the last 500 IDs per topic. The replay cursor (`lastProcessed`) and the processed id are recorded once the message is accepted, before control or prompt delivery; a queue drop never moves the cursor, so a dropped message can be replayed.
 
 ### 6.6 State
 
@@ -378,14 +378,14 @@ Observed 2026-11-08: the prompt renderer shows the attachment path itself, so th
 
 - Use `attachment.url`, `attachment.name`, `attachment.size`.
 - Download without a token, over HTTPS except on a loopback host. Cap at 15 MB and verify the size when present.
-- Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the `ntfy.server` host or the deployment `baseUrl` host on every hop.
+- Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) on every hop.
 - Sanitize the name: basename only, strip control characters, keep `[A-Za-z0-9._-]`, limit to 120 characters, fallback `file-<epoch ms>`.
 - Save to `<project canonical>/<inboxDir>/<unix>-<name>`. Create the directory.
 - On collision, prefix with unix milliseconds.
 - If download fails, publish an error push and do not send the prompt.
 - The inbox directory is local working data. Add it to a global git ignore; do not edit project files automatically.
-- Retention: prune `<inboxDir>` at startup and every 6 hours, deleting regular files whose name matches `^[0-9]{10}([0-9]{3})?-` and whose modification time is older than 7 days. Seven days clears the 72-hour server cache and attachment expiry with room for a paused multi-day session. Skip symlinks, directories, and anything that does not match the name pattern. Log one line per run with roots, removed count, and bytes; a per-root failure is logged and does not stop the relay.
-- The Rust inbound path also holds a 200 MB per-project byte budget. At prune time and when a file arrives, the oldest matching `<epoch>-<name>` files are removed first; if the new file still does not fit, it publishes one error push and sends no prompt.
+- Retention: prune `<inboxDir>` at startup and every 6 hours, deleting regular files whose name matches `^[0-9]{10}([0-9]{3})?-` and whose name epoch is older than 7 days (the modification time is the fallback). Seven days clears the 72-hour server cache and attachment expiry with room for a paused multi-day session. Skip symlinks, directories, and anything that does not match the name pattern. Log one line per run with roots, removed count, and bytes; a per-root failure is logged and does not stop the relay.
+- The Rust inbound path also holds a 200 MB per-project byte budget. When a file arrives, the oldest matching `<epoch>-<name>` files are removed first; if the new file still does not fit, it publishes one error push and sends no prompt.
 
 ### 6.10 Permission replies
 
@@ -545,7 +545,7 @@ Phase 4, lifecycle and docs:
 
 Rollback:
 
-- Stop the relay. Outbound notifications continue.
+- Stop the relay. Outbound notifications stop with it; the phone receives nothing until it is started again.
 - Restore a previous `ntfy-relay.exe` build for the Rust path, or check out the last known good commit and rebuild. The deleted plugin and patch script are not restored.
 - Auth changes are additive. A wiped token file is restored by `ntfy-auth apply`, and the phone token never changes, so the app stays as it is. Re-adding `system` and `admin` is not a rollback: it restores the dual-token model that was removed.
 

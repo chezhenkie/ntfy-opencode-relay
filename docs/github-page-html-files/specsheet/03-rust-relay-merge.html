@@ -386,7 +386,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">6</span>5. Outbound design</h2>
 <div class="rule"></div>
-<p>Subscribe with <code>types</code> set to the minimum: <code>session.text.ended</code>, <code>session.execution.*</code>, <code>session.status</code>, <code>permission.*</code>, <code>session.created</code>, <code>filesystem.changed</code>. Idle comes from <code>session.status</code> with type idle or from <code>session.execution.succeeded</code>. Deltas are not needed if <code>session.text.ended</code> carries the complete part text, which the outbound worker relies on.</p>
+<p>Subscribe with <code>types</code> set to the minimum: <code>session.created</code>, <code>session.deleted</code>, <code>session.status</code>, <code>session.execution.*</code>, <code>session.text.ended</code>, <code>filesystem.changed</code>, <code>permission.*</code>, <code>form.created</code>. Idle comes from <code>session.status</code> with type idle or from <code>session.execution.succeeded</code>. Deltas are not needed if <code>session.text.ended</code> carries the complete part text, which the outbound worker relies on.</p>
 <p>Mapping, carried over from patches 1 to 5:</p>
 <table><thead><tr><th>Event</th><th>Push</th></tr></thead><tbody>
 <tr><td><code>session.execution.succeeded</code></td><td>idle</td></tr>

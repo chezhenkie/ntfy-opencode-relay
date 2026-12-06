@@ -398,7 +398,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <table><thead><tr><th>outcome</th><th>action</th></tr></thead><tbody>
 <tr><td>2xx</td><td>remove record, ack decision</td></tr>
 <tr><td>404 or 409, or a 400 whose body says already answered/replied</td><td>remove record, ack <code>already answered in &lt;title&gt; (&lt;code&gt;)</code></td></tr>
-<tr><td>other 4xx</td><td>keep record, error push with the server text clipped to 200 bytes</td></tr>
+<tr><td>other 4xx</td><td>keep record, error push with the server text clipped to 200 characters</td></tr>
 <tr><td>5xx or transport error</td><td>keep record, error push; the user can retry</td></tr>
 </tbody></table>
 <p>A reply after a desktop answer therefore removes the record and acks <code>already answered in &lt;title&gt; (&lt;code&gt;)</code>, rather than naming another session as having no pending request.</p>
@@ -420,7 +420,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>permission.replied</code> removes the record by request id. This covers an answer given on the desktop after the push, and a rejection that races the push.</li>
 <li>The existing rule that a reply before the ask suppresses the push stays: the scheduler never publishes, so no record exists.</li>
 <li>Duplicate <code>permission.asked</code> events stay suppressed by the scheduler&#39;s known list; no duplicate record.</li>
-<li>Two asks in one session and two asks in different sessions are both first-class; the newest default and the codes disambiguate.</li>
+<li>Two asks in one session and two asks in different sessions are both first-class; a bare reply with several live records on the topic lists the codes and approves nothing, and a code selects one.</li>
 <li><code>/to</code> and <code>/auto</code> do not touch the registry.</li>
 <li>A removed record is remembered in memory for 15 minutes, at most 32 entries. A later phone reply for that request or code acks <code>already answered in &lt;title&gt; (&lt;code&gt;)</code>. Tombstones are not persisted; after a restart the server outcome still maps a dead ask to already answered.</li>
 </ul>
@@ -447,7 +447,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>Unit, fake adapter and fake permissions API:</p>
 <ul>
 <li>Registry: code allocation, collision extension, newest default, exact code, cap eviction, persist/load round trip, corrupt quarantine.</li>
-<li>Inbound: pinned session has no ask while another session does, reply resolves the other (the regression for this defect); two sessions two asks, default resolves the newest, code resolves the older; unknown code lists current codes; empty registry error has no session name; already-answered mapping; transient 5xx keeps the record.</li>
+<li>Inbound: pinned session has no ask while another session does, reply resolves the other (the regression for this defect); two asks on one topic, a bare reply lists both codes and approves nothing, the code resolves the chosen ask; unknown code lists current codes; empty registry error has no session name; already-answered mapping; transient 5xx keeps the record.</li>
 <li>Outbound: entry persisted before publish; persist failure suppresses the publish and retries; publish failure removes the entry; <code>permission.replied</code> removes the entry.</li>
 <li>App: <code>/status</code> includes <code>asks</code>; no permission path calls <code>resolve_session</code>.</li>
 </ul>
@@ -456,7 +456,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Pin the topic to a session with no pending ask.</li>
 <li>Raise <code>net user</code> in a different session.</li>
 <li>Phone: one push with a code; <code>/allow</code> resolves it; ack names that session, not the pin.</li>
-<li>Two asks in two sessions; <code>/allow</code> resolves the newest; <code>/allow &lt;code&gt;</code> resolves the older; the ack remainder counts both.</li>
+<li>Two asks in two sessions; a bare <code>/allow</code> lists both codes and approves nothing; <code>/allow &lt;code&gt;</code> resolves the chosen ask; the ack remainder counts both.</li>
 <li>Answer one ask on the desktop after its push; a phone reply acks already answered and removes it.</li>
 <li>Restart the relay with a pending ask; the phone reply still resolves it.</li>
 <li>Send <code>/allow</code> with no asks; the error is global, not tied to a session.</li>

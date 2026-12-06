@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.5
+
+### Changes
+
+* Network switching moved to `ntfy-deploy.json`: `version`, `active` and `profiles[]`. A `direct` profile stores the interface name and port; a `proxy` profile stores the public URL and a loopback target. `init` writes the record once and migrates the 0.7.4 shape, `mode` selects a profile, and `profile add|remove|list` edits the record.
+* The relay front gained the interface edge. A direct profile binds every usable address of the active interface on the profile port and rebinds when the address changes or disappears; a proxy profile opens no interface listener. `ntfy.server` stays on loopback; the ntfy child restarts with the new derived base URL while the relay and front keep running.
+* The Windows portproxy model, the mode enum, the `tailscale-serve` row and the elevated apply are removed. No switch writes host network state or needs elevation.
+* `ntfy-deploy status` reports the active profile, URL, platform, backend, interface and its current addresses, or the proxy target and forwarder state, the listeners and health. `ntfy-relay status` reports the `edge` listener or the `forwarder` check.
+* The lock image check falls back to the tool-help executable name for a protected pid. A managed test install keeps a task that points at another root.
+
+### Gate
+
+* `v0.7.5` at `b3a319a`, eight assets; `v0.7.4` and its tag removed.
+* 859 workspace tests passed on Linux, one ignored; deploy tests 90; fmt and clippy clean.
+* Live migration: the record moved to a direct profile on the VPN interface; the two retired portproxy rows were deleted once, elevated; the release archive was installed and the four executables are hash-equal. The edge bound the interface address; smoke 10 of 10 and front 2 of 2 passed.
+* The OS firewall prompt was approved once; both `ntfy-relay.exe` rules were removed and a phone message was accepted with no relay rule. The switching manual, startup page and phone manual explain the prompt, and the site was rebuilt.
+
 ## 0.7.4
 
 ### Changes

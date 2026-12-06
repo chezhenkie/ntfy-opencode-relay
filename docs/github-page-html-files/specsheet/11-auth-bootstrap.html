@@ -383,7 +383,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>apply</code> reads the state, then runs only the commands whose result is absent.</li>
 <li><code>--dry-run</code> prints <code>plan:</code> lines for the commands it would run and changes nothing.</li>
 <li><code>status</code> reads the same state and creates nothing.</li>
-<li>Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command failed.</li>
+<li>Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command or file failure.</li>
 </ul>
 <p>Output never contains a token, only the file name. The first lines name the backend: <code>container: &lt;name&gt;</code>, or <code>backend: native</code> with the resolved <code>binary:</code> and <code>server:</code> paths.</p>
 <h2><span class="num">5</span>Commands</h2>

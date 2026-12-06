@@ -2,7 +2,7 @@
 
 ## Header
 
-- Status: standard, decided. The build replaces the current portproxy model.
+- Status: standard, decided; the profile record replaced the portproxy model in 0.7.5.
 - Scope: any application on a host whose network changes between VPNs and the local network; this repository and the related repositories.
 - Related: `10-deploy-mode.md` (current deploy shape), `docs\network.md`, `docs\switching-networks-user-manual.md`, `docs\https.md`.
 
@@ -58,14 +58,14 @@ One file, owned by the framework:
 
 - `kind` is `direct` or `proxy`.
 - `interface` is the operating system's interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.
-- `url` is the public URL for a proxy profile. A direct profile derives `http://<interface-address>:<port>` or `https://...` as the profile requires when it binds.
+- `url` is the public URL for a proxy profile. A direct profile derives `http://<interface-address>:<port>` when it binds.
 - The record holds no secrets, no real addresses and no machine names.
 
 ## Exposure kinds
 
 ### Direct
 
-The edge resolves the interface's current address (IPv4 or IPv6, as the profile declares) and binds `<address>:<port>`. It closes and rebinds when the address changes or disappears; while the address is absent it reports unhealthy and retries. No route, no rule and no elevation. The VPN client's existing allowance covers its own interface. The application stays on loopback.
+The edge resolves every usable address of the interface (IPv4 first, then IPv6) and binds each on `<address>:<port>`. It closes and rebinds when the address changes or disappears; while the address is absent it reports unhealthy and retries. No route, no rule and no elevation. The VPN client's existing allowance covers its own interface. The application stays on loopback.
 
 Edge loop:
 
@@ -78,11 +78,11 @@ if no listener: bind address
 
 ### Proxy
 
-The VPN client terminates the public connection and forwards to `127.0.0.1:<port>`. The edge opens no public listener. The framework checks the client's forwarder state; it does not configure it and does not elevate. This is the preferred kind when the client offers a stable name and TLS.
+The VPN client terminates the public connection and forwards to the front's loopback listener: `[::1]:<port>` on Windows, `127.0.0.1:<port>` on Linux. The edge opens no public listener. The framework checks the client's forwarder state; it does not configure it and does not elevate. This is the preferred kind when the client offers a stable name and TLS.
 
 ## Switching
 
-A switch writes the active profile in the record; the edge reads it and rebinds. The application does not restart.
+A switch writes the active profile in the record; the edge reads it and rebinds. The relay process and the front do not restart; the ntfy child restarts when the base URL changes.
 
 A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; the edge follows the profile whose interface is up. If more than one interface is up, the pinned active profile wins. There is no guessing and no silent fallback.
 
@@ -90,11 +90,11 @@ A profile whose interface is absent, or whose client forwarder is not configured
 
 ## Health and failure
 
-`status` reports per profile: interface present, current address, listener state for a direct profile, forwarder state for a proxy profile, and application health. Exit 0 when the active profile is healthy, 3 when it is not. A failure names the cause and does not repair it with admin rights. A failed profile never falls back to another profile.
+`ntfy-deploy status` reports the active profile: interface present, current address, listener state for a direct profile, forwarder state for a proxy profile, and application health. The mode menu lists every profile. Exit 0 when the active profile is healthy, 3 when it is not. A failure names the cause and does not repair it with admin rights. A failed profile never falls back to another profile.
 
 ## Tailscale - proxy example
 
-Tailscale, on Windows and Linux, provides `tailscale serve`, which presents the node's MagicDNS name over HTTPS and forwards to a loopback target. The profile is `proxy`; the record holds the `.ts.net` URL and the `127.0.0.1:<port>` target. The forwarder configuration lives in the Tailscale client and persists with it. The framework checks `tailscale serve status` and never runs the command or elevates. No host listener exists on the tailnet address and no firewall rule is added.
+Tailscale, on Windows and Linux, provides `tailscale serve`, which presents the node's MagicDNS name over HTTPS and forwards to a loopback target. The profile is `proxy`; the record holds the `.ts.net` URL and the loopback target (`[::1]:<port>` on Windows, `127.0.0.1:<port>` on Linux). The forwarder configuration lives in the Tailscale client and persists with it. The framework probes the public name by TCP and never runs `tailscale` or elevates. No host listener exists on the tailnet address and no firewall rule is added.
 
 ## Nord Meshnet - direct example
 

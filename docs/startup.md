@@ -20,7 +20,7 @@ The server side alone is one command:
 
 Expected output names the active profile and URL, then `listener:` lines for a direct profile or a `forwarder:` line for a proxy profile, the health line (`health: 200`, or `health: 503 (asleep)` on a native front), and `status: ok`. Exit 3 means the active profile is not healthy: the interface has no current address, the listener does not answer, the forwarder does not accept a connection, or the application health is not a valid body. Exit 2 means the record or shape is invalid. Exit 4 means a platform command failed.
 
-`ntfy-deploy status` resolves the active direct interface and probes each current address on the profile port; it opens a TCP connection to the proxy URL for a forwarder check. It runs no podman command on a native root and no netsh on any root. The relay's own health row uses `ntfy.server` from the relay config, which is loopback in the shipped config; `NTFY_HEALTH_URL` overrides that URL for the relay status report. Either check proves the server answers, not that the phone route works from the phone. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
+`ntfy-deploy status` resolves the active direct interface and probes each current address on the profile port; it opens a TCP connection to the proxy URL for a forwarder check. It runs no podman command on a native root and no netsh on any root. The relay's own health row uses `front.listen` when configured, else `ntfy.server`; both are loopback in the shipped config, and `NTFY_HEALTH_URL` overrides the URL for the relay status report. Either check proves the server answers, not that the phone route works from the phone. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
 
 ## Check one layer
 
@@ -36,7 +36,7 @@ Expected output names the active profile and URL, then `listener:` lines for a d
 | relay endpoint | `& "$env:NTFY_RELAY_HOME\ntfy-admin.exe" status` | `pid:`, `started:`, the roots, and the live topics |
 | logon start | `Get-ScheduledTask -TaskName ntfy-relay-startup` | `Ready` |
 
-`ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file is `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`, and its `pid` must match a running `ntfy-relay.exe run`. `run` exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as `relay already running with pid <pid>`; a startup failure exits 1 and a bad command exits 2. `ensure` prints `running pid=<pid>` and exits 0 instead of starting a second relay.
+`ntfy-relay status` proves the process and the lock, not the subscription; `ntfy-admin status` proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: they start and repair nothing and exit 0, so a FAIL line names the fault. The lock file sits beside the state file under the install root (default `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`), and its `pid` must match a running `ntfy-relay.exe run`. `run` exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as `relay already running with pid <pid>`; a startup failure exits 1 and a bad command exits 2. `ensure` prints `running pid=<pid>` and exits 0 instead of starting a second relay.
 
 The route examples use a proxy profile and Tailscale Serve. For a direct profile, check the interface address and the `listener:` line from `ntfy-deploy status`; see [switching networks](switching-networks-user-manual.md).
 
@@ -51,9 +51,9 @@ podman start ntfy                             # only after an explicit container
 & "$env:NTFY_RELAY_HOME\ntfy-relay.exe" ensure
 ```
 
-The machine start restores the container through the `unless-stopped` policy and `podman-restart.service`; `podman start ntfy` is for a container that was stopped on purpose. If the container is gone, `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply` recreates it from the record's active `proxy` profile and the container block in `ntfy-deploy.json`. Do not use a bare `podman run`: the image has no base URL and the container exits.
+The machine start restores the container through the `unless-stopped` policy and `podman-restart.service`; `podman start ntfy` is for a container that was stopped on purpose. If the container is gone, `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply` recreates it from the record's active `proxy` profile and the container block in `ntfy-deploy.json`. Do not use a bare `podman run`: the image bakes no base URL, so push and attachment links are wrong. Use `apply` or compose with `NTFY_BASE_URL`.
 
-`ensure` is idempotent. It prints `running pid=<n>` and exits 0 when the lock names a live, subscribed relay; `starting pid=<n>` when the relay is alive but still waiting for its token; `disabled` when the config sets `enabled: false`, after it stops a live relay. Otherwise it starts the binary detached, prints `started pid=<n>` when the lock appears, and exits 1 with a FAIL line in `logs\relay-ensure.log` when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: two processes against one state file handle every phone message twice.
+`ensure` is idempotent. It prints `running pid=<n>` and exits 0 when the lock names a live, subscribed relay; `starting pid=<n>` when the relay is alive but still waiting for its token; `disabled` when the config sets `enabled: false`, after it stops a live relay. Otherwise it starts the binary detached, prints `started pid=<n>` when the lock appears, and exits 1 with a FAIL line in `logs\relay-ensure.log` when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: the lock rejects it with exit 4, and separate state files would give every phone message two handlers.
 
 The Tailscale service is Automatic and needs no manual start. `Start-Service Tailscale` is the recovery step, and it needs an elevated shell.
 
@@ -94,7 +94,7 @@ podman machine stop
 
 ## Managed installs
 
-A managed root is supported. `ntfy-deploy install --no-autostart` removes the startup task or unit, writes `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json` with `{"version":1,"mode":"managed"}`, stops a live relay and does not start one; `ntfy-relay ensure` then prints `managed` and starts nothing. The manager runs `ntfy-relay.exe run` itself and stops it with `ntfy-admin stop` plus a 20-second grace. Plain `install` deletes the marker and restores the one startup entry, so the commands above stay the current path.
+A managed root is supported. `ntfy-deploy install --no-autostart` removes the startup task or unit, writes `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json` with `{"version":1,"mode":"managed"}`, stops a live relay and does not start one; `ntfy-relay ensure` then prints `managed` and starts nothing. The manager runs `ntfy-relay.exe run` itself and stops it with `ntfy-admin stop` plus a 15-second grace. Plain `install` deletes the marker and restores the one startup entry, so the commands above stay the current path.
 
 ## Restart
 
@@ -102,14 +102,15 @@ On a container root, restart a hung server with `podman restart ntfy`; a config 
 
 ## Ubuntu
 
-Native ntfy with systemd:
+Native relay:
 
 ```bash
-systemctl status ntfy --no-pager
-sudo systemctl start ntfy
-sudo systemctl stop ntfy
-journalctl -u ntfy -f
+systemctl --user status ntfy-relay-startup --no-pager
+systemctl --user start ntfy-relay-startup
+journalctl --user -u ntfy-relay-startup -f
 ```
+
+The unit is a oneshot that runs `ensure`; stop the relay with `ntfy-admin stop`, not with the unit.
 
 Rootless Podman:
 
@@ -128,7 +129,7 @@ Alpine and any other host without systemd take the same install with the unit st
 
 | file | holds |
 |---|---|
-| `logs\relay-ensure.log` | one line per start or failed start through `ensure` |
+| `<root>\logs\relay-ensure.log` | one line per start or failed start through `ensure` |
 | `logs\relay-stdout.log`, `logs\relay-stderr.log` | the daemon's own output |
 | `%LOCALAPPDATA%\ntfy-relay\ntfy-relay.log` | relay heartbeat, subscription, delivery, errors |
 | `podman logs --tail 50 ntfy` | server log |

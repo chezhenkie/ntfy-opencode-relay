@@ -90,7 +90,7 @@ Server outcomes on reply:
 |---|---|
 | 2xx | remove record, ack decision |
 | 404 or 409, or a 400 whose body says already answered/replied | remove record, ack `already answered in <title> (<code>)` |
-| other 4xx | keep record, error push with the server text clipped to 200 bytes |
+| other 4xx | keep record, error push with the server text clipped to 200 characters |
 | 5xx or transport error | keep record, error push; the user can retry |
 
 A reply after a desktop answer therefore removes the record and acks `already answered in <title> (<code>)`, rather than naming another session as having no pending request.
@@ -115,7 +115,7 @@ The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the
 - `permission.replied` removes the record by request id. This covers an answer given on the desktop after the push, and a rejection that races the push.
 - The existing rule that a reply before the ask suppresses the push stays: the scheduler never publishes, so no record exists.
 - Duplicate `permission.asked` events stay suppressed by the scheduler's known list; no duplicate record.
-- Two asks in one session and two asks in different sessions are both first-class; the newest default and the codes disambiguate.
+- Two asks in one session and two asks in different sessions are both first-class; a bare reply with several live records on the topic lists the codes and approves nothing, and a code selects one.
 - `/to` and `/auto` do not touch the registry.
 - A removed record is remembered in memory for 15 minutes, at most 32 entries. A later phone reply for that request or code acks `already answered in <title> (<code>)`. Tombstones are not persisted; after a restart the server outcome still maps a dead ask to already answered.
 
@@ -140,7 +140,7 @@ The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the
 Unit, fake adapter and fake permissions API:
 
 - Registry: code allocation, collision extension, newest default, exact code, cap eviction, persist/load round trip, corrupt quarantine.
-- Inbound: pinned session has no ask while another session does, reply resolves the other (the regression for this defect); two sessions two asks, default resolves the newest, code resolves the older; unknown code lists current codes; empty registry error has no session name; already-answered mapping; transient 5xx keeps the record.
+- Inbound: pinned session has no ask while another session does, reply resolves the other (the regression for this defect); two asks on one topic, a bare reply lists both codes and approves nothing, the code resolves the chosen ask; unknown code lists current codes; empty registry error has no session name; already-answered mapping; transient 5xx keeps the record.
 - Outbound: entry persisted before publish; persist failure suppresses the publish and retries; publish failure removes the entry; `permission.replied` removes the entry.
 - App: `/status` includes `asks`; no permission path calls `resolve_session`.
 
@@ -149,7 +149,7 @@ Live acceptance, after the 0.9.0 swap:
 1. Pin the topic to a session with no pending ask.
 2. Raise `net user` in a different session.
 3. Phone: one push with a code; `/allow` resolves it; ack names that session, not the pin.
-4. Two asks in two sessions; `/allow` resolves the newest; `/allow <code>` resolves the older; the ack remainder counts both.
+4. Two asks in two sessions; a bare `/allow` lists both codes and approves nothing; `/allow <code>` resolves the chosen ask; the ack remainder counts both.
 5. Answer one ask on the desktop after its push; a phone reply acks already answered and removes it.
 6. Restart the relay with a pending ask; the phone reply still resolves it.
 7. Send `/allow` with no asks; the error is global, not tied to a session.

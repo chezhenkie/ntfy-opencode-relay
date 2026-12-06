@@ -72,7 +72,7 @@ Default path: `NTFY_RELAY_HOME`, else the directory holding `ntfy-auth.exe`, plu
 - `apply` reads the state, then runs only the commands whose result is absent.
 - `--dry-run` prints `plan:` lines for the commands it would run and changes nothing.
 - `status` reads the same state and creates nothing.
-- Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command failed.
+- Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command or file failure.
 
 Output never contains a token, only the file name. The first lines name the backend: `container: <name>`, or `backend: native` with the resolved `binary:` and `server:` paths.
 

@@ -353,7 +353,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <pre><code class="language-powershell">podman exec ntfy sh -c &#39;grep -E &quot;upstream|firebase&quot; /etc/ntfy/server.yml&#39;
 podman exec ntfy sh -c &#39;env | grep -iE &quot;firebase|upstream&quot; || echo no-firebase-env&#39;</code></pre>
 <p>Native Ubuntu:</p>
-<pre><code class="language-bash">grep -E &#39;upstream|firebase&#39; /etc/ntfy/server.yml</code></pre>
+<pre><code class="language-bash">grep -E &#39;upstream|firebase&#39; ~/.local/share/ntfy-relay/native/data/server.yml</code></pre>
 <p>Expected: <code>upstream-base-url: &quot;&quot;</code> and no Firebase entries. No <code>firebase-key-file</code> means no FCM client is created; empty <code>upstream-base-url</code> means no poll requests are forwarded.</p>
 <h2><span class="num">6</span>UnifiedPush for other apps</h2>
 <div class="rule"></div>

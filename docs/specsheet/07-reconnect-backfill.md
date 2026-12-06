@@ -42,7 +42,7 @@ Residual: `permission.asked` and `form.created` are transient and have no histor
 
 - Reconnect: backfill sessions with an open turn and the session that published the last text.
 - Cold start: backfill the newest 20 non-archived sessions per project root, using the existing discovery list. The sessions the state file remembers are always included.
-- Cap: 200 messages per reconnect; stop paginating when a page is older than `backfill_from` or the cap is hit.
+- Cap: 200 messages per backfill pass, reconnect or cold start; stop paginating when a page is older than `backfill_from` or the cap is hit.
 - Endpoint calls use a 5 s backfill timeout and the rediscovering client.
 
 ### Text reconstruction

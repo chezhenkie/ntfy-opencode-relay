@@ -45,7 +45,7 @@ podman exec ntfy sh -c 'env | grep -iE "firebase|upstream" || echo no-firebase-e
 Native Ubuntu:
 
 ```bash
-grep -E 'upstream|firebase' /etc/ntfy/server.yml
+grep -E 'upstream|firebase' ~/.local/share/ntfy-relay/native/data/server.yml
 ```
 
 Expected: `upstream-base-url: ""` and no Firebase entries. No `firebase-key-file` means no FCM client is created; empty `upstream-base-url` means no poll requests are forwarded.

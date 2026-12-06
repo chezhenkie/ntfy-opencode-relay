@@ -38,7 +38,7 @@ Check the listener on the host:
 Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-A direct profile shows the interface address and the loopback address. No `wslrelay` process appears on a native root.
+A direct profile shows the interface address and the loopback address.
 
 The phone URL is `http://<address>:8810` on a direct path. The record stores the interface name, not the address, so a reconnect is a rebind and not a config edit.
 
@@ -59,7 +59,8 @@ On Linux the forwarder targets `127.0.0.1:8810`. The forwarder configuration liv
 A local TLS terminator can target the loopback front directly:
 
 ```
-terminator :443 -> http://127.0.0.1:8810
+terminator :443 -> http://[::1]:8810        # Windows
+terminator :443 -> http://127.0.0.1:8810    # Linux
 ```
 
 The certificate must cover the DNS name, not the numeric address. The name is published in Certificate Transparency; the message traffic stays private. No public exposure feature is enabled.
@@ -83,11 +84,11 @@ curl http://<host-private-address>:8810/v1/health
 
 ## 4.5 base-url matrix
 
-`base-url` controls web app links, attachment URLs, and iOS push topics. The relay derives it from the active profile: a proxy profile uses its `url`; a direct profile uses `http://<address>:<port>`. The ntfy child reloads its server config when the value changes; the relay does not restart.
+`base-url` controls web app links, attachment URLs, and iOS push topics. The relay derives it from the active profile: a proxy profile uses its `url`; a direct profile uses `http://<address>:<port>`. The relay stops and restarts the ntfy child with the new server config when the value changes; the relay process and the front do not restart.
 
 | Deployment | profile kind | base URL |
 |---|---|---|
-| Windows, localhost only | proxy with a loopback URL | `http://127.0.0.1:8810` |
+| Windows, localhost only | proxy with a loopback URL | `http://[::1]:8810` |
 | Windows, HTTP over a VPN | direct | `http://<vpn-address>:8810` |
 | Windows, TLS terminator | proxy | `https://<name>` |
 | Ubuntu native, private address | direct | `http://<lan-address>:8810` |
@@ -95,4 +96,4 @@ curl http://<host-private-address>:8810/v1/health
 
 Plain HTTP requires a loopback or interface address in the active profile. A proxy URL must be a bare HTTP or HTTPS host. The record never stores the address.
 
-Change it by switching profiles with `ntfy-deploy mode`, or by adding a profile with `ntfy-deploy profile add`. No image rebuild and no relay restart.
+Change it by switching profiles with `ntfy-deploy mode`, or by adding a profile with `ntfy-deploy profile add` and selecting it with `ntfy-deploy mode <id>`. No image rebuild and no relay restart; the ntfy child restarts with the new base URL.

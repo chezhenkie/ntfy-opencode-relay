@@ -355,11 +355,16 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p><code>200</code> means the terminator and the certificate are working. A TLS error means the name, certificate, or trust store does not match.</p>
 <h2><span class="num">3</span>5.3 Enable and verify</h2>
 <div class="rule"></div>
-<p>Tailscale Serve on Windows and Linux:</p>
-<pre><code>tailscale serve --bg --https=443 http://127.0.0.1:8810
+<p>Tailscale Serve. The target is the relay front on the platform&#39;s loopback form:</p>
+<pre><code># Windows
+tailscale serve --bg --https=443 http://[::1]:8810
+
+# Linux
+tailscale serve --bg --https=443 http://127.0.0.1:8810
+
 tailscale serve status</code></pre>
-<p>On Windows the front listens on <code>[::1]:8810</code>; use <code>http://[::1]:8810</code> as the target if the client rejects an IPv4 loopback target. A local terminator uses the same loopback target:</p>
-<pre><code>terminator :443 -&gt; http://127.0.0.1:8810</code></pre>
+<p>A local terminator uses the same target:</p>
+<pre><code>terminator :443 -&gt; http://[::1]:8810</code></pre>
 <p>Then check:</p>
 <pre><code class="language-powershell">curl.exe -sS https://&lt;name&gt;/v1/health</code></pre>
 <p>No portproxy row is involved. A native root has no <code>wslrelay</code>; the relay front owns the loopback listener.</p>
@@ -377,12 +382,12 @@ ntfy-deploy status</code></pre>
       &quot;id&quot;: &quot;tailscale&quot;,
       &quot;kind&quot;: &quot;proxy&quot;,
       &quot;url&quot;: &quot;https://&lt;name&gt;&quot;,
-      &quot;target&quot;: &quot;127.0.0.1:8810&quot;
+      &quot;target&quot;: &quot;[::1]:8810&quot;
     }
   ]
 }</code></pre>
 <p>The target is the actual loopback front: <code>[::1]:8810</code> on a Windows native root, <code>127.0.0.1:8810</code> on Linux, and <code>[::1]:8810</code> on a Windows container root. The record must match the listener; <code>init</code> reads it from <code>ntfy-relay.json</code>.</p>
-<p>The auth keys from <a href="windows-podman.html#23-build-context">section 2.3</a> stay unchanged. The terminator ends TLS, so the proxy <code>url</code> is the HTTPS name. On a container root <code>behind-proxy</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets; without it, rate limiting and logs see the forwarder&#39;s address. A native root keeps <code>behind-proxy: false</code>: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front&#39;s loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.</p>
+<p>The auth keys from <a href="operations.html#72-auth-and-tokens">operations 7.2</a> stay unchanged. The terminator ends TLS, so the proxy <code>url</code> is the HTTPS name. On a container root <code>behind-proxy</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets; without it, rate limiting and logs see the forwarder&#39;s address. A native root keeps <code>behind-proxy: false</code>: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front&#39;s loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.</p>
 <p><code>ntfy.server</code> may carry a reverse-proxy path prefix, for example <code>https://host/notify/</code>. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use <code>/&lt;topic&gt;</code> under the same prefix, which must be preserved.</p>
 <p>A container root is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. A native root rewrites <code>native/data/server.yml</code> with the base URL, keeps <code>behind-proxy: false</code>, and restarts only the ntfy child; the relay keeps running.</p>
 <h2><span class="num">5</span>5.5 Remove an old VPN-facing portproxy</h2>

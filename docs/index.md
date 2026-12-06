@@ -6,7 +6,7 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 
 - [Zero Google baseline](zero-google.md): the three paths that can leak to Google or ntfy.sh, and how each is disabled. Read it before installing anything.
 - [Windows path: Podman](windows-podman.md): the optional container route: Podman machine, image build, container, local verification.
-- [Ubuntu/Xubuntu path](ubuntu.md): native binary with systemd, or rootless Podman with the same image.
+- [Ubuntu/Xubuntu path](ubuntu.md): the relay install with one systemd user unit, or the optional container root.
 - Container engine: the image builds from one standard Dockerfile and the release tarball is a docker-archive; `podman load` and `docker load` restore the same image. For a container root the deploy CLI drives Podman; a native root runs no container command.
 - [Startup, stop and restart](startup.md): one page for the check, the start, the stop, the restart, and the logs.
 
@@ -28,7 +28,7 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 - [Troubleshooting](troubleshooting.md): symptom to cause to fix.
 - [Binaries and checksums](binaries.md): ntfy 2.38.2 downloads for Windows and Linux, with sums.
 - [Directory tree](tree.md): repository layout and crate boundaries.
-- [Open work](open-work.md): what remains before the first public release, and what is deferred.
+- [Open work](open-work.md): what remains and what is deferred.
 
 ## Reference
 

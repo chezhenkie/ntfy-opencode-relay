@@ -39,7 +39,7 @@ INBOUND
 [Android app]
      |  publish text or file, phone token
      v
-[TLS terminator]        HTTPS front door, terminates TLS, forwards to the front or the container
+[TLS terminator]        proxy profile: terminates TLS, forwards to the front or the container
      |
      v
 [ntfy server]            broker, keeps history, fans out
@@ -55,7 +55,7 @@ INBOUND
 
 Walk through it:
 
-1. In proxy mode the app publishes over HTTPS with the `phone` token, and the request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container. In vpn and lan mode the app posts to the same front or container on 8810 over plain HTTP inside the private network.
+1. In proxy mode the app publishes over HTTPS with the `phone` token, and the request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container. In vpn and lan mode the app posts over plain HTTP on 8810 inside the private network to the relay edge on the interface address, or to the container's published port.
 2. The ntfy server stores the message in the topic and fans it out to every subscriber of that topic.
 3. The relay is one of those subscribers. It holds a single subscription for all its project topics, skips messages tagged `oc-out`, skips messages outside the replay window, and skips ids it has already handled.
 4. An attachment is written to `<project>\.ntfy-inbox\<unix>-<name>` and passed to the session as a `file:///` URI.

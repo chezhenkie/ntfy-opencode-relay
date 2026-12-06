@@ -336,7 +336,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>One path only. No fallback reads, no dual config, no compatibility shim, no legacy path check.</li>
 <li>The deploy tool reads no OpenCode file and calls no OpenCode endpoint.</li>
-<li><code>ntfy-deploy</code> writes no host network state: no route, portproxy row, firewall rule, task, service, registry entry or DNS record. It never elevates.</li>
+<li><code>ntfy-deploy</code> writes no host network state: no route, portproxy row, firewall rule or DNS record. It never elevates. The installer writes the one startup entry and the root variable; those are install state, not network state.</li>
 </ul>
 <h2><span class="num">3</span>Install root</h2>
 <div class="rule"></div>
@@ -344,7 +344,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Windows: the directory holding <code>ntfy-relay.exe</code>, by default <code>%LOCALAPPDATA%\ntfy-relay\</code> or the path in <code>NTFY_RELAY_HOME</code>.</li>
 <li>Linux: the install directory holding the binary, for example <code>/opt/ntfy-relay</code>.</li>
 <li>Override for staging and tests: <code>NTFY_RELAY_HOME</code>. A Windows install sets it to the install root; a Linux install leaves it unset and resolves the root as the binary&#39;s directory. Resolution is strict, and a missing root fails without a fallback.</li>
-<li>No file in this root is tracked in git. Tokens are <code>0600</code> on Unix. On Windows the token, configs, and runtime file rely on the root&#39;s inherited per-user ACLs, so the root must sit under <code>%LOCALAPPDATA%</code>; <code>install</code> warns when it does not, and the <code>status</code> <code>acl</code> row names the root.</li>
+<li>No file in this root is tracked in git. Tokens are <code>0600</code> on Unix. On Windows the token, configs, and runtime file rely on the root&#39;s inherited per-user ACLs, so the root must sit under <code>%LOCALAPPDATA%</code>; <code>install</code> warns when it does not, and the <code>ntfy-relay status</code> <code>acl</code> row names the root.</li>
 </ul>
 <p>Contents:</p>
 <table><thead><tr><th>file</th><th>purpose</th></tr></thead><tbody>
@@ -416,7 +416,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Build source: the tracked context holds the Dockerfile, <code>server.yml</code>, and <code>.dockerignore</code>. The Dockerfile is a standard one; Podman builds it directly, so there is no second builder file, and <code>--format docker</code> selects the image format that keeps the healthcheck. A build stage fetches the pinned ntfy release tarball and checks it against <code>NTFY_SHA256</code> before the binary enters a layer, so the tree holds no binary and no download step precedes the build. A version change updates <code>NTFY_VERSION</code> and <code>NTFY_SHA256</code> together.</li>
 <li>Engine: the artifact is engine-neutral. The Dockerfile is standard, the saved archive is docker-archive, and either <code>podman load</code> or <code>docker load</code> restores the same <code>localhost/ntfy:server</code> tag. <code>ntfy-deploy</code> currently runs <code>podman</code>; <code>ntfy-relay status</code> and <code>tools\build-image.ps1</code> honor <code>NTFY_PODMAN_BIN</code>, and deploy does not. Docker is a manual route until engine detection and installation are designed (open-work 10.10).</li>
 <li>Reference: <code>localhost/ntfy:server</code>, plus <code>:latest</code> as an alias. When a rebuild keeps the tag, the image-ID rule in <code>apply</code> replaces the container on the next run.</li>
-<li>Distribution: no registry. A release ships one <code>docker save</code> archive per claimed architecture, named <code>ntfy-server-&lt;ntfy version&gt;-&lt;arch&gt;-docker-podman.tar</code> and carrying the <code>server</code> tag and <code>latest</code>.</li>
+<li>Distribution: no registry. A release ships one <code>docker save</code> archive per claimed architecture, named <code>ntfy-server-&lt;ntfy version&gt;-x86_64-docker-podman.tar</code> and carrying the <code>server</code> tag and <code>latest</code>.</li>
 <li>Architecture: amd64 is claimed, and the pinned base digest and release checksum name it. Another architecture needs its own base digest and release checksum, and ships only after a live run on that architecture.</li>
 </ul>
 <h2><span class="num">9</span>Profiles</h2>
@@ -446,7 +446,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>A target selects that profile. An unknown name exits 2 and lists the ids. <code>nord</code> selects the record&#39;s <code>vpn</code> profile.</li>
 <li>Writes <code>active</code> after proving the exact document parses, then waits for the phone-facing health answer and prints the phone URL.</li>
 <li><code>--dry-run</code> prints the document and the health plan and writes nothing.</li>
-<li>The relay and its child are not restarted; the edge follows the record. No elevation and no host command.</li>
+<li>The relay process and the front are not restarted; the ntfy child restarts when the base URL changes, and the edge follows the record. No elevation and no host command.</li>
 </ul>
 <p><code>ntfy-deploy apply [--config &lt;path&gt;] [--dry-run]</code></p>
 <ul>
@@ -471,7 +471,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">11</span>Installer</h2>
 <div class="rule"></div>
-<p><code>ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]</code> and <code>ntfy-deploy remove [--dry-run]</code>. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; <code>init</code> is the only creation path. A root with no token is not an install failure: the relay waits for the token file and answers <code>running pid=&lt;n&gt;</code> to the final <code>ensure</code>, and <code>ntfy-auth apply</code> attaches the token without a restart.</p>
+<p><code>ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]</code> and <code>ntfy-deploy remove [--dry-run]</code>. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; <code>init</code> is the only creation path. A root with no token is not an install failure: the relay waits for the token file and the final <code>ensure</code> prints <code>started pid=&lt;n&gt;</code> on a cold start or <code>running pid=&lt;n&gt;</code> when the relay is already live, and <code>ntfy-auth apply</code> attaches the token without a restart.</p>
 <p>A fresh root gets the native backend: <code>ntfy.server</code> on <code>127.0.0.1:8811</code>, an <code>ntfy.native</code> block naming the pinned binary and <code>native/data</code>, a loopback <code>front</code> listener, and an <code>ntfy-auth.json</code> with the <code>native</code> block. A root whose config already exists keeps it; <code>--migrate-native</code> is the explicit move from the container shape.</p>
 <p><code>install --no-autostart</code> selects the managed shape: it removes the relay autostart, writes <code>ntfy-relay-managed.json</code> with <code>{&quot;version&quot;:1,&quot;mode&quot;:&quot;managed&quot;}</code>, stops a live relay and skips the start, while plain <code>install</code> deletes the marker and restores the startup entry. The managed root is generic; any external process can own start and stop. No definition files are written by this repository.</p>
 <p>Root: <code>NTFY_RELAY_HOME</code> when set, else <code>%LOCALAPPDATA%\ntfy-relay</code> on Windows and <code>~/.local/share/ntfy-relay</code> on Linux. Windows sets the user variable to the root with <code>setx</code> and skips it when <code>reg query HKCU\Environment</code> already holds the value. Linux leaves the variable unset; the relay finds its root beside the binary.</p>

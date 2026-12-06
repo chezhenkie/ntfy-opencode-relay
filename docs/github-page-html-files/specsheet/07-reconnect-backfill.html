@@ -358,7 +358,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>Reconnect: backfill sessions with an open turn and the session that published the last text.</li>
 <li>Cold start: backfill the newest 20 non-archived sessions per project root, using the existing discovery list. The sessions the state file remembers are always included.</li>
-<li>Cap: 200 messages per reconnect; stop paginating when a page is older than <code>backfill_from</code> or the cap is hit.</li>
+<li>Cap: 200 messages per backfill pass, reconnect or cold start; stop paginating when a page is older than <code>backfill_from</code> or the cap is hit.</li>
 <li>Endpoint calls use a 5 s backfill timeout and the rediscovering client.</li>
 </ul>
 <h3>Text reconstruction</h3>

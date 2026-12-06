@@ -43,7 +43,7 @@ A topic is a project folder name. Served folders are those under an entry in `pr
 - A path inside an entry is `409 covered`; a path equal to an entry is `409 conflict` with `path is already served`. The config is not written in either case.
 - A path that contains existing entries replaces them: the contained entries are dropped in the same write, and one log line names them.
 - The new list replaces `projectRoots` wholesale. The file is written to a temporary sibling, flushed, and renamed, so a failure leaves the old config.
-- After the write the daemon runs discovery immediately instead of waiting for the tick, then answers with `{"roots":[...],"topics":[...]}`.
+- After the write the daemon answers with the filtered live map, then runs discovery immediately instead of waiting for the tick.
 
 `POST /v1/topics/remove` with `{"path":"<folder>"}` removes an exact entry and applies the same write, discovery, and answer. A folder that no longer exists is still accepted for removal, so a dead root does not need a hand edit. Removing an entry that is not present is `409 conflict`. Removing the last entry is allowed and leaves a relay with no topics; an empty `projectRoots` list is valid at load time.
 
@@ -74,7 +74,7 @@ ntfy-admin mode <name>
 
 It resolves the install root like the relay: `NTFY_RELAY_HOME`, else the directory that holds the binary. It reads the endpoint file and exits `3` with `no running relay` when the file is missing, the pid is dead, or the port refuses. A `401` means a stale token: the request is sent again once, which re-reads the file. Output is one line per item, no color, and `--json` prints the response envelope unchanged; `mode --json` exits `2`, because the mode switch runs the deploy path in the current console and has no plan-only rendering.
 
-Exit codes: `0` ok, `1` refused or failed, `2` usage, `3` no running relay, `4` platform command failed. `stop` waits up to 15 s for the pid to exit and reports `still running` otherwise. Plain output uses `root:`, `topic:`, `pid:`, `started:`, `mode:`, `deploy:`, and `command:` lines. A rejected request prints `FAIL <code>: <message>` on stderr.
+Exit codes: `0` ok, `1` refused or failed, `2` usage, `3` no running relay, `4` platform command failed. `mode` passes the deploy exit code through: 2 invalid record, 3 unhealthy, 4 platform failure. `stop` waits up to 15 s for the pid to exit and reports `still running` otherwise. Plain output uses `root:`, `topic:`, `pid:`, `started:`, `mode:`, `deploy:`, and `command:` lines. A rejected request prints `FAIL <code>: <message>` on stderr.
 
 ## Crate
 

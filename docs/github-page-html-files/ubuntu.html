@@ -323,82 +323,40 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>3. Ubuntu/Xubuntu path</h1>
   </header>
   <main>
-<p>The server image is engine-neutral: one standard Dockerfile, one docker-archive. Every container command in this chapter works with <code>docker</code> in place of <code>podman</code>, and <code>docker load</code> opens the same tarball; the container sections use Podman because it is the tested rootless path, and <code>ntfy-deploy</code> currently drives Podman only.</p>
-<h2><span class="num">1</span>3.1 Native binary with systemd</h2>
+<p>The Linux install is the native relay: one relay daemon, the pinned ntfy binary as its child, and one systemd user unit. A host that already runs the container shape keeps it; a fresh install is native, and the container is proxy-only.</p>
+<h2><span class="num">1</span>3.1 Install the relay</h2>
 <div class="rule"></div>
-<p>Install dependencies and download the release:</p>
-<pre><code class="language-bash">sudo apt update
-sudo apt install -y curl tar
-cd /tmp
-curl -fL -o ntfy_2.38.2_linux_amd64.tar.gz \
-  https://github.com/binwiederhier/ntfy/releases/download/v2.38.2/ntfy_2.38.2_linux_amd64.tar.gz
-echo &quot;2040946f6e1103420e72a79a7048c841fb73cd51c17d45232e0c8f6ac7f0d531  ntfy_2.38.2_linux_amd64.tar.gz&quot; | sha256sum -c -
-tar xzf ntfy_2.38.2_linux_amd64.tar.gz</code></pre>
-<p>On arm64 use <code>ntfy_2.38.2_linux_arm64.tar.gz</code> and its checksum from <code>checksums.txt</code>.</p>
-<p>Install the binary and directories:</p>
-<pre><code class="language-bash">sudo install -m 755 ntfy_2.38.2_linux_amd64/ntfy /usr/local/bin/ntfy
-sudo useradd --system --home-dir /var/lib/ntfy --shell /usr/sbin/nologin ntfy
-sudo mkdir -p /etc/ntfy /var/cache/ntfy/attachments
-sudo chown -R ntfy:ntfy /var/cache/ntfy</code></pre>
-<p>Minimal <code>/etc/ntfy/server.yml</code>, zero Google:</p>
-<pre><code class="language-yaml">base-url: http://xubuntu-host.example.ts.net:8080
-listen-http: &quot;:8080&quot;
-
-# Zero Google: no iOS/APNS relay, no Firebase key.
-upstream-base-url: &quot;&quot;
-
-# Auth: same deny-all baseline as the container image.
-auth-file: /var/cache/ntfy/auth.db
-auth-default-access: deny-all
-enable-signup: false
-
-cache-file: /var/cache/ntfy/cache.db
-cache-duration: 72h
-attachment-cache-dir: /var/cache/ntfy/attachments
-attachment-expiry-duration: 72h</code></pre>
-<p>Write it with an editor, then fix ownership:</p>
-<pre><code class="language-bash">sudo chown ntfy:ntfy /etc/ntfy/server.yml
-sudo chmod 640 /etc/ntfy/server.yml</code></pre>
-<p>Create the <code>phone</code> user with the <code>ntfy user add</code>, <code>ntfy access phone &quot;*&quot; rw</code>, and <code>ntfy token add</code> commands in <a href="operations.html#72-auth-and-tokens">operations 7.2</a>, run directly on the host instead of through <code>podman exec</code>; <code>auth.db</code> lands under <code>/var/cache/ntfy</code>. The wildcard row covers every topic, and anonymous access stays denied.</p>
-<p>systemd unit <code>/etc/systemd/system/ntfy.service</code>:</p>
-<pre><code class="language-ini">[Unit]
-Description=ntfy server
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=ntfy
-Group=ntfy
-ExecStart=/usr/local/bin/ntfy serve
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target</code></pre>
-<p>Enable and start:</p>
-<pre><code class="language-bash">sudo systemctl daemon-reload
-sudo systemctl enable --now ntfy
-systemctl status ntfy --no-pager
-curl -sS http://localhost:8080/v1/health</code></pre>
-<pre><code>{&quot;healthy&quot;:true,&quot;role&quot;:&quot;active&quot;}</code></pre>
-<h2><span class="num">2</span>3.2 Podman on Ubuntu</h2>
+<p>Download the release archive for the architecture, unpack it, and run the installer from the folder that holds the four binaries:</p>
+<pre><code class="language-bash">curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.5/ntfy-relay-0.7.5-x86_64-linux-gnu.tar.gz
+tar xzf ntfy-relay-0.7.5-x86_64-linux-gnu.tar.gz
+./ntfy-deploy install</code></pre>
+<p>The archive holds the four binaries at its root. The installer places them and the pinned ntfy under <code>~/.local/share/ntfy-relay</code>, writes <code>ntfy-relay.json</code> and <code>ntfy-auth.json</code> when absent, places <code>native/ntfy</code>, registers the user unit <code>ntfy-relay-startup.service</code>, and starts the relay. On a host without a live user manager it writes no unit and prints the skip; start the relay with <code>ensure</code>.</p>
+<p>The relay owns ntfy as a child on <code>127.0.0.1:8811</code> behind the front on <code>127.0.0.1:8810</code>. It stops ntfy after 35 idle minutes and starts it when a publish arrives.</p>
+<p>Create the network record, then the token:</p>
+<pre><code class="language-bash">~/.local/share/ntfy-relay/ntfy-deploy init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;
+~/.local/share/ntfy-relay/ntfy-auth apply</code></pre>
+<p><code>init</code> writes <code>ntfy-deploy.json</code> once and prints the apply step. <code>tailscale</code> writes a proxy profile with the HTTPS URL and the loopback front target; <code>nord</code> and <code>lan</code> find the interface that owns the address and write a direct profile. <code>ntfy-auth apply</code> creates the <code>phone</code> user, its <code>*</code> read-write row, and the token file; the relay attaches the token within a second.</p>
+<p>Check:</p>
+<pre><code class="language-bash">~/.local/share/ntfy-relay/ntfy-deploy apply
+~/.local/share/ntfy-relay/ntfy-deploy status
+curl -sS http://127.0.0.1:8810/v1/health</code></pre>
+<p><code>apply</code> exits 0 when the active profile answers; <code>status</code> prints the profile, interface, listener and health. Exit 3 means no health; 2 means an invalid record.</p>
+<h2><span class="num">2</span>3.2 Optional container root</h2>
 <div class="rule"></div>
-<pre><code class="language-bash">sudo apt update
-sudo apt install -y podman
-podman --version</code></pre>
-<p>Copy the <code>container</code> directory to the Ubuntu host. The image build fetches the pinned ntfy release and checks its checksum, so the directory holds no binary and the host needs outbound HTTPS to GitHub. <code>server.yml</code> holds only baked keys; the deployment base URL and proxy flag come from <code>ntfy-deploy.json</code> in the relay install root. Then build:</p>
-<pre><code class="language-bash">cd ~/ntfy-proj
-podman build --format docker -t localhost/ntfy:server -t localhost/ntfy:latest container</code></pre>
-<p>The tag is stable across ntfy versions, so a newer server version is a rebuild of the same tag plus an <code>apply</code>, not a new tag and not a relay release. The Dockerfile is the standard build format; Podman builds it directly, with no separate Podmanfile, and <code>--format docker</code> keeps the healthcheck.</p>
-<p>Run rootless. <code>ntfy-deploy mode</code> writes the config from the detected path and applies it; <code>ntfy-deploy apply</code> runs an existing config. The manual equivalent:</p>
-<pre><code class="language-bash">podman run -d --name ntfy -p 8810:8080 -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=k8s-file --log-opt max-size=10m -e NTFY_BASE_URL=http://192.168.1.20:8810 -e NTFY_BEHIND_PROXY=false localhost/ntfy:server
-podman ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;</code></pre>
+<p>A host that already runs the container shape keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client&#39;s forwarder reaches it. <code>ntfy-deploy apply</code> reuses a matching running container or recreates it.</p>
+<p>The manual equivalent, from the <code>container/</code> directory:</p>
+<pre><code class="language-bash">podman build --format docker -t localhost/ntfy:server container
+podman run -d --name ntfy --publish 127.0.0.1:8810:8080 \
+  -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only \
+  --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges \
+  --log-driver=k8s-file --log-opt max-size=10m \
+  -e NTFY_BASE_URL=&lt;https-url&gt; -e NTFY_BEHIND_PROXY=true localhost/ntfy:server</code></pre>
+<p>The base URL is the proxy name the phone uses. Do not publish the container on a LAN address or add an inbound rule; the listener is loopback only.</p>
 <p>Keep the container running without an active login and restore it on boot:</p>
 <pre><code class="language-bash">sudo loginctl enable-linger $USER
 systemctl --user enable --now podman-restart.service</code></pre>
-<p>A native root binds the direct profile&#39;s interface address with the relay edge; a container root publishes a loopback binding for a proxy profile. Neither path needs a portproxy or a firewall rule.</p>
 <p>Verify:</p>
-<pre><code class="language-bash">curl -sS http://localhost:8810/v1/health
+<pre><code class="language-bash">podman ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;
 podman logs --tail 5 ntfy</code></pre>
   </main>
 </div>

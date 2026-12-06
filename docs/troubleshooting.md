@@ -2,11 +2,11 @@
 
 GitHub 504 on release downloads: use the API asset endpoint with `Accept: application/octet-stream`; resolve the asset ID from the release JSON first.
 
-`podman` not recognized on Windows: the shell predates the installer PATH update. Prepend `$env:LOCALAPPDATA\Programs\Podman` or open a new shell.
+`podman` not recognized on Windows (container root): the shell predates the installer PATH update. Prepend `$env:LOCALAPPDATA\Programs\Podman` or open a new shell.
 
-Healthcheck missing from the image: the build used the OCI format. Rebuild with `--format docker`.
+Healthcheck missing from the image (container root): the build used the OCI format. Rebuild with `--format docker`.
 
-Container cannot bind port 80: the Windows machine is rootless. Keep the container port at 8080 and publish a high host port, or switch with `podman machine set --rootful`.
+Container cannot bind port 80 (container root): the Windows machine is rootless. Keep the container port at 8080 and publish a high host port, or switch with `podman machine set --rootful`.
 
 The phone cannot reach the Windows container: a container root is proxy-only, so the forwarder must target `[::1]:8810`. A portproxy row is retired; remove an old one once. Do not create a v4tov4 rule to `127.0.0.1`: `wslrelay` does not listen there and the connection resets.
 
@@ -18,9 +18,9 @@ Android notifications are delayed: confirm the F-Droid build is installed, the V
 
 Android still shows Firebase: the Play Store build is installed. Uninstall it and install the F-Droid build.
 
-Permission denied on `cache.db` or attachments: the image runs as uid 1000. Chown the cache volume to `1000:1000` while the container is stopped; do not run the container as root. A volume from the earlier root image needs that one-time chown.
+Permission denied on `cache.db` or attachments (container root): the image runs as uid 1000. Chown the cache volume to `1000:1000` while the container is stopped; do not run the container as root. A volume from the earlier root image needs that one-time chown.
 
-Port already in use on Windows: check `Get-NetTCPConnection -LocalPort 8810 -State Listen`; stop the old container before republishing.
+Port already in use on Windows: check `Get-NetTCPConnection -LocalPort 8810 -State Listen`; stop the relay with `ntfy-admin stop` before republishing. On a container root, stop the container.
 
 Container does not return after `podman machine start`: check the restart policy and the user unit.
 

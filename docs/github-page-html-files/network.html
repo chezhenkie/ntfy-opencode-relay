@@ -345,7 +345,7 @@ ping &lt;host-private-ip&gt;</code></pre>
 <p>The first bind of an address on Windows raises the OS firewall prompt, which offers a per-program inbound allow. Decline it. The client&#39;s allowance names the peer addresses and already carries the phone, while the prompt names the program and allows every source on the checked profiles. The listener and <code>status</code> are the same either way. An approved rule is removed with <code>netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;</code>, elevated; the route does not change.</p>
 <p>Check the listener on the host:</p>
 <pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess</code></pre>
-<p>A direct profile shows the interface address and the loopback address. No <code>wslrelay</code> process appears on a native root.</p>
+<p>A direct profile shows the interface address and the loopback address.</p>
 <p>The phone URL is <code>http://&lt;address&gt;:8810</code> on a direct path. The record stores the interface name, not the address, so a reconnect is a rebind and not a config edit.</p>
 <h2><span class="num">3</span>4.3 Proxy and TLS</h2>
 <div class="rule"></div>
@@ -356,7 +356,8 @@ ping &lt;host-private-ip&gt;</code></pre>
       -&gt; [::1]:8810 (relay front) -&gt; 127.0.0.1:8811 (ntfy)</code></pre>
 <p>On Linux the forwarder targets <code>127.0.0.1:8810</code>. The forwarder configuration lives in the VPN client and persists with it; <code>ntfy-deploy status</code> checks that its target accepts a connection and that the public name accepts a TCP connection. The framework does not configure the forwarder and does not elevate.</p>
 <p>A local TLS terminator can target the loopback front directly:</p>
-<pre><code>terminator :443 -&gt; http://127.0.0.1:8810</code></pre>
+<pre><code>terminator :443 -&gt; http://[::1]:8810        # Windows
+terminator :443 -&gt; http://127.0.0.1:8810    # Linux</code></pre>
 <p>The certificate must cover the DNS name, not the numeric address. The name is published in Certificate Transparency; the message traffic stays private. No public exposure feature is enabled.</p>
 <h2><span class="num">4</span>4.4 Linux: direct private reachability</h2>
 <div class="rule"></div>
@@ -368,16 +369,16 @@ ss -ltnp | grep 8810</code></pre>
 <pre><code class="language-bash">curl http://&lt;host-private-address&gt;:8810/v1/health</code></pre>
 <h2><span class="num">5</span>4.5 base-url matrix</h2>
 <div class="rule"></div>
-<p><code>base-url</code> controls web app links, attachment URLs, and iOS push topics. The relay derives it from the active profile: a proxy profile uses its <code>url</code>; a direct profile uses <code>http://&lt;address&gt;:&lt;port&gt;</code>. The ntfy child reloads its server config when the value changes; the relay does not restart.</p>
+<p><code>base-url</code> controls web app links, attachment URLs, and iOS push topics. The relay derives it from the active profile: a proxy profile uses its <code>url</code>; a direct profile uses <code>http://&lt;address&gt;:&lt;port&gt;</code>. The relay stops and restarts the ntfy child with the new server config when the value changes; the relay process and the front do not restart.</p>
 <table><thead><tr><th>Deployment</th><th>profile kind</th><th>base URL</th></tr></thead><tbody>
-<tr><td>Windows, localhost only</td><td>proxy with a loopback URL</td><td><code>http://127.0.0.1:8810</code></td></tr>
+<tr><td>Windows, localhost only</td><td>proxy with a loopback URL</td><td><code>http://[::1]:8810</code></td></tr>
 <tr><td>Windows, HTTP over a VPN</td><td>direct</td><td><code>http://&lt;vpn-address&gt;:8810</code></td></tr>
 <tr><td>Windows, TLS terminator</td><td>proxy</td><td><code>https://&lt;name&gt;</code></td></tr>
 <tr><td>Ubuntu native, private address</td><td>direct</td><td><code>http://&lt;lan-address&gt;:8810</code></td></tr>
 <tr><td>Ubuntu, TLS terminator</td><td>proxy</td><td><code>https://&lt;name&gt;</code></td></tr>
 </tbody></table>
 <p>Plain HTTP requires a loopback or interface address in the active profile. A proxy URL must be a bare HTTP or HTTPS host. The record never stores the address.</p>
-<p>Change it by switching profiles with <code>ntfy-deploy mode</code>, or by adding a profile with <code>ntfy-deploy profile add</code>. No image rebuild and no relay restart.</p>
+<p>Change it by switching profiles with <code>ntfy-deploy mode</code>, or by adding a profile with <code>ntfy-deploy profile add</code> and selecting it with <code>ntfy-deploy mode &lt;id&gt;</code>. No image rebuild and no relay restart; the ntfy child restarts with the new base URL.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){
