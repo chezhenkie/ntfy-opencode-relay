@@ -1,7 +1,7 @@
 //! Apply, idempotency, health probing, and the plan shared with `status`.
 //!
 //! The container is replaced only when it is missing, unhealthy, or was
-//! started with different arguments. The Windows loopback bridge is ensured
+//! started with different arguments. The Windows loopback listener is ensured
 //! before the health wait because the relay and the terminator use it; the VPN
 //! or LAN listener is reconciled after health.
 
@@ -530,7 +530,7 @@ impl Deployer {
             ApplyState::Recreated
         };
 
-        // The loopback bridge carries the relay and the TLS terminator in every
+        // The loopback listener carries the relay and the TLS terminator in every
         // mode, so it must exist before the loopback health probe.
         if self.platform == Platform::Windows {
             let current = self.show_portproxy()?;

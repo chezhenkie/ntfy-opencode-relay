@@ -102,7 +102,7 @@ pub fn container_target(config: &DeployConfig) -> SocketAddr {
 }
 
 /// Portproxy rules that must exist for the mode, forwarding to `target`. The
-/// loopback bridge stays in every mode; `vpn` adds the VPN listener and `lan`
+/// loopback listener stays in every mode; `vpn` adds the VPN listener and `lan`
 /// adds the base URL host, so a phone on either network reaches the server.
 /// The front and the container both listen on the deploy port.
 pub fn expected_portproxy(config: &DeployConfig, target: SocketAddr) -> Vec<PortproxyEntry> {
@@ -128,7 +128,7 @@ pub fn expected_portproxy(config: &DeployConfig, target: SocketAddr) -> Vec<Port
     entries
 }
 
-/// Listen addresses this config owns: the loopback bridge, a stored VPN
+/// Listen addresses this config owns: the loopback listener, a stored VPN
 /// address, and the current LAN host. A mode switch also passes the previous
 /// config, so a row only that config owned is removed.
 pub fn managed_addresses(config: &DeployConfig) -> Vec<String> {

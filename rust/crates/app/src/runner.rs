@@ -143,7 +143,6 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
     let root =
         install_root().ok_or_else(|| "config: cannot determine the install root".to_string())?;
     let control_path = default_control_path(&root);
-    control_endpoint::retire_legacy_runtime(&control_path, &logger);
     let loaded_control = match load_control(&control_path) {
         Ok(loaded) => loaded,
         Err(error) => {

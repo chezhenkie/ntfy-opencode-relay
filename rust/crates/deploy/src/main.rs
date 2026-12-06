@@ -286,11 +286,6 @@ fn install_paths(platform: Platform) -> Result<InstallPaths, String> {
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from))
         .ok_or_else(|| "cannot determine the release folder".to_string())?;
-    let app_data = if platform == Platform::Windows {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        None
-    };
     let unit_dir = if platform == Platform::Linux {
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
@@ -307,7 +302,6 @@ fn install_paths(platform: Platform) -> Result<InstallPaths, String> {
     Ok(InstallPaths {
         root,
         source,
-        app_data,
         unit_dir,
         user_base: install::per_user_base(platform),
     })

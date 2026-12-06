@@ -1,7 +1,7 @@
-//! `ensure`: the one-shot watchdog step.
+//! `ensure`: the one-shot start step.
 //!
 //! Exits 0 when the relay is already running, is disabled by config, or the
-//! root is managed by the bridge (the marker). Otherwise it starts the daemon
+//! root is managed by another process (the marker). Otherwise it starts the daemon
 //! detached from this process, redirects its output to the install-root logs,
 //! and waits for the lock. The scheduled task names this subcommand, so the
 //! start wrapper is not in its path. On Windows the daemon is created with an
@@ -26,8 +26,8 @@ use crate::logger::format_timestamp;
 use crate::util::now_ms;
 
 /// A cold start takes well under a second. A minute leaves room for a slow
-/// antivirus scan or a busy config while keeping the watchdog call short.
-/// A managed root carries this marker; the bridge owns start and stop, so
+/// antivirus scan or a busy config while keeping the call short.
+/// A managed root carries this marker; the manager owns start and stop, so
 /// `ensure` reports `managed` and touches nothing. The deploy installer writes
 /// it for `install --no-autostart` and deletes it for a plain install.
 pub const MANAGED_MARKER: &str = "ntfy-relay-managed.json";
@@ -114,8 +114,8 @@ fn live_line(body: &crate::lock::LockBody) -> String {
     }
 }
 
-/// The marker is install state: its presence means the bridge starts and stops
-/// the relay, so the watchdog does nothing.
+/// The marker is install state: its presence means another process starts and stops
+/// the relay, so ensure does nothing.
 fn is_managed(root: Option<&Path>) -> bool {
     root.is_some_and(|root| root.join(MANAGED_MARKER).exists())
 }
@@ -480,7 +480,7 @@ mod tests {
         let dir = temp_dir("managed");
         fs::write(
             dir.join(MANAGED_MARKER),
-            "{\"version\":1,\"mode\":\"managed\",\"by\":\"bridge\"}",
+            "{\"version\":1,\"mode\":\"managed\"}",
         )
         .unwrap();
         // The marker answers before the config is read, so a managed root with
