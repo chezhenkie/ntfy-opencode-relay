@@ -127,7 +127,7 @@ ntfy-proj\
     https.md                HTTPS switch, forwarder check, firewall, rollback
     android.md              F-Droid client, WebSockets, battery, tests
     operations.md           lifecycle, tokens, startup check, notifications, relay, Rust smoke
-    startup.md              check, start, stop and restart the host route, container and relay
+    startup.md              check, start, stop and restart the relay, child and container
     troubleshooting.md      symptom, cause, fix
     open-work.md            remaining work before publication
     tree.md                 this file

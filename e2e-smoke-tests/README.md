@@ -2,7 +2,7 @@
 
 One Node script, `smoke.mjs`, exercises the live ntfy server over its HTTP API: the anonymous health endpoint, the deny-all gate, signup refusal, a bad token, header and JSON publish, poll read-back, SSE delivery, and an attachment round trip.
 
-It needs no npm packages and speaks only to the server. The container, host route, and relay process are covered by `ntfy-relay status` and `ntfy-deploy status`.
+It needs no npm packages and speaks only to the server. The listener, container, and relay process are covered by `ntfy-relay status` and `ntfy-deploy status`.
 
 ## Run
 

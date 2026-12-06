@@ -97,7 +97,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 `ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The relay keeps running with the same pid and token. A direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation. The record and the two kinds are defined in [specsheet 13](docs/specsheet/13-network-vpn-switching.md). `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
-The one-page check, start and stop guide for the host route, container and relay is [docs/startup.md](docs/startup.md).
+The one-page check, start and stop guide for the relay, its native child and the container is [docs/startup.md](docs/startup.md).
 
 Config, token, state, asks, forms, journal and log live in one relay folder. Only `/v1/health` is anonymous, signup is off, and the server is reachable only from the private network.
 
