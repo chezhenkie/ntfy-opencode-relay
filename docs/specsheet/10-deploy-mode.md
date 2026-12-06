@@ -226,7 +226,7 @@ Linux:
 - `proxy`: publish on loopback, with the TLS terminator in front.
 - `vpn` and `lan`: publish `8810:8080` on all interfaces. The relay contract keeps `ntfy.server` on loopback in every mode, so the published port has to include loopback; deny-all auth and the private-interface firewall bound the exposure.
 - A native root binds the front on `127.0.0.1:<port>`; the mode changes the base URL and any firewall step, not the listener.
-- Firewall: allow TCP 8810 on the private interface only when the distro firewall is enabled.
+- Firewall: no inbound rule is added; the private network client owns its allowance, and the phone path works only where that client already allows the interface.
 
 ## Crate
 

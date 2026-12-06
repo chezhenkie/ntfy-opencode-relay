@@ -405,7 +405,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <tr><td>target exited 2 as unavailable</td><td>that VPN is down</td><td>connect it, then rerun with no target to see what is listed</td></tr>
 <tr><td><code>FAIL ... netsh ...</code> exit 4</td><td>shell is not elevated</td><td>rerun from PowerShell started as administrator</td></tr>
 <tr><td><code>Cannot connect to Podman</code> exit 4</td><td>a container root and the Podman machine is down</td><td>run <code>podman machine start</code>, then rerun the switch</td></tr>
-<tr><td>the phone cannot connect, health is 200</td><td>phone URL or firewall</td><td>check the URL, then allow inbound TCP 8810 on the private interface</td></tr>
+<tr><td>the phone cannot connect, health is 200</td><td>phone URL or route</td><td>check the URL and that the base URL is the host&#39;s address on that network; the VPN client&#39;s existing allowance is the only inbound rule, and none is added</td></tr>
 <tr><td><code>status</code> prints <code>health: 503 (asleep)</code></td><td>the relay stopped ntfy after its idle window</td><td>send one phone message or publish; an authenticated write wakes it</td></tr>
 <tr><td>both <code>tailscale</code> and <code>nord</code> are listed</td><td>both VPNs are up</td><td>disconnect one; the note on the Nord entry says the same</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td><code>baseUrl</code> does not match the phone&#39;s network</td><td>switch to the path the phone is on; links follow <code>baseUrl</code></td></tr>

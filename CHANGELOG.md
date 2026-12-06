@@ -39,7 +39,7 @@
 * 913 workspace tests on Linux (912 run plus one ignored fixture) and the two Windows-only ensure probe tests; fmt and clippy clean. `v0.7.2` at `eb34822`, workflow run `47516331940`, eight assets.
 * Downloaded assets pass `SHA256SUMS` and `verify-release.sh`; the archive carries ntfy 2.38.2.
 * Live install from the Windows archive: the four executables are hash-equal to it and `native/ntfy.exe` is kept; `ntfy-relay status` exits 0 with `SKIP tailscale-serve vpn mode`, `ntfy-deploy status` exits 0 at health 200, smoke 10 of 10, front 2 of 2.
-* With Nord connected, `mode lan --dry-run` detects `http://192.168.2.2:8810` and plans `192.168.2.2:8810 -> ::1:8810` beside the loopback row; it wrote nothing.
+* With Nord connected, `mode lan --dry-run` detects the host LAN address and plans `<lan-ip>:8810 -> ::1:8810` beside the loopback row; it wrote nothing.
 
 ## 0.7.1
 
@@ -55,7 +55,7 @@
 * Downloaded assets pass `SHA256SUMS` and `verify-release.sh`; the archive still carries ntfy 2.38.2 under `native/`.
 * Live install from the Windows archive: the four executables are hash-equal to it and `native/ntfy.exe` is kept; `ntfy-relay status` exits 0 with `SKIP tailscale-serve vpn mode` and every other row PASS, `ntfy-deploy status` exits 0 at health 200, smoke 10 of 10, front 2 of 2.
 * The first front run failed the 16 MiB upload with `41301` because six earlier runs had left 16 MiB files under the default 100M visitor attachment total. The smoke cleanup on the `e2e-front` topic removed 21 messages and 7 attachments, and the rerun passed; the e2e README records the cleanup.
-* A LAN dry run on the live root planned `192.168.2.2:8810 -> ::1:8810` beside the loopback row and wrote nothing.
+* A LAN dry run on the live root planned `<lan-ip>:8810 -> ::1:8810` beside the loopback row and wrote nothing.
 
 ## 0.7.0
 
@@ -69,7 +69,7 @@
 
 * 904 workspace tests on Linux (903 run plus one ignored fixture) and the two Windows-only ensure probe tests; fmt and clippy clean. `v0.7.0` at `c697375`, workflow run `47512557118`, eight assets.
 * Live install from the Windows archive: the four executables match the archive hashes, `ntfy-deploy status` exits 0, smoke 10 of 10, front 2 of 2, Meshnet health 200.
-* Reconnect proof: NordLynx was disabled, `iphlpsvc` restarted without the mesh address, and the adapter re-enabled. With the address gone, `status` exited 3 with `address absent`. With the address back and the row still present, `status` exited 3 with `rule only, no listener`; `apply` printed `portproxy: re-added <row>` and returned 0; the listener returned and `status` exited 0 at Meshnet health 200.
+* Reconnect proof: the VPN adapter was disabled, `iphlpsvc` restarted without the mesh address, and the adapter re-enabled. With the address gone, `status` exited 3 with `address absent`. With the address back and the row still present, `status` exited 3 with `rule only, no listener`; `apply` printed `portproxy: re-added <row>` and returned 0; the listener returned and `status` exited 0 at Meshnet health 200.
 
 ## 0.6.17
 

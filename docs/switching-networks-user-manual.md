@@ -124,7 +124,7 @@ Rolling back is the same command with the other path, for example `mode tailscal
 | target exited 2 as unavailable | that VPN is down | connect it, then rerun with no target to see what is listed |
 | `FAIL ... netsh ...` exit 4 | shell is not elevated | rerun from PowerShell started as administrator |
 | `Cannot connect to Podman` exit 4 | a container root and the Podman machine is down | run `podman machine start`, then rerun the switch |
-| the phone cannot connect, health is 200 | phone URL or firewall | check the URL, then allow inbound TCP 8810 on the private interface |
+| the phone cannot connect, health is 200 | phone URL or route | check the URL and that the base URL is the host's address on that network; the VPN client's existing allowance is the only inbound rule, and none is added |
 | `status` prints `health: 503 (asleep)` | the relay stopped ntfy after its idle window | send one phone message or publish; an authenticated write wakes it |
 | both `tailscale` and `nord` are listed | both VPNs are up | disconnect one; the note on the Nord entry says the same |
 | messages arrive, attachments do not open | `baseUrl` does not match the phone's network | switch to the path the phone is on; links follow `baseUrl` |

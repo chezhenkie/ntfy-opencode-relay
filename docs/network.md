@@ -44,9 +44,9 @@ phone -> https://<private-dns-name> (443)
       -> [::1]:8810 (wslrelay) -> container :8080
 ```
 
-IPv6 appears only on loopback. It is internal plumbing and not an exposure; do not remove it. Do not change `wslrelay`, do not publish on `0.0.0.0`, and do not add a broad firewall rule. The compose file binds `${NTFY_BIND:-127.0.0.1}`; the `NTFY_BIND` override is for a LAN deployment and sits outside the proxy rule.
+IPv6 appears only on loopback. It is internal plumbing and not an exposure; do not remove it. Do not change `wslrelay`, do not publish on `0.0.0.0`, and do not add a firewall rule. The compose file binds `${NTFY_BIND:-127.0.0.1}`; the `NTFY_BIND` override is for a LAN deployment and sits outside the proxy rule.
 
-The private network client allows inbound on its own interface. No extra firewall rule is required, and none should be added unless a scoped rule is proven necessary. Check the interface profile; it must stay Private:
+The private network client allows inbound on its own interface. No extra firewall rule is required, and none is added. Check the interface profile; it must stay Private:
 
 ```powershell
 Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory

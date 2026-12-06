@@ -343,8 +343,8 @@ ping &lt;host-private-ip&gt;</code></pre>
       -&gt; TLS terminator
       -&gt; v4tov6 loopback listener 127.0.0.1:8810
       -&gt; [::1]:8810 (wslrelay) -&gt; container :8080</code></pre>
-<p>IPv6 appears only on loopback. It is internal plumbing and not an exposure; do not remove it. Do not change <code>wslrelay</code>, do not publish on <code>0.0.0.0</code>, and do not add a broad firewall rule. The compose file binds <code>${NTFY_BIND:-127.0.0.1}</code>; the <code>NTFY_BIND</code> override is for a LAN deployment and sits outside the proxy rule.</p>
-<p>The private network client allows inbound on its own interface. No extra firewall rule is required, and none should be added unless a scoped rule is proven necessary. Check the interface profile; it must stay Private:</p>
+<p>IPv6 appears only on loopback. It is internal plumbing and not an exposure; do not remove it. Do not change <code>wslrelay</code>, do not publish on <code>0.0.0.0</code>, and do not add a firewall rule. The compose file binds <code>${NTFY_BIND:-127.0.0.1}</code>; the <code>NTFY_BIND</code> override is for a LAN deployment and sits outside the proxy rule.</p>
+<p>The private network client allows inbound on its own interface. No extra firewall rule is required, and none is added. Check the interface profile; it must stay Private:</p>
 <pre><code class="language-powershell">Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory</code></pre>
 <p>The loopback listener is the only portproxy in the TLS route: <code>127.0.0.1:8810 -&gt; [::1]:8810</code>. A VPN-facing <code>100.64.0.10:8810</code> entry belongs to HTTP mode only and is removed when TLS is enabled.</p>
 <p>The connect target must be <code>::1</code>, not <code>127.0.0.1</code>. A v4tov4 rule to <code>127.0.0.1:8810</code> resets connections because <code>wslrelay</code> does not listen on IPv4 loopback.</p>

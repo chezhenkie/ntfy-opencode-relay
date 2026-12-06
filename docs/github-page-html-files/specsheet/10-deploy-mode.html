@@ -529,7 +529,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>proxy</code>: publish on loopback, with the TLS terminator in front.</li>
 <li><code>vpn</code> and <code>lan</code>: publish <code>8810:8080</code> on all interfaces. The relay contract keeps <code>ntfy.server</code> on loopback in every mode, so the published port has to include loopback; deny-all auth and the private-interface firewall bound the exposure.</li>
 <li>A native root binds the front on <code>127.0.0.1:&lt;port&gt;</code>; the mode changes the base URL and any firewall step, not the listener.</li>
-<li>Firewall: allow TCP 8810 on the private interface only when the distro firewall is enabled.</li>
+<li>Firewall: no inbound rule is added; the private network client owns its allowance, and the phone path works only where that client already allows the interface.</li>
 </ul>
 <h2><span class="num">13</span>Crate</h2>
 <div class="rule"></div>

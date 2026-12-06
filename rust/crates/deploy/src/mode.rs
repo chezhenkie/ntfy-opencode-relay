@@ -453,12 +453,12 @@ Configuration for interface \"NordLynx\"
 
 Configuration for interface \"Wi-Fi\"
     DHCP enabled:                         Yes
-    IP Address:                           192.168.2.9
-    Default Gateway:                      192.168.2.254
+    IP Address:                           192.168.1.9
+    Default Gateway:                      192.168.1.254
 ";
 
     const IP_ADDR: &str = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever
-2: wlan0    inet 192.168.2.9/24 brd 192.168.2.255 scope global dynamic wlan0\\       valid_lft 86390sec
+2: wlan0    inet 192.168.1.9/24 brd 192.168.1.255 scope global dynamic wlan0\\       valid_lft 86390sec
 3: tailscale0    inet 100.64.0.10/32 scope global tailscale0\\       valid_lft forever
 ";
 
@@ -496,7 +496,7 @@ Configuration for interface \"Wi-Fi\"
         );
         assert_eq!(
             interfaces[2].gateway,
-            Some(Ipv4Addr::from_str("192.168.2.254").unwrap())
+            Some(Ipv4Addr::from_str("192.168.1.254").unwrap())
         );
     }
 
@@ -507,13 +507,13 @@ Configuration for interface \"Wi-Fi\"
         assert_eq!(interfaces[1].name, "wlan0");
         assert_eq!(
             interfaces[1].ip,
-            Some(Ipv4Addr::from_str("192.168.2.9").unwrap())
+            Some(Ipv4Addr::from_str("192.168.1.9").unwrap())
         );
     }
 
     #[test]
     fn default_route_names_the_device() {
-        let text = "default via 192.168.2.254 dev wlan0 proto dhcp src 192.168.2.9 metric 600";
+        let text = "default via 192.168.1.254 dev wlan0 proto dhcp src 192.168.1.9 metric 600";
         assert_eq!(parse_default_route(text), Some("wlan0".to_string()));
         assert_eq!(parse_default_route("nonsense"), None);
     }
@@ -545,7 +545,7 @@ Configuration for interface \"Wi-Fi\"
         assert_eq!(tailscale.base_url, "https://ntfy.example.ts.net");
         assert_eq!(tailscale.mode, Mode::Proxy);
         let lan = find_choice(&choices, "lan").unwrap();
-        assert_eq!(lan.base_url, "http://192.168.2.9:8810");
+        assert_eq!(lan.base_url, "http://192.168.1.9:8810");
         assert_eq!(lan.mode, Mode::Lan);
     }
 
@@ -573,7 +573,7 @@ Configuration for interface \"Wi-Fi\"
         let config = sample_config();
         let choices = build_choices(&interfaces, None, None, 8810, &config);
         let lan = find_choice(&choices, "lan").unwrap();
-        assert_eq!(lan.base_url, "http://192.168.2.9:8810");
+        assert_eq!(lan.base_url, "http://192.168.1.9:8810");
         assert_eq!(lan.mode, Mode::Lan);
     }
 
@@ -619,7 +619,7 @@ Configuration for interface \"Wi-Fi\"
         let choices = build_choices(&interfaces, Some(&status(true)), None, 8810, &config);
         let next = config_from_choice(&config, find_choice(&choices, "lan").unwrap());
         let text = next.to_json().unwrap();
-        assert!(text.contains("\"baseUrl\": \"http://192.168.2.9:8810\""));
+        assert!(text.contains("\"baseUrl\": \"http://192.168.1.9:8810\""));
         assert!(text.contains("\"behindProxy\": false"));
         assert!(text.contains("\"cacheVolume\": \"ntfy-cache\""));
         assert!(!text.contains("\"vpn\"") || text.contains("\"ip\""));
