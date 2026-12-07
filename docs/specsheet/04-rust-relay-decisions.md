@@ -38,5 +38,5 @@ How to use: one row per question. Status is open, decided, or parked. Lean is a 
 
 ## Parked
 
-- Remote wake on Linux hosts and long-sleep reconnect testing are not part of this migration.
+- Remote host wake on Linux hosts and long-sleep reconnect testing are not part of this migration.
 - The ntfy Android client stays the F-Droid build; link safety remains a publisher rule.

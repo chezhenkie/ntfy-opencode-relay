@@ -199,7 +199,7 @@ Rolling back is the same command with the other profile. The relay process, the 
 | `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; the framework does not configure it |
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
 | Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | decline it; the client's peer rule carries the phone, and an approved rule only widens the source (section 7) |
-| `health: 503 (asleep)` | the relay stopped ntfy after its idle window | send one phone message or publish; an authenticated write wakes it |
+| `health: 503 (asleep)` | the relay stopped the ntfy child after its idle window; the relay and front stay up | send one phone message or publish; an authenticated write wakes the child |
 | the phone cannot connect, status is ok | phone URL or its network | set the URL the switch printed; check the phone is on the same private network |
 | messages arrive, attachments do not open | the phone base URL does not match the current profile | switch to the profile the phone uses; links follow the base URL |
 

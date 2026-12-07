@@ -401,7 +401,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>A switch never edits the relay config, never restarts the relay, and never changes the token.</li>
 <li>The relay&#39;s base URL follows the active profile: a proxy URL, or <code>http://&lt;interface-address&gt;:&lt;port&gt;</code> for a direct profile. ntfy reads it at start, so the relay rewrites <code>server.yml</code> and restarts only the child when it changes.</li>
 <li>The inbound attachment host list includes the active profile&#39;s public host or current interface addresses. The relay reads the record per attachment and never opens a connection to the deployment host.</li>
-<li>A switch does not wake, stop or restart the relay process; the edge rebinds within a second.</li>
+<li>A switch does not stop or restart the relay process; the edge rebinds within a second, and only the ntfy child restarts when the base URL changes.</li>
 </ul>
 <h2><span class="num">7</span>Control path</h2>
 <div class="rule"></div>

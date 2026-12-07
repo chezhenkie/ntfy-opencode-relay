@@ -86,7 +86,7 @@ The relay always talks to ntfy through loopback, in every profile:
 - A switch never edits the relay config, never restarts the relay, and never changes the token.
 - The relay's base URL follows the active profile: a proxy URL, or `http://<interface-address>:<port>` for a direct profile. ntfy reads it at start, so the relay rewrites `server.yml` and restarts only the child when it changes.
 - The inbound attachment host list includes the active profile's public host or current interface addresses. The relay reads the record per attachment and never opens a connection to the deployment host.
-- A switch does not wake, stop or restart the relay process; the edge rebinds within a second.
+- A switch does not stop or restart the relay process; the edge rebinds within a second, and only the ntfy child restarts when the base URL changes.
 
 ## Control path
 

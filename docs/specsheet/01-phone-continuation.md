@@ -1,6 +1,6 @@
 # Phone Continuation Spec
 
-Status: phases 1 to 4 implemented and verified. Phase 4 close-out included the detached startup wrapper, the reboot and wake tests, and the startup check; the wrapper was removed in the current cleanup. Control and inbox retention were added after phase 4. The live path is the Rust daemon; the Node relay was deleted in 0.8.0. The plugin sections below are historical: the patched publisher plugin was deleted in 0.7.0. Path note: since 0.10.0 the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the paths in the bodies below record the earlier layout. Routing note: since 0.11.0 there is no pin. Section 6.7 and the command table carry the current rule: a one-shot target, a 10-minute continuity hint, then the newest activity from `time.viewed` and `time.updated`. Auth note: since 0.14.0 there is one principal, one wildcard row, and one token file, created by `ntfy-auth`. See `10-deploy-mode.md` and `11-auth-bootstrap.md`.
+Status: phases 1 to 4 implemented and verified. Phase 4 close-out included the detached startup wrapper, the reboot and host-resume tests, and the startup check; the wrapper was removed in the current cleanup. Control and inbox retention were added after phase 4. The live path is the Rust daemon; the Node relay was deleted in 0.8.0. The plugin sections below are historical: the patched publisher plugin was deleted in 0.7.0. Path note: since 0.10.0 the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the paths in the bodies below record the earlier layout. Routing note: since 0.11.0 there is no pin. Section 6.7 and the command table carry the current rule: a one-shot target, a 10-minute continuity hint, then the newest activity from `time.viewed` and `time.updated`. Auth note: since 0.14.0 there is one principal, one wildcard row, and one token file, created by `ntfy-auth`. See `10-deploy-mode.md` and `11-auth-bootstrap.md`.
 
 Goal: use the phone as a second client for an existing OpenCode session. The phone reads assistant text and files and sends text and files back into the same session, over one ntfy topic per project.
 
@@ -273,9 +273,9 @@ Both blocks are opt-in; an install that omits them keeps an external ntfy.
 - At start the relay writes `<dataDir>/server.yml`: the loopback listen, cache and auth database under `dataDir`, deny-all auth, no signup, the loopback visitor exemption, and, when the active profile yields a base URL (a proxy URL or a direct interface address), `base-url` plus `attachment-cache-dir` under `dataDir/attachments` with the 1G total and 40M per-file limits. ntfy serves no attachments without a base URL, so a root with no record starts without them. A profile or address change re-renders the file and restarts only the child.
 - A missing binary fails the start with `native: <path> is missing; run ntfy-deploy install`. A foreign health answer on the listen address, without the relay's child, is reported as `another ntfy already answers`.
 - `front` adds the loopback listener and needs `ntfy.native`. `listen` is a loopback `host:port`: a direct edge binds the interface address beside it, and a proxy profile forwards to it. On Windows `[::1]` is the usual form; on Linux `127.0.0.1`. It may not share a port with `ntfy.server`. `wakeTimeoutMs` defaults to 20000.
-- While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, `/v1/health` answers 503 with `{"healthy":false}`, every read answers 503 with `Retry-After: 30` and never wakes, and a write wakes ntfy, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and `auth=` query forms are accepted with a constant-time comparison.
-- Only the relay's publisher and the front wake ntfy. The SSE reader never does: a subscription reconnect while asleep is refused and retried.
-- The process sleeps after `idleMinutes` with no forwarded request and no publish; an open tunnel holds the clock at zero and the window starts when the last tunnel closes. It stops with the relay.
+- While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, `/v1/health` answers 503 with `{"healthy":false}`, every read answers 503 with `Retry-After: 30` and never wakes, and a write wakes the child, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and `auth=` query forms are accepted with a constant-time comparison.
+- A wake is a demand start of the stopped ntfy child while the relay runs. It is not a relay start: the relay, front, lock and token are already up, and a write through the front is held until health. Only the relay's publisher and the front can wake the child; the SSE reader never does, so a subscription reconnect while asleep is refused and retried.
+- The relay starts the child when the relay starts. The child stops after `idleMinutes` with no forwarded request and no publish, and a later wake starts it again; an open tunnel holds the clock at zero and the window starts when the last tunnel closes. The child stops with the relay.
 
 ### 6.3 Project discovery
 
@@ -459,7 +459,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 - API failures produce one error push, not a retry storm. Subprocess stderr is logged in full to the rotating file.
 - Bound every in-memory structure: 500 processed IDs per topic, 20 sessions per query, 8 attachments per turn.
 - Attachment expiry is 72 hours, capped by cache duration.
-- The phone must have the VPN client connected. The host must be awake. The relay cannot wake a sleeping host.
+- The phone must have the VPN client connected. The host must be awake. The relay cannot resume a sleeping host.
 
 ## 10. Testing
 
@@ -539,7 +539,7 @@ Phase 4, lifecycle and docs:
 
 1. Startup tasks or units and the single-instance lock.
 2. Startup-check integration: relay alive and heartbeating.
-3. Reboot and wake tests.
+3. Reboot and host-resume tests.
 4. Update the manual under `docs\` and the changelog.
 5. Update the handoff.
 

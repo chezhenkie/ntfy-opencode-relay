@@ -65,7 +65,7 @@ Ubuntu native:
 tail -f ~/.local/share/ntfy-relay/native/data/ntfy.log
 ```
 
-The relay starts the ntfy child and stops it after 35 idle minutes; there is no separate server unit to restart.
+The relay starts the ntfy child when the relay starts, and stops it after 35 idle minutes with no forwarded request and no publish; there is no separate server unit to restart. A later authenticated write wakes the child: the front starts it and holds the write until health. A wake is not a relay start; the relay, front, lock and token stay up, and a read never wakes the child. A host resume is a separate event: the relay is down in host sleep, so only the logon task or `ensure` starts it again.
 
 Ubuntu Podman:
 
@@ -278,7 +278,7 @@ Verified 2026-11-09, before 0.11.0, against real pending permission requests in 
 
 Verified 2026-11-09 for phase 4: with the relay already running, the wrapper reported `PASS relay-running` and the node process count stayed at one. After a forced stop, the wrapper started a new process, the lock pid matched, the log reached `subscribed`, and the startup check returned all PASS including `relay-process` and `relay-heartbeat`. The first real reboot exposed a hang: the wrapper used `Start-Process`, node inherited the check's stdout pipe, and the check stopped after `PASS podman-binary` with the Podman machine still down. The wrapper then spawned through WMI and the check invoked it with `Start-Process -Wait` (commit `e3f2b44`). Cold start re-verified with the relay and the Podman machine stopped: all PASS, container healthy, HTTPS 200, relay `subscribed`, one node process. The phone then sent `reboot-ok`: the relay accepted it, published a `queued` ack, prompted the newest session, and the turn push `reboot-ok` arrived with tag `oc-out`. The wrapper and the check were removed in 0.6.0.
 
-Modern standby verified 2026-11-09: the host entered S0 Low Power Idle at 12:36:18 and resumed at 12:37:27, 69 seconds later, exit reason keyboard, no login. Connectivity in standby is disconnected by policy, yet the frozen SSE stream resumed without a reconnect line; the 45-second keepalive ticks show a 113-second gap. The phone message `wake-ok` was accepted 27 seconds after the resume and routed to the same session. While the host is in standby the network is off, so a phone publish fails and nothing is stored; resend after wake. A message accepted just before the standby transition is recovered by the relay replay window.
+Modern standby verified 2026-11-09: the host entered S0 Low Power Idle at 12:36:18 and resumed at 12:37:27, 69 seconds later, exit reason keyboard, no login. Connectivity in standby is disconnected by policy, yet the frozen SSE stream resumed without a reconnect line; the 45-second keepalive ticks show a 113-second gap. The phone message `wake-ok` was accepted 27 seconds after the resume and routed to the same session. While the host is in standby the network is off, so a phone publish fails and nothing is stored; resend after resume. A message accepted just before the standby transition is recovered by the relay replay window.
 
 ## 7.6 Message flow and inbound surface
 
@@ -295,17 +295,17 @@ Consequences:
 - A proxy profile accepts no traffic on the home LAN. A direct LAN profile accepts it on the interface address and port; a LAN link probe then reports the host as reachable.
 - Wake-on-LAN is the one path that is not client-initiated. The magic packet is L2 and must reach the NIC from the home LAN; the private network is L3, so the phone cannot deliver it over the VPN.
 
-## 7.7 Sleep and wake
+## 7.7 Host sleep and resume
 
-Sleep stops the relay, the front and the native ntfy child; a container root also stops the container and, on Windows, the Podman machine. The network is off, so a phone publish during sleep fails and is not stored; resend after wake. A short sleep can leave the relay's TCP stream intact, in which case no `subscribed` line appears after wake; a longer sleep drops the socket, and the relay reconnects with backoff up to 60 seconds and logs `subscribed`. A message accepted just before sleep is recovered by the replay window, which outlives the heartbeat and the turn buffer but not the cache. Long sleeps can require a login.
+Host sleep stops the relay, the front and the native ntfy child; a container root also stops the container and, on Windows, the Podman machine. This is not the idle sleep of the native child, which stops only ntfy and leaves the relay and front up. The network is off, so a phone publish during host sleep fails and is not stored; resend after resume. A short sleep can leave the relay's TCP stream intact, in which case no `subscribed` line appears after resume; a longer sleep drops the socket, and the relay reconnects with backoff up to 60 seconds and logs `subscribed`. A message accepted just before sleep is recovered by the replay window, which outlives the heartbeat and the turn buffer but not the cache. Long sleeps can require a login.
 
-Remote wake stays a future goal: local input and wake timers exist, and the Intel Wi-Fi 7 NIC is wake-armed for a LAN magic packet, but WoL is L2 and the private network is L3, so the phone cannot wake the host. No inbound rule is allowed.
+Remote host wake stays a future goal: local input and wake timers exist, and the Intel Wi-Fi 7 NIC is wake-armed for a LAN magic packet, but WoL is L2 and the private network is L3, so the phone cannot resume the host. No inbound rule is allowed.
 
-## 7.8 Remote wake: parked
+## 7.8 Remote host wake: parked
 
 Wake-on-LAN over Wi-Fi is not a reliable remote path. The NIC can capture a magic packet and stay associated through modern standby while the host still exits standby only on local input, and a laptop BIOS usually exposes no wake control. Hibernate may be blocked outright by the virtualization driver behind the Podman VM.
 
-Conclusion: remote wake needs a host where the platform supports it, which in practice means Ethernet WoL from S4 or S5 on a desktop board; test Wi-Fi wake only where the card and access point both support it. The phone side needs no change: the verified sender already emits a standard magic packet, and its status probe cannot work against a host that exposes nothing on the LAN ([section 7.6](#76-message-flow-and-inbound-surface)).
+Conclusion: remote host wake needs a host where the platform supports it, which in practice means Ethernet WoL from S4 or S5 on a desktop board; test Wi-Fi wake only where the card and access point both support it. The phone side needs no change: the verified sender already emits a standard magic packet, and its status probe cannot work against a host that exposes nothing on the LAN ([section 7.6](#76-message-flow-and-inbound-surface)).
 
 ## 7.9 Rust daemon: build, smoke, cutover
 

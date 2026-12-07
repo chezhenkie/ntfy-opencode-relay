@@ -323,7 +323,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>Phone Continuation Spec</h1>
   </header>
   <main>
-<p>Status: phases 1 to 4 implemented and verified. Phase 4 close-out included the detached startup wrapper, the reboot and wake tests, and the startup check; the wrapper was removed in the current cleanup. Control and inbox retention were added after phase 4. The live path is the Rust daemon; the Node relay was deleted in 0.8.0. The plugin sections below are historical: the patched publisher plugin was deleted in 0.7.0. Path note: since 0.10.0 the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the paths in the bodies below record the earlier layout. Routing note: since 0.11.0 there is no pin. Section 6.7 and the command table carry the current rule: a one-shot target, a 10-minute continuity hint, then the newest activity from <code>time.viewed</code> and <code>time.updated</code>. Auth note: since 0.14.0 there is one principal, one wildcard row, and one token file, created by <code>ntfy-auth</code>. See <code>10-deploy-mode.md</code> and <code>11-auth-bootstrap.md</code>.</p>
+<p>Status: phases 1 to 4 implemented and verified. Phase 4 close-out included the detached startup wrapper, the reboot and host-resume tests, and the startup check; the wrapper was removed in the current cleanup. Control and inbox retention were added after phase 4. The live path is the Rust daemon; the Node relay was deleted in 0.8.0. The plugin sections below are historical: the patched publisher plugin was deleted in 0.7.0. Path note: since 0.10.0 the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the paths in the bodies below record the earlier layout. Routing note: since 0.11.0 there is no pin. Section 6.7 and the command table carry the current rule: a one-shot target, a 10-minute continuity hint, then the newest activity from <code>time.viewed</code> and <code>time.updated</code>. Auth note: since 0.14.0 there is one principal, one wildcard row, and one token file, created by <code>ntfy-auth</code>. See <code>10-deploy-mode.md</code> and <code>11-auth-bootstrap.md</code>.</p>
 <p>Goal: use the phone as a second client for an existing OpenCode session. The phone reads assistant text and files and sends text and files back into the same session, over one ntfy topic per project.</p>
 <h2><span class="num">1</span>1. Locked decisions</h2>
 <div class="rule"></div>
@@ -550,9 +550,9 @@ zip 7z tar gz</code></pre>
 <li>At start the relay writes <code>&lt;dataDir&gt;/server.yml</code>: the loopback listen, cache and auth database under <code>dataDir</code>, deny-all auth, no signup, the loopback visitor exemption, and, when the active profile yields a base URL (a proxy URL or a direct interface address), <code>base-url</code> plus <code>attachment-cache-dir</code> under <code>dataDir/attachments</code> with the 1G total and 40M per-file limits. ntfy serves no attachments without a base URL, so a root with no record starts without them. A profile or address change re-renders the file and restarts only the child.</li>
 <li>A missing binary fails the start with <code>native: &lt;path&gt; is missing; run ntfy-deploy install</code>. A foreign health answer on the listen address, without the relay&#39;s child, is reported as <code>another ntfy already answers</code>.</li>
 <li><code>front</code> adds the loopback listener and needs <code>ntfy.native</code>. <code>listen</code> is a loopback <code>host:port</code>: a direct edge binds the interface address beside it, and a proxy profile forwards to it. On Windows <code>[::1]</code> is the usual form; on Linux <code>127.0.0.1</code>. It may not share a port with <code>ntfy.server</code>. <code>wakeTimeoutMs</code> defaults to 20000.</li>
-<li>While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, <code>/v1/health</code> answers 503 with <code>{&quot;healthy&quot;:false}</code>, every read answers 503 with <code>Retry-After: 30</code> and never wakes, and a write wakes ntfy, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and <code>auth=</code> query forms are accepted with a constant-time comparison.</li>
-<li>Only the relay&#39;s publisher and the front wake ntfy. The SSE reader never does: a subscription reconnect while asleep is refused and retried.</li>
-<li>The process sleeps after <code>idleMinutes</code> with no forwarded request and no publish; an open tunnel holds the clock at zero and the window starts when the last tunnel closes. It stops with the relay.</li>
+<li>While ntfy is up the front is a byte tunnel: request and response bodies, SSE, the WebSocket upgrade and keep-alive pass unchanged. While ntfy is down, <code>/v1/health</code> answers 503 with <code>{&quot;healthy&quot;:false}</code>, every read answers 503 with <code>Retry-After: 30</code> and never wakes, and a write wakes the child, holds the connection until health answers, then forwards. A write without the owner token gets 401 and changes no state; bearer, basic and <code>auth=</code> query forms are accepted with a constant-time comparison.</li>
+<li>A wake is a demand start of the stopped ntfy child while the relay runs. It is not a relay start: the relay, front, lock and token are already up, and a write through the front is held until health. Only the relay&#39;s publisher and the front can wake the child; the SSE reader never does, so a subscription reconnect while asleep is refused and retried.</li>
+<li>The relay starts the child when the relay starts. The child stops after <code>idleMinutes</code> with no forwarded request and no publish, and a later wake starts it again; an open tunnel holds the clock at zero and the window starts when the last tunnel closes. The child stops with the relay.</li>
 </ul>
 <h3>6.3 Project discovery</h3>
 <ul>
@@ -718,7 +718,7 @@ zip 7z tar gz</code></pre>
 <li>API failures produce one error push, not a retry storm. Subprocess stderr is logged in full to the rotating file.</li>
 <li>Bound every in-memory structure: 500 processed IDs per topic, 20 sessions per query, 8 attachments per turn.</li>
 <li>Attachment expiry is 72 hours, capped by cache duration.</li>
-<li>The phone must have the VPN client connected. The host must be awake. The relay cannot wake a sleeping host.</li>
+<li>The phone must have the VPN client connected. The host must be awake. The relay cannot resume a sleeping host.</li>
 </ul>
 <h2><span class="num">10</span>10. Testing</h2>
 <div class="rule"></div>
@@ -797,7 +797,7 @@ zip 7z tar gz</code></pre>
 <ol>
 <li>Startup tasks or units and the single-instance lock.</li>
 <li>Startup-check integration: relay alive and heartbeating.</li>
-<li>Reboot and wake tests.</li>
+<li>Reboot and host-resume tests.</li>
 <li>Update the manual under <code>docs\</code> and the changelog.</li>
 <li>Update the handoff.</li>
 </ol>
