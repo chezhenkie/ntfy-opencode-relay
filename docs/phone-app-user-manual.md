@@ -131,6 +131,7 @@ When a command holds for confirmation, reply `/yes` or `/no` within 60 seconds.
 
 - `not authorized`, or a login page while subscribing: the app's read check got `401` or `403`. If Settings -> General -> Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is `Bearer <token>`. If an `Authorization` entry exists, edit it instead of adding another.
 - Nothing arrives: check the VPN client, then the subscription, then battery Unrestricted and the foreground service. Publish a message from the app; if the topic shows it, the server and token are fine.
+- The app shows `reconnecting...` under a topic while messages still arrive: the line is the app's own stale connection state, not the relay. Force-stop ntfy and reopen it; a steady `subscribers=` count in `native/data/ntfy.log` confirms the server connection, and delivery is unaffected.
 - The server is unreachable on the private network: the relay needs no inbound firewall rule of its own, and the listener is never on the internet. If Windows asked to allow the relay, decline it; the VPN client's peer rule carries the phone. The [switching manual](switching-networks-user-manual.md), section 7, has the why and the removal command for an approved rule.
 - A command does nothing: it may carry `oc-out`, or a `/to` target is pending. `/auto` clears it.
 - The relay receives but the session does not show it: check `/status` on the phone and the relay log on the host.
