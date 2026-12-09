@@ -62,7 +62,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - A switch writes `active`; the relay edge reads it and rebinds. The application does not restart. The pinned active profile wins when more than one interface is up. Exactly one private VPN is connected at a time.
 - `init --mode <tailscale|nord|lan> --base-url <url>` writes once; `nord` and `lan` find the interface that owns the address and store the interface name. `mode [<profile|tailscale|nord|lan>]` writes `active` and prints the phone URL. `profile add|remove|list` edits the record. `apply` and `status` never write it. A 0.7.4 file is migrated once by `init`.
 - A direct profile on a container root exits 2; a container root is proxy-only. A proxy target must match the loopback front, `[::1]` on Windows and `127.0.0.1` on Linux.
-- A switch writes no host route, portproxy row, firewall rule, task, service, registry entry, DNS record or network script, and needs no elevation. The VPN client owns reachability and the peer allowance. On Windows the first direct bind may raise the OS per-program firewall prompt; Allow writes the wide program rules and Cancel writes block rules that cut the phone path, so the project writes neither. The firewall chapter covers the prompt, the tight five-tuple rule and the LAN exposure; the standard is `14-security-firewall.md`.
+- A switch writes no host route, portproxy row, firewall rule, task, service, registry entry, DNS record or network script, and needs no elevation. The VPN client owns reachability and the peer allowance. The host firewall standard is section 15 and spec 14.
 - A new VPN is a new profile, not a code change.
 
 ### 6. Managed root and the external manager
@@ -127,6 +127,13 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - `npm run site` converts `docs/` and `docs/specsheet/` and keeps `docs/index.html`. Every tracked markdown is ASCII and every relative link resolves. `npm run links` and `npm run secrets` pass before a commit.
 - Workspace tests pass on Linux, deploy tests pass, fmt and clippy pass, and Windows debug builds of the four executables pass.
 
+### 15. Host firewall and the OS prompt
+
+- The project writes no host firewall rule and depends on none; the VPN client's peer allowance is the path. Spec 14, `docs/specsheet/14-security-firewall.md`, is normative; the manual chapter is `docs/firewall.md`.
+- The Windows prompt is the OS. Allow writes two wide allow rules for `ntfy-relay.exe` (TCP and UDP, any port, any remote, the checked profiles); Cancel or close writes two block rules with the same scope, which override the peer allow and cut the phone path. The project writes neither; a prompt-created set is deleted with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated.
+- If a deployment adds a rule, the only accepted shape is the tight five-tuple: program, TCP, the profile port, the phone's exact address, the VPN adapter, the adapter's profile and no edge traversal. It is per adapter and address; a change fails closed. The administrator owns it; the application, installer and switch never apply it.
+- The LAN direct profile is blocked without an allow on a Public profile. With an allow, every LAN peer that can reach the host is admitted to the token-gated port while that profile is active, with or without the VPN; the LAN profile is optional and a proxy profile is the guaranteed path.
+
 ## Interface facts
 
 - Task and unit: `ntfy-relay-startup`; the unit is `ntfy-relay-startup.service`.
@@ -138,6 +145,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - Relay config: `<root>/ntfy-relay.json`; the deploy record is `<root>/ntfy-deploy.json`; auth config `<root>/ntfy-auth.json`.
 - Deploy exit codes: 0 healthy, 2 invalid record, 3 unhealthy, 4 platform failure. Relay `run`: 0 clean, 4 lock held, 1 startup failure, 2 bad command. Admin `stop`: 0 stopped, 1 still running or failed, 2 usage, 3 no running relay, 4 platform command failed.
 - Lock phase: `starting` until the first accepted subscription, then `ready`; a lost SSE does not reset it.
+- Firewall: spec 14. A user-owned tight rule may exist (program, TCP, the profile port, the phone's exact address, the VPN adapter); the project writes none, and a prompt-created Allow or Block set is not left in place.
 
 ## Rejected
 
@@ -168,8 +176,8 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ## Next steps
 
-1. After a reboot or VPN reconnect, confirm the logon task starts the relay and the edge rebinds: `ntfy-deploy status` exits 0, health answers 200 and one phone message arrives. Decline any firewall prompt.
-2. Confirm no relay firewall rule and no portproxy row before closing the host check.
+1. After a reboot or VPN reconnect, confirm the logon task starts the relay and the edge rebinds: `ntfy-deploy status` exits 0, health answers 200 and one phone message arrives. The tight rule suppresses the prompt while the phone address and adapter match; if a prompt appears, do not approve or close it without spec 14, and update the rule's source if the address changed.
+2. Confirm the only relay rule is the user-owned tight rule, no prompt-created `ntfy-relay.exe` set remains, and the portproxy table is empty.
 3. Run `cargo test --workspace`, `npm run links`, `npm run secrets` and `npm run site` before a commit.
 4. Carry any code change as 0.7.6; the release workflow owns the version, tag and asset set.
 5. Scan tracked files for real addresses, host names, interface names, paths and tokens before every commit.
