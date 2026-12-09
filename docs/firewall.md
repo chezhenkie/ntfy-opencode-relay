@@ -2,6 +2,21 @@
 
 The relay opens one inbound path: the edge binds the active direct profile's interface address on the profile port and forwards to the loopback front; a proxy profile opens no interface listener. The default deployment is VPN-only: the active VPN profile is the only inbound path, and the local network is dropped for hardening; a LAN direct profile is off by default. Any private VPN that gives the host an address or a forwarder works; a mesh is not required. The project writes no firewall rule and a switch never elevates. This chapter covers the Windows prompt, the tightest rule a user can add on Windows or Linux, and what each choice exposes. The design record is [specsheet 13](specsheet/13-network-vpn-switching.md); auth is [specsheet 11](specsheet/11-auth-bootstrap.md); the host firewall standard is [specsheet 14](specsheet/14-security-firewall.md).
 
+## The host side and the rule
+
+Host side means the firewall on the machine that runs the relay, not the relay config and not this repository. The relay listens on the active VPN address; the VPN client's own allowance carries the phone; Windows still raises its prompt because the program is new and no program rule names it. The project writes no rule, requests none and depends on none; the rule belongs to the administrator.
+
+The rule has two jobs. Program, protocol, port, interface and profile decide whether the program may listen and whether the prompt is suppressed. The source address decides which client traffic the rule admits. The source is the phone's exact VPN address, so another peer is not admitted by this rule.
+
+The prompt's Allow writes a wide program allow for any source, TCP and UDP; Cancel writes block rules that override the VPN client's allowance and cut the phone. The tight rule is the administrator's narrow alternative: one program, one protocol, one port, one source, one adapter. The VPN client's allowance may still carry the phone when the tight rule's source is stale; update the rule for the intended scope, and if the tight rule is the only allow, a changed source fails closed.
+
+| part | owner | does |
+|---|---|---|
+| relay | project | binds the active profile address and loopback; writes no firewall rule |
+| VPN client | VPN client and user | owns the interface, address, peer allowance or forwarder |
+| prompt answer and tight rule | administrator | creates, updates and removes it; the project never applies it |
+| OS firewall | OS | raises the prompt, filters by the rules |
+
 ## The Windows prompt
 
 The prompt is the operating system, not the relay. Windows raises it when a program starts listening on an address other than loopback and no inbound rule names that program. A direct profile makes the relay edge bind the active interface address, so the first bind can ask; the loopback front never does.

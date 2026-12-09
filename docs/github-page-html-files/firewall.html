@@ -324,7 +324,18 @@ pre code{background:none;color:inherit;border:0;padding:0}
   </header>
   <main>
 <p>The relay opens one inbound path: the edge binds the active direct profile&#39;s interface address on the profile port and forwards to the loopback front; a proxy profile opens no interface listener. The default deployment is VPN-only: the active VPN profile is the only inbound path, and the local network is dropped for hardening; a LAN direct profile is off by default. Any private VPN that gives the host an address or a forwarder works; a mesh is not required. The project writes no firewall rule and a switch never elevates. This chapter covers the Windows prompt, the tightest rule a user can add on Windows or Linux, and what each choice exposes. The design record is <a href="specsheet/13-network-vpn-switching.html">specsheet 13</a>; auth is <a href="specsheet/11-auth-bootstrap.html">specsheet 11</a>; the host firewall standard is <a href="specsheet/14-security-firewall.html">specsheet 14</a>.</p>
-<h2><span class="num">1</span>The Windows prompt</h2>
+<h2><span class="num">1</span>The host side and the rule</h2>
+<div class="rule"></div>
+<p>Host side means the firewall on the machine that runs the relay, not the relay config and not this repository. The relay listens on the active VPN address; the VPN client&#39;s own allowance carries the phone; Windows still raises its prompt because the program is new and no program rule names it. The project writes no rule, requests none and depends on none; the rule belongs to the administrator.</p>
+<p>The rule has two jobs. Program, protocol, port, interface and profile decide whether the program may listen and whether the prompt is suppressed. The source address decides which client traffic the rule admits. The source is the phone&#39;s exact VPN address, so another peer is not admitted by this rule.</p>
+<p>The prompt&#39;s Allow writes a wide program allow for any source, TCP and UDP; Cancel writes block rules that override the VPN client&#39;s allowance and cut the phone. The tight rule is the administrator&#39;s narrow alternative: one program, one protocol, one port, one source, one adapter. The VPN client&#39;s allowance may still carry the phone when the tight rule&#39;s source is stale; update the rule for the intended scope, and if the tight rule is the only allow, a changed source fails closed.</p>
+<table><thead><tr><th>part</th><th>owner</th><th>does</th></tr></thead><tbody>
+<tr><td>relay</td><td>project</td><td>binds the active profile address and loopback; writes no firewall rule</td></tr>
+<tr><td>VPN client</td><td>VPN client and user</td><td>owns the interface, address, peer allowance or forwarder</td></tr>
+<tr><td>prompt answer and tight rule</td><td>administrator</td><td>creates, updates and removes it; the project never applies it</td></tr>
+<tr><td>OS firewall</td><td>OS</td><td>raises the prompt, filters by the rules</td></tr>
+</tbody></table>
+<h2><span class="num">2</span>The Windows prompt</h2>
 <div class="rule"></div>
 <p>The prompt is the operating system, not the relay. Windows raises it when a program starts listening on an address other than loopback and no inbound rule names that program. A direct profile makes the relay edge bind the active interface address, so the first bind can ask; the loopback front never does.</p>
 <p>The project adds no inbound rule in any path. The VPN client owns the private allowance: on a mesh the client&#39;s rule names the peer addresses and carries the phone. The prompt appears anyway, because it names the program, not the traffic.</p>
@@ -335,7 +346,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>leave it unanswered</td><td>none</td><td>the listener serves; the peer allow carries the phone; the dialog stays on screen</td></tr>
 </tbody></table>
 <p>Allow and Cancel both persist across a reboot. Neither set is written by <code>ntfy-deploy</code> or by the relay.</p>
-<h2><span class="num">2</span>The tightest rule</h2>
+<h2><span class="num">3</span>The tightest rule</h2>
 <div class="rule"></div>
 <p>The shape is the same on every firewall: inbound allow, program <code>ntfy-relay.exe</code>, TCP only, local port <code>&lt;port&gt;</code> (8810 in the shipped profiles), source the phone&#39;s exact private address, inbound interface the VPN adapter, the profile that adapter is in, no edge traversal, enabled. Everything else stays under the default deny. Do not use the prompt&#39;s Allow: it writes TCP and UDP, any port, any remote, on the checked profiles.</p>
 <p>A tight rule is tied to the network it describes. If the phone&#39;s address changes, or another VPN with another adapter or peer range is used, the rule needs that address or a second rule; if it does not match, the default deny blocks the phone, which is the safe failure. The only portable rule is the prompt&#39;s any-remote rule, and that is the wide one.</p>
@@ -365,22 +376,22 @@ firewall-cmd --reload</code></pre>
 <h3>Hardware and third-party firewalls</h3>
 <p>A hardware firewall that is not the VPN endpoint sees the encrypted tunnel, not the phone&#39;s inner address, so it cannot scope the phone; it can restrict the VPN client&#39;s endpoint and transport, and the OS firewall enforces the inner five-tuple. A hardware firewall that terminates the VPN can allow the phone&#39;s tunnel address to the host&#39;s tunnel address on TCP <code>&lt;port&gt;</code> and deny the rest.</p>
 <p>A third-party OS firewall replaces or supplements Windows Firewall. Give it the same five fields: program, TCP, port, source, adapter. Do not add an any-any allow and do not disable its prompt globally.</p>
-<h2><span class="num">3</span>The no-rule path</h2>
+<h2><span class="num">4</span>The no-rule path</h2>
 <div class="rule"></div>
 <p>With no rule the listener serves, <code>ntfy-deploy status</code> reports the profile and <code>ntfy-relay status</code> reports the edge, and the phone works through the client&#39;s allowance. The prompt is cosmetic at that point; leaving it open writes nothing and the relay keeps serving.</p>
 <p>Delete either set in an elevated shell:</p>
 <pre><code class="language-powershell">netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;
 netsh advfirewall firewall show rule name=&quot;ntfy-relay.exe&quot;</code></pre>
 <p>The show command answers <code>No rules match the specified criteria.</code> after the delete. The listener does not move and the relay does not restart. The next direct bind after a delete asks again.</p>
-<h2><span class="num">4</span>The LAN profile</h2>
+<h2><span class="num">5</span>The LAN profile</h2>
 <div class="rule"></div>
 <p>A direct LAN profile binds <code>&lt;lan-address&gt;:&lt;port&gt;</code>. On Windows the LAN interface is normally in the Public profile, where inbound is blocked by default; without a rule the listener and local health report but the phone cannot connect. With an allow rule that changes: while the LAN profile is active, any peer on the LAN, with or without the VPN connected, can reach the token-gated port. The token blocks reads and writes, and the front caps connections at 256, but the service is visible and can be flooded. That is the exposure the rule buys. A LAN profile is an option, not the default shape; a proxy profile is the way to a LAN path without a host rule.</p>
-<h2><span class="num">5</span>Tailscale and Nord</h2>
+<h2><span class="num">6</span>Tailscale and Nord</h2>
 <div class="rule"></div>
 <p>A proxy profile opens no interface listener: the relay stays on <code>[::1]:&lt;port&gt;</code> on Windows or <code>127.0.0.1:&lt;port&gt;</code> on Linux, and the client&#39;s forwarder owns the private name. No relay bind means no relay prompt.</p>
 <p>A direct profile binds the interface address. Switching from a proxy profile to a Nord direct profile asks on the first bind when no <code>ntfy-relay.exe</code> rule exists; a rule that matches the program, adapter and port suppresses the prompt. Switching back to a proxy profile stops the interface listener; the rules stay in the firewall but have nothing to filter. Switching to Nord again asks only if no matching rule was left.</p>
 <p>Tailscale&#39;s own inbound allowances belong to the Tailscale client; do not add or delete them for the relay. On a direct LAN profile the same program rule covers the LAN bind, which is why the LAN exposure above applies whenever that profile is active.</p>
-<h2><span class="num">6</span>Check</h2>
+<h2><span class="num">7</span>Check</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess
 netsh advfirewall firewall show rule name=&quot;ntfy-relay.exe&quot;

@@ -334,7 +334,15 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <p>The application never writes, requests or depends on a host firewall rule. It binds one unprivileged socket on the active direct interface address and keeps the front on loopback; a proxy profile opens no interface listener. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project&#39;s standard is no rule.</p>
 <p>The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter <code>docs/firewall.md</code> carries the commands; this spec fixes the shape and the boundary.</p>
-<h2><span class="num">3</span>The Windows prompt</h2>
+<h2><span class="num">3</span>Responsibilities</h2>
+<div class="rule"></div>
+<ul>
+<li>Project: binds the active direct address and the loopback front; writes no firewall rule, requests none, depends on none and never elevates. It does not test or support a host firewall configuration.</li>
+<li>VPN client: owns the interface, address, peer allowance or forwarder. Its allowance is the path; the OS prompt is separate.</li>
+<li>Administrator: answers the OS prompt, creates the optional tight rule, updates its source and adapter, and removes a prompt-created set. The project never applies it.</li>
+<li>OS firewall: raises the prompt when a program listens with no rule; filters by the rules.</li>
+</ul>
+<h2><span class="num">4</span>The Windows prompt</h2>
 <div class="rule"></div>
 <p>Windows raises the prompt when a program listens on an address other than loopback and no inbound rule names that program. The prompt is per program path and profile, not per port or per traffic flow.</p>
 <table><thead><tr><th>answer</th><th>writes</th><th>consequence</th></tr></thead><tbody>
@@ -343,7 +351,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>no answer</td><td>none</td><td>the listener serves; the peer allow carries the phone; the dialog remains</td></tr>
 </tbody></table>
 <p>Allow and Cancel both persist across a reboot. The project writes neither. Deleting either set with the documented command restores the no-rule path; the next direct bind after a delete asks again.</p>
-<h2><span class="num">4</span>The tight rule</h2>
+<h2><span class="num">5</span>The tight rule</h2>
 <div class="rule"></div>
 <p>If a rule is used, it carries all of these fields and nothing else:</p>
 <ul>
@@ -358,7 +366,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <p>Windows uses <code>New-NetFirewallRule</code> with <code>-Program</code>, <code>-Protocol TCP</code>, <code>-LocalPort</code>, <code>-RemoteAddress</code>, <code>-InterfaceAlias</code>, <code>-Profile</code> and <code>-EdgeTraversalPolicy Block</code>. <code>netsh advfirewall</code> cannot pin the adapter alias; use it for deletion only. Linux uses the same five fields with <code>iifname</code> or <code>-i</code>, the source, <code>tcp dport</code> and an accept rule in the existing input chain, persisted by the host. A hardware firewall that is not the VPN endpoint sees the encrypted tunnel, not the phone&#39;s inner address; it scopes the VPN transport, and the OS rule carries the inner five-tuple. A third-party OS firewall uses the same fields.</p>
 <p>The rule is per network. A changed phone address or another VPN adapter needs its own scope. A mismatch leaves the phone under the default deny; it never widens to admit another source. The prompt&#39;s any-remote rule is the portable but wide option and is not the standard.</p>
-<h2><span class="num">5</span>Exposure</h2>
+<h2><span class="num">6</span>Exposure</h2>
 <div class="rule"></div>
 <ul>
 <li>Direct VPN: the listener is the VPN interface address; only peers that can route to it reach the port, and the tight rule narrows to the phone. The token gates reads and writes, the front caps connections at 256, and health is anonymous.</li>
@@ -367,7 +375,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Loopback: the OS does not filter it; local users on the host can reach the front.</li>
 <li>No public exposure, no wildcard bind, no port forward, no internet-facing direct listener.</li>
 </ul>
-<h2><span class="num">6</span>Threat model</h2>
+<h2><span class="num">7</span>Threat model</h2>
 <div class="rule"></div>
 <ul>
 <li>Internet: no route, no port forward, no public bind. The direct address is private.</li>
@@ -376,10 +384,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Host: loopback is trusted; the OS account boundary applies.</li>
 <li>Phone or token compromise: the token is the only application credential; rotate it with the documented tool. The firewall does not replace auth and auth does not replace the source scope.</li>
 </ul>
-<h2><span class="num">7</span>Switching</h2>
+<h2><span class="num">8</span>Switching</h2>
 <div class="rule"></div>
 <p>A proxy profile opens no interface listener, so the relay never prompts. A direct profile binds the adapter address; the prompt appears on the first bind when no matching rule exists. An allow or block rule persists across switches and is inert while a proxy profile is active. A tight rule pinned to an adapter applies only to that adapter; another VPN needs its own rule. A block rule is never left in place; it cuts the phone path and is removed with the documented command. The switch itself writes no rule and does not elevate.</p>
-<h2><span class="num">8</span>Verification</h2>
+<h2><span class="num">9</span>Verification</h2>
 <div class="rule"></div>
 <ul>
 <li><code>ntfy-deploy status</code> exits 0 with the listener on the direct address; <code>ntfy-relay status</code> reports the edge.</li>
@@ -387,7 +395,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>One phone message produces <code>accepted topic=...</code> in the relay log; a missing line with a healthy listener points at the packet filter.</li>
 <li>A failed bind or a missing address is reported, not repaired.</li>
 </ul>
-<h2><span class="num">9</span>Anti-patterns</h2>
+<h2><span class="num">10</span>Anti-patterns</h2>
 <div class="rule"></div>
 <ul>
 <li>Any-any allow, UDP, any port, any remote, or a wildcard bind.</li>

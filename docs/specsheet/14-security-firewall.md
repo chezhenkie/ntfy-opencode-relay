@@ -12,6 +12,13 @@ The application never writes, requests or depends on a host firewall rule. It bi
 
 The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter `docs/firewall.md` carries the commands; this spec fixes the shape and the boundary.
 
+## Responsibilities
+
+- Project: binds the active direct address and the loopback front; writes no firewall rule, requests none, depends on none and never elevates. It does not test or support a host firewall configuration.
+- VPN client: owns the interface, address, peer allowance or forwarder. Its allowance is the path; the OS prompt is separate.
+- Administrator: answers the OS prompt, creates the optional tight rule, updates its source and adapter, and removes a prompt-created set. The project never applies it.
+- OS firewall: raises the prompt when a program listens with no rule; filters by the rules.
+
 ## The Windows prompt
 
 Windows raises the prompt when a program listens on an address other than loopback and no inbound rule names that program. The prompt is per program path and profile, not per port or per traffic flow.

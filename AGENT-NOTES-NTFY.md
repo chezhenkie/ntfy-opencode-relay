@@ -129,7 +129,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 15. Host firewall and the OS prompt
 
-- The project writes no host firewall rule and depends on none; the VPN client's peer allowance is the path. Spec 14, `docs/specsheet/14-security-firewall.md`, is normative; the manual chapter is `docs/firewall.md`.
+- The project writes no host firewall rule and depends on none; the VPN client's peer allowance is the path. The rule belongs to the administrator; the project does not test or support a host firewall configuration. Spec 14, `docs/specsheet/14-security-firewall.md`, is normative; the manual chapter is `docs/firewall.md`.
 - The Windows prompt is the OS. Allow writes two wide allow rules for `ntfy-relay.exe` (TCP and UDP, any port, any remote, the checked profiles); Cancel or close writes two block rules with the same scope, which override the peer allow and cut the phone path. The project writes neither; a prompt-created set is deleted with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated.
 - If a deployment adds a rule, the only accepted shape is the tight five-tuple: program, TCP, the profile port, the phone's exact address, the VPN adapter, the adapter's profile and no edge traversal. It is per adapter and address; a change fails closed. The administrator owns it; the application, installer and switch never apply it.
 - The LAN direct profile is blocked without an allow on a Public profile. With an allow, every LAN peer that can reach the host is admitted to the token-gated port while that profile is active, with or without the VPN; the default record is VPN-only, the LAN profile is opt-in, and a proxy profile is the guaranteed path.
