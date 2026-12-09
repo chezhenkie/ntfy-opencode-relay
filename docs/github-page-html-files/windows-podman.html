@@ -474,13 +474,13 @@ curl.exe -sS -H &quot;Authorization: Bearer $token&quot; -d &quot;hello from pod
 curl.exe -sS -H &quot;Authorization: Bearer $token&quot; &quot;http://localhost:8810/testtopic/json?poll=1&quot;
 curl.exe -sS -o NUL -w &quot;web ui http=%{http_code}`n&quot; http://localhost:8810/</code></pre>
 <pre><code class="language-json">{&quot;healthy&quot;:true,&quot;role&quot;:&quot;active&quot;}
-{&quot;id&quot;:&quot;FXL2Q0jAlZ8k&quot;,&quot;time&quot;:1794133719,&quot;expires&quot;:1794176919,&quot;event&quot;:&quot;message&quot;,&quot;topic&quot;:&quot;testtopic&quot;,&quot;message&quot;:&quot;hello from podman&quot;}
+{&quot;id&quot;:&quot;FXL2Q0jAlZ8k&quot;,&quot;time&quot;:1794133719,&quot;expires&quot;:1794392919,&quot;event&quot;:&quot;message&quot;,&quot;topic&quot;:&quot;testtopic&quot;,&quot;message&quot;:&quot;hello from podman&quot;}
 web ui http=200</code></pre>
 <p><code>/v1/health</code> stays anonymous. Publish, poll, and the API return <code>403</code> without a token. The web UI page itself returns <code>200</code>; it has no usable login, because the only principal&#39;s password is random and not recorded.</p>
 <p>Cache persistence:</p>
 <pre><code class="language-powershell">podman restart ntfy
 Start-Sleep -Seconds 3
-curl.exe -sS &quot;http://localhost:8810/testtopic/json?poll=1&quot;</code></pre>
+curl.exe -sS -H &quot;Authorization: Bearer $token&quot; &quot;http://localhost:8810/testtopic/json?poll=1&quot;</code></pre>
 <p>The message is still returned, so <code>cache.db</code> on the volume is working.</p>
   </main>
 </div>

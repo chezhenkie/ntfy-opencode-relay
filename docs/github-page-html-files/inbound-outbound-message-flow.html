@@ -265,8 +265,8 @@
     <div class="head">
       <h2>inbound: phone text to a chat</h2>
     </div>
-    <p class="note">A message typed on the phone becomes a prompt in one running chat. The relay reads the event stream and marks a push before it sends anything.</p>
-    <svg viewBox="0 0 1040 700" role="img" aria-label="Inbound path from the phone through the terminator, loopback listener and ntfy server to the relay and one chat">
+    <p class="note">A message typed on the phone becomes a prompt in one running chat. The relay reads the ntfy stream and marks the message before it prompts.</p>
+    <svg viewBox="0 0 1040 700" role="img" aria-label="Inbound path from the phone through the vpn path, the relay front and the ntfy server to the relay and one chat">
       <defs>
         <marker id="inHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -286,36 +286,39 @@
       <text class="d" x="318" y="74">F-Droid client, topic ntfy-proj, Bearer token</text>
 
       <rect class="card" x="300" y="138" width="470" height="70" rx="3"/>
-      <text class="t" x="318" y="164">Tailnet terminator</text>
-      <text class="d" x="318" y="182">Serve on 443, certificate for the private name</text>
+      <text class="t" x="318" y="164">VPN path</text>
+      <text class="d" x="318" y="182">proxy: client forwarder on 443</text>
+      <text class="d" x="318" y="196">direct: edge on the profile address:8810</text>
 
       <rect class="card" x="300" y="246" width="470" height="70" rx="3"/>
-      <text class="t" x="318" y="272">Loopback listener</text>
-      <text class="d" x="318" y="290">netsh portproxy 127.0.0.1:8810 to [::1]:8810</text>
+      <text class="t" x="318" y="272">Relay front</text>
+      <text class="d" x="318" y="290">loopback 8810, 256 connections</text>
+      <text class="d" x="318" y="304">wakes ntfy on an authenticated write</text>
 
       <rect class="card" x="300" y="354" width="470" height="70" rx="3"/>
       <text class="t" x="318" y="380">ntfy server</text>
-      <text class="d" x="318" y="398">2.37.2 container, deny-all auth, one wildcard row</text>
+      <text class="d" x="318" y="398">2.38.2 native child on 127.0.0.1:8811</text>
+      <text class="d" x="318" y="412">container optional; deny-all auth, one wildcard row</text>
 
       <rect class="focus" x="300" y="462" width="470" height="70" rx="3"/>
       <text class="t" x="318" y="488">Relay inbound</text>
-      <text class="d" x="318" y="506">SSE reader, 1000-entry queue, mark before push</text>
+      <text class="d" x="318" y="506">SSE reader, 1000-entry queue, mark before prompt</text>
 
       <rect class="card" x="300" y="570" width="470" height="70" rx="3"/>
       <text class="t" x="318" y="596">OpenCode session</text>
       <text class="d" x="318" y="614">prompt to the target chat, files under .ntfy-inbox</text>
 
       <line class="arrow" x1="535" y1="100" x2="535" y2="128" marker-end="url(#inHead)"/>
-      <text class="cap" x="549" y="118">WSS over the tailnet, Bearer token</text>
+      <text class="cap" x="549" y="118">proxy: WSS / direct: WS, Bearer token</text>
 
       <line class="arrow" x1="535" y1="208" x2="535" y2="236" marker-end="url(#inHead)"/>
-      <text class="cap" x="549" y="226">TLS terminates, forwards to loopback</text>
+      <text class="cap" x="549" y="226">proxy: TLS ends here / direct: plain HTTP</text>
 
       <line class="arrow" x1="535" y1="316" x2="535" y2="344" marker-end="url(#inHead)"/>
-      <text class="cap" x="549" y="334">podman port map 8810 to 8080</text>
+      <text class="cap" x="549" y="334">front tunnels 8810 to 8811 while awake</text>
 
       <line class="arrow-a" x1="535" y1="424" x2="535" y2="452" marker-end="url(#inHeadA)"/>
-      <text class="cap" x="549" y="442">SSE /api/event over HTTPS</text>
+      <text class="cap" x="549" y="442">ntfy SSE topic stream, authenticated</text>
 
       <line class="arrow-a" x1="535" y1="532" x2="535" y2="560" marker-end="url(#inHeadA)"/>
       <text class="cap" x="549" y="550">session API over HTTP</text>
@@ -364,7 +367,7 @@
 
       <rect class="card" x="300" y="570" width="470" height="70" rx="3"/>
       <text class="t" x="318" y="596">Phone</text>
-      <text class="d" x="318" y="614">WebSocket delivery over the tailnet</text>
+      <text class="d" x="318" y="614">WebSocket delivery over the private network</text>
 
       <line class="arrow-a" x1="535" y1="100" x2="535" y2="128" marker-end="url(#outHeadA)"/>
       <text class="cap" x="549" y="118">SSE /api/event</text>
@@ -376,15 +379,15 @@
       <text class="cap" x="549" y="334">turn text or one .md file</text>
 
       <line class="arrow" x1="535" y1="424" x2="535" y2="452" marker-end="url(#outHead)"/>
-      <text class="cap" x="549" y="442">HTTPS JSON POST to 127.0.0.1:8810</text>
+      <text class="cap" x="549" y="442">HTTP JSON POST to 127.0.0.1:8811</text>
 
       <line class="arrow" x1="535" y1="532" x2="535" y2="560" marker-end="url(#outHead)"/>
-      <text class="cap" x="549" y="550">WSS over the tailnet</text>
+      <text class="cap" x="549" y="550">WSS on a proxy / WS on direct</text>
 
       <rect class="card" x="40" y="354" width="210" height="70" rx="3"/>
       <text class="t" x="56" y="380">MCP send_file</text>
       <text class="d" x="56" y="398">one file, project-confined</text>
-      <text class="d" x="56" y="413">15 MB cap, no override</text>
+      <text class="d" x="56" y="413">15 MiB cap, no override</text>
       <path class="dash" d="M 250 389 H 290" marker-end="url(#outHead)"/>
 
       <rect class="card" x="800" y="354" width="220" height="90" rx="3"/>

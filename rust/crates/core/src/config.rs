@@ -814,8 +814,8 @@ fn parse_native(
     }))
 }
 
-/// `front` or none. The listener faces the private mesh, so the operator picks
-/// the address the mode publishes; validation only rejects a bad address and a
+/// `front` or none. The front stays on loopback; the edge owns the interface
+/// address. Validation rejects a non-loopback address, a bad address and a
 /// port collision with ntfy itself.
 fn parse_front(value: Option<&Value>, server: &str) -> Result<Option<FrontConfig>, ConfigError> {
     let raw = match value {
@@ -832,6 +832,11 @@ fn parse_front(value: Option<&Value>, server: &str) -> Result<Option<FrontConfig
     let address: std::net::SocketAddr = listen.parse().map_err(|_| {
         ConfigError::new("config: front.listen must be an address such as [::1]:8810")
     })?;
+    if !address.ip().is_loopback() {
+        return Err(ConfigError::new(
+            "config: front.listen must be a loopback address",
+        ));
+    }
     let upstream = url::Url::parse(server)
         .map_err(|_| ConfigError::new("config: ntfy.server is not a valid URL"))?;
     if upstream
@@ -1607,11 +1612,6 @@ mod tests {
         assert_eq!(front.listen, "[::1]:8810");
         assert_eq!(front.wake_timeout_ms, 20_000);
 
-        // The published address is the operator's choice: LAN and VPN modes
-        // need a non-loopback bind.
-        raw["front"] = json!({ "listen": "0.0.0.0:8810" });
-        assert!(load_config_from_text(&raw.to_string(), None, &home()).is_ok());
-
         raw["front"] = json!({ "listen": "127.0.0.1:8811" });
         let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
         assert!(error.message().contains("share a port"), "{error}");
@@ -1619,6 +1619,29 @@ mod tests {
         raw["front"] = json!({ "listen": "8810" });
         let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
         assert!(error.message().contains("[::1]:8810"), "{error}");
+    }
+
+    #[test]
+    fn front_listen_must_be_loopback() {
+        for listen in ["0.0.0.0:8810", "[::]:8810", "192.0.2.10:8810"] {
+            let mut raw = minimal();
+            raw["ntfy"]["server"] = json!("http://127.0.0.1:8811");
+            raw["ntfy"]["native"] = json!({});
+            raw["front"] = json!({ "listen": listen });
+            let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+            assert!(error.message().contains("loopback"), "{listen}: {error}");
+        }
+
+        for listen in ["127.0.0.1:8810", "[::1]:8810"] {
+            let mut raw = minimal();
+            raw["ntfy"]["server"] = json!("http://127.0.0.1:8811");
+            raw["ntfy"]["native"] = json!({});
+            raw["front"] = json!({ "listen": listen });
+            assert!(
+                load_config_from_text(&raw.to_string(), None, &home()).is_ok(),
+                "{listen}"
+            );
+        }
     }
 
     #[test]

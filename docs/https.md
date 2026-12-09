@@ -81,7 +81,7 @@ ntfy-deploy mode tailscale
 ntfy-deploy status
 ```
 
-The record becomes:
+The record's network part becomes:
 
 ```json
 {
@@ -98,7 +98,7 @@ The record becomes:
 }
 ```
 
-The target is the actual loopback front: `[::1]:8810` on a Windows native root, `127.0.0.1:8810` on Linux, and `[::1]:8810` on a Windows container root. The record must match the listener; `init` reads it from `ntfy-relay.json`.
+The target is the actual loopback front: `[::1]:8810` on a Windows native root, `127.0.0.1:8810` on Linux, and `[::1]:8810` on a Windows container root. The record must match the listener; on a native root `init` reads it from `ntfy-relay.json`, and a container root uses the platform loopback default.
 
 The auth keys from [operations 7.2](operations.md#72-auth-and-tokens) stay unchanged. The terminator ends TLS, so the proxy `url` is the HTTPS name. On a container root `behind-proxy` makes ntfy read the `X-Forwarded-For` header the terminator sets; without it, rate limiting and logs see the forwarder's address. A native root keeps `behind-proxy: false`: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front's loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
 
@@ -180,4 +180,4 @@ The record's `active` changes; the edge closes the loopback-only path and binds 
 - The phone uses the HTTPS name, because the certificate covers the name and not the private address.
 - A `wss://` subscribe and publish cycle works with the app backgrounded.
 - Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.
-- On reboot the private network client starts automatically; the relay's logon task starts the relay and its ntfy child.
+- On reboot the private network client starts automatically; on Windows the relay's logon task starts the relay and its ntfy child, and on Linux the `ntfy-relay-startup.service` user unit starts them.

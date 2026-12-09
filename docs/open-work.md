@@ -160,3 +160,11 @@ A reserved topic carries commands for the relay and for a construct the user add
 The relay repository stays generic. No manager name, verb or definition is compiled in, and a user must be able to add a construct that answers commands and manages the relay the way the managed root already allows. Open: how a command is handed to a construct, how its reply gets back to the relay, and how a long-running command is bounded. The relay has no call into the manager today and the manager does not push, so the reply path is part of this item.
 
 Status 2026-12-09: deferred. Done when a phone command reaches a user-supplied construct and its reply arrives on the topic, with no external manager name or verb in this repository.
+
+## 10.22 Fresh native install bootstrap
+
+A fresh native root has no token and no `server.yml`. The relay writes `server.yml` only when it starts its ntfy child, and the child starts only after a token exists. `ntfy-auth apply` needs `server.yml`, so a fresh install has no first step. Existing roots are unaffected because both files already exist.
+
+The fix: `ntfy-deploy install` writes the bootstrap server config before it starts the relay. Done when a scratch root installs, `ntfy-auth apply` creates the token, the relay starts its child, and `/v1/health` answers 200.
+
+Status 2026-12-09: done in source. `install` writes `<dataDir>/server.yml` after the configs and the native binary and before it starts the relay: loopback `listen-http` from `ntfy.server`, the data folder from `ntfy.native.dataDir` or the defaults, deny-all auth, no signup, no `base-url` and no attachment keys, staged and renamed into place. The relay replaces the file with the active base URL at start. A container root gets no file and an unparsable relay config warns without failing the install. Deploy tests cover the fresh root, the dry run, a custom `dataDir`, a container root and the warning path; 102 deploy tests pass. Lands in 0.7.6.

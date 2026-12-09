@@ -352,7 +352,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The outbound runner records <code>gap_start_ms</code> as the wall time when a stream ends; it does not track the last event time.</li>
 <li>On stream end, it records <code>gap_start_ms</code> as the current wall time. On reconnect or start, it backfills only messages with <code>time.completed &gt;= backfill_from</code>.</li>
 <li><code>backfill_from</code> is <code>gap_start_ms - 60 s</code> for a reconnect. On a cold start it is <code>now - 15 min</code>, matching the seen journal window.</li>
-<li>The backfill runs in the worker after the subscription is established, so live frames arriving during the queries wait in the 256-slot channel, dedupe normally, and can be dropped under a long backfill.</li>
+<li>The backfill query runs in a spawned lane task after the subscription is established; the worker keeps handling live frames while the query runs, so a long query does not fill or drop the 256-slot channel. Results return to the worker, which owns dedupe and publishing.</li>
 </ul>
 <h3>Session scope</h3>
 <ul>

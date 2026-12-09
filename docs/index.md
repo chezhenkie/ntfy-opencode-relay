@@ -42,3 +42,4 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 - [Inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html)
 - [Commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html)
 - [Ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html)
+- [Bridge mode, relay and OpenCode](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/bridge-relay-flow.html)

@@ -51,7 +51,7 @@ A native backend:
 - Strict JSON: unknown fields, another version, and a missing field fail with exit 2.
 - Exactly one of `container` and `native` is required; both or neither is exit 2.
 - `container`: the running container name, 1 to 64 characters of letters, digits, dot, dash, or underscore. The first character must be alphanumeric.
-- `native.binary`: the pinned ntfy binary. `native.config`: the server config the relay writes. Each is an absolute path or a path under the install root, without a `..` segment. A missing config fails with `start the relay once`; a missing binary fails with `run ntfy-deploy install`.
+- `native.binary`: the pinned ntfy binary. `native.config`: the server config the relay writes. Each is an absolute path or a path under the install root, without a `..` segment. `install` writes the bootstrap config before it starts the relay, so a missing config fails with `start the relay once` only when the file was removed or the root was not installed; a missing binary fails with `run ntfy-deploy install`.
 - `user`: 1 to 64 characters of letters, digits, dash, or underscore. A wildcard user is rejected.
 - `topic`: 1 to 64 characters of letters, digits, dash, underscore, or `*`. `*` grants every topic, including one that does not exist yet.
 - `permission`: `rw`, `read`, or `write`. `deny` is rejected: bootstrap with deny is a mistake, not a policy.
@@ -111,7 +111,7 @@ Every native command runs the configured binary with `NTFY_CONFIG_FILE` set to t
 3. If the user is absent, `user add`; nothing else can run yet.
 4. `access <user>` and look for the exact permission and topic pair. If absent, `access <user> <topic> <permission>`.
 5. `token list <user>` and read the token file.
-6. Add a token only when the file is missing, unreadable, empty, malformed, or holds a value the server does not list. Write the returned token to the file, 32 characters plus a newline, `0600` on Unix.
+6. Replace the token when the file is missing, empty, malformed, or holds a value the server does not list; an unreadable file fails the run with exit 4. Write the returned token to the file, 32 characters plus a newline, `0600` on Unix.
 7. A valid file token that the server lists is kept and no command writes.
 
 A wiped token file is restored by one run. A stale file is replaced by a new token; old tokens stay until `tools\rotate-token.ps1 -User phone -RevokeOld <prefix>` removes them. The tool never revokes.

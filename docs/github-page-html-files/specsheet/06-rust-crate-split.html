@@ -392,7 +392,7 @@ auth     -&gt; native</code></pre>
 <li>The tool works when the daemon is down.</li>
 </ul>
 <p>Cost: a second token read and a second publisher. Both use the same policy code, so there is no drift. Project confinement comes from the single <code>projectRoots</code> entry, not from MCP scoping, so row 2 loses its scoping risk; only rendering and tool naming remain to test.</p>
-<p><code>outbound::files::send_file</code> is the library function the MCP loop calls. It enforces canonical path, 15 MB cap, <code>oc-out,oc-manual</code>, and link-safe message. The protocol layer stays thin.</p>
+<p><code>outbound::files::send_file</code> is the library function the MCP loop calls. It enforces canonical path, a 15 MiB (15,728,640-byte) cap, <code>oc-out,oc-manual</code>, and link-safe message. The protocol layer stays thin.</p>
 <p>Live since 2026-11-11: <code>mcp.servers.ntfy</code> runs the binary with <code>mcp</code>, <code>cwd: &quot;.&quot;</code>, and <code>codemode: false</code>; a permission allow matches <code>ntfy_send_file</code>. An agent call returned the plugin&#39;s <code>Sent ...</code> text and one <code>oc-out,oc-manual</code> push. One process per directory means a directory outside <code>projectRoots</code> gets refusals, not publishes.</p>
 <h2><span class="num">6</span>Modules</h2>
 <div class="rule"></div>

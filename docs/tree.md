@@ -114,7 +114,7 @@ ntfy-proj\
     index.html              site front page: diagram cards and a document table
     managed-root.md         standalone start and the external manager marker
     github-page-html-files\
-      the generated pages: one per chapter, specsheet\, and the three flow diagrams
+      the converted chapter and specsheet pages, and the four hand-built flow diagrams
     assets\front-page.png   front page screenshot used by the README
     phone-app-user-manual.md phone setup, commands, tags
     switching-networks-user-manual.md  switching Tailscale, Nord Meshnet, and LAN
@@ -178,9 +178,9 @@ ntfy-proj\
 
 ## 9.1 Crate boundaries
 
-The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: `inbound` and `opencode` depend on `core`, `ntfy` and `native` are standalone, and `app` depends on all of them. Only `app` and `outbound` name a concrete harness; `outbound` is the documented exception noted below.
+The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: `inbound`, `opencode`, and `ntfy` depend on `core`; `native` is standalone; `app` depends on all of them. Only `app` and `outbound` name a concrete harness; `outbound` is the documented exception noted below.
 
-- `core`: `SessionApi` and `PermissionApi`, the topic rule, config parsing, the state file, text budgets, and link safety. It knows no product name, HTTP route, or session id format.
+- `core`: `SessionApi` and `PermissionApi`, the topic rule, config parsing, the state file, text budgets, and link safety. The traits, topic rule, state, budgets, and link safety know no product name; config parsing names the adapter `opencode` (`adapter.name`, `opencode.baseUrl`). It knows no HTTP route or session id format.
 - `ntfy`: the ntfy wire: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.
 - `native`: the pinned ntfy binary, its archive pin and extraction, the rendered `server.yml`, the child supervisor, the front listener, and the network profile record and interface resolution. It depends on no workspace crate.
 - `inbound`: filter, dedupe, queue, routing, control engine, prompts, permission replies, inbox retention. It depends on the `core` traits, never on `opencode`.

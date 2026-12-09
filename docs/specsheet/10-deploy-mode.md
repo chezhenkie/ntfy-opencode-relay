@@ -68,7 +68,7 @@ The same file may carry a `container` block for a container root:
 }
 ```
 
-The network record is the source of the host port and the phone URL. The container block holds only the container identity and image reference.
+The network record is the source of the host port and the phone URL. The container block holds the container name, image reference, and cache volume.
 
 ## Runtime shape
 
@@ -158,7 +158,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 ## Installer
 
-`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file and the final `ensure` prints `started pid=<n>` on a cold start or `running pid=<n>` when the relay is already live, and `ntfy-auth apply` attaches the token without a restart. Install and remove also delete the pre-0.7.4 `ntfy-relay-watchdog` task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; an entry for another root is kept.
+`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file and the final `ensure` prints `started pid=<n>` on a cold start or `running pid=<n>` when the relay is already live. A native root needs `native/data/server.yml` before `ntfy-auth apply`; `install` writes the bootstrap file before it starts the relay, the relay rewrites it with the active base URL at start, and `ntfy-auth` answers `start the relay once` only when the file was removed or the root was not installed. Once the file exists, `ntfy-auth apply` attaches the token without a restart. Install and remove also delete the pre-0.7.4 `ntfy-relay-watchdog` task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; an entry for another root is kept.
 
 A fresh root gets the native backend: `ntfy.server` on `127.0.0.1:8811`, an `ntfy.native` block naming the pinned binary and `native/data`, a loopback `front` listener, and an `ntfy-auth.json` with the `native` block. A root whose config already exists keeps it; `--migrate-native` is the explicit move from the container shape.
 
@@ -169,10 +169,10 @@ Root: `NTFY_RELAY_HOME` when set, else `%LOCALAPPDATA%\ntfy-relay` on Windows an
 Install:
 
 1. Refuse when one of the four executables is missing beside the installer, before any change.
-2. Copy an executable only when its bytes differ; keep the outgoing image as `<stem>.previous.exe`, one generation. A failed copy restores the backup. A running MCP process can hold the canonical previous name as its own image, and that file cannot be deleted: the outgoing image then moves to the next free `<stem>.previous.N.exe` from 2 to 9, and the report names the file it used.
+2. Copy an executable only when its bytes differ; keep the outgoing image as `<stem>.previous.exe` on Windows or `<name>.previous` on Linux, one generation. A failed copy restores the backup. A running MCP process can hold the canonical previous name as its own image, and that file cannot be deleted: the outgoing image then moves to the next free `<stem>.previous.N.exe` on Windows or `<name>.previous.N` on Linux, with N from 2 to 9, and the report names the file it used.
 3. Place the pinned ntfy binary from the release's `native/` folder into `<root>/native/`. The archive and the extracted binary are checked against `rust/crates/native/ntfy-pin.json`; a matching binary is kept, and a mismatched archive or binary is refused with the current binary unchanged. A release without the archive prints `warning: native archive native/<file> is missing; ntfy is not installed` and places the four executables; a fresh native root then fails its relay start until a release with the archive is installed.
 4. Stop the relay through the installed `ntfy-admin stop`; exit 0 stopped, 1 still running after the CLI's 15 s budget, and 3 no running relay are accepted. Then start the relay with `ntfy-relay ensure`, with output discarded so a detached daemon cannot hold the installer's pipe open. A dry run does neither.
-5. Write `ntfy-relay.json` and `ntfy-auth.json` only when absent. The relay config carries the native backend: server `http://127.0.0.1:8811`, `native` with the platform binary, `native/data` and `idleMinutes: 35`, `front.listen` as `[::1]:8810` on Windows and `127.0.0.1:8810` on Linux, outbound on and an empty root list. The auth config carries the same binary, `native/data/server.yml` and the `phone`/`*`/rw shape. `ntfy-deploy.json` is never written; `init` creates it once and `mode`/`profile` rewrite it.
+5. Write `ntfy-relay.json` and `ntfy-auth.json` only when absent. The relay config carries the native backend: server `http://127.0.0.1:8811`, `native` with the platform binary, `native/data` and `idleMinutes: 35`, `front.listen` as `[::1]:8810` on Windows and `127.0.0.1:8810` on Linux, outbound on and an empty root list. The auth config carries the same binary, `native/data/server.yml` and the `phone`/`*`/rw shape. `ntfy-deploy.json` is never written; `init` creates it once and `mode`/`profile` rewrite it. After the configs and the native binary, write the bootstrap `<dataDir>/server.yml` before the relay start: `listen-http` from `ntfy.server`, the data folder from `ntfy.native.dataDir` or the defaults, deny-all auth, no signup, no `base-url` and no attachment keys. The file is staged as a sibling, synced and renamed into place; the relay replaces it at start. A relay config that cannot be parsed is reported as a warning and left to the relay. `--dry-run` reports `native: would write server.yml` and writes nothing.
 6. Register the Windows startup task or the Linux unit.
 
 `--migrate-native` rewrites an existing root instead of keeping it: `ntfy.server` moves to `127.0.0.1:8811`, `ntfy.native` and `front` are added when absent, and `ntfy-auth.json` loses `container` and gains the native block. Every other key stays. A config that is not a JSON object stops the run with exit 2. The flag does not stop a container: stop the container that publishes the front port first, or the relay cannot bind it. After migration `apply`, `status` and `mode` read the native shape; the container code stays for a root that still has one.
@@ -215,7 +215,7 @@ Windows and Linux run the same edge:
 - Native apply: direct probe, absent interface exit 3, proxy target, asleep 503 accepted, no podman command.
 - Native status: direct listener lines, proxy forwarder state, absent interface, no netsh.
 - Container apply: loopback publish, proxy env, reuse, image drift, recreate, direct refusal.
-- Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, task and unit text, legacy watchdog task and unit cleanup, variable handling, remove list, dry-run.
+- Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, the bootstrap server config, task and unit text, legacy watchdog task and unit cleanup, variable handling, remove list, dry-run.
 - Grep test: no `\.config\opencode` or `.local/state/opencode` path in the crate or deploy record.
 
 ## Non-goals

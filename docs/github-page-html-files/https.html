@@ -373,7 +373,7 @@ tailscale serve status</code></pre>
 <p>Switch to the proxy profile:</p>
 <pre><code class="language-powershell">ntfy-deploy mode tailscale
 ntfy-deploy status</code></pre>
-<p>The record becomes:</p>
+<p>The record&#39;s network part becomes:</p>
 <pre><code class="language-json">{
   &quot;version&quot;: 1,
   &quot;active&quot;: &quot;tailscale&quot;,
@@ -386,7 +386,7 @@ ntfy-deploy status</code></pre>
     }
   ]
 }</code></pre>
-<p>The target is the actual loopback front: <code>[::1]:8810</code> on a Windows native root, <code>127.0.0.1:8810</code> on Linux, and <code>[::1]:8810</code> on a Windows container root. The record must match the listener; <code>init</code> reads it from <code>ntfy-relay.json</code>.</p>
+<p>The target is the actual loopback front: <code>[::1]:8810</code> on a Windows native root, <code>127.0.0.1:8810</code> on Linux, and <code>[::1]:8810</code> on a Windows container root. The record must match the listener; on a native root <code>init</code> reads it from <code>ntfy-relay.json</code>, and a container root uses the platform loopback default.</p>
 <p>The auth keys from <a href="operations.html#72-auth-and-tokens">operations 7.2</a> stay unchanged. The terminator ends TLS, so the proxy <code>url</code> is the HTTPS name. On a container root <code>behind-proxy</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets; without it, rate limiting and logs see the forwarder&#39;s address. A native root keeps <code>behind-proxy: false</code>: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front&#39;s loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.</p>
 <p><code>ntfy.server</code> may carry a reverse-proxy path prefix, for example <code>https://host/notify/</code>. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use <code>/&lt;topic&gt;</code> under the same prefix, which must be preserved.</p>
 <p>A container root is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. A native root rewrites <code>native/data/server.yml</code> with the base URL, keeps <code>behind-proxy: false</code>, and restarts only the ntfy child; the relay keeps running.</p>
@@ -438,7 +438,7 @@ https publish http=200</code></pre>
 <li>The phone uses the HTTPS name, because the certificate covers the name and not the private address.</li>
 <li>A <code>wss://</code> subscribe and publish cycle works with the app backgrounded.</li>
 <li>Browser notifications are available over HTTPS. Do not enable them in Chrome on Android: Chrome push uses FCM.</li>
-<li>On reboot the private network client starts automatically; the relay&#39;s logon task starts the relay and its ntfy child.</li>
+<li>On reboot the private network client starts automatically; on Windows the relay&#39;s logon task starts the relay and its ntfy child, and on Linux the <code>ntfy-relay-startup.service</code> user unit starts them.</li>
 </ul>
   </main>
 </div>

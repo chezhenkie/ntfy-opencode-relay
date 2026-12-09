@@ -61,7 +61,7 @@ Reconnect and restart recover missed assistant text. Message-id dedupe prevents 
 
 ## *diagrams*
 
-The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the setup chapters and three diagrams: [inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html), [commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html), and [ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html). The same pages are in `docs\github-page-html-files\`.
+The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the setup chapters and four diagrams: [inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html), [commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html), [ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html), and [bridge mode](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/bridge-relay-flow.html). The same pages are in `docs\github-page-html-files\`.
 
 
 ## *requirements*
@@ -115,7 +115,7 @@ The default deployment is VPN-only: the active VPN profile is the only inbound p
 
 ## *development*
 
-The source is a Rust workspace under `rust\`, with 860 tests (1 ignored). Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
+The source is a Rust workspace under `rust\`; the Linux suite passes 874 tests and ignores 1. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
 Build and test from `rust\`:
 

@@ -2,7 +2,7 @@
 
 The stack is three layers: the host services and route, the ntfy server, and the relay. Check them in that order, because a failure in one hides the next. Commands run at the repository root in PowerShell 5.1 on Windows; Ubuntu commands are at the end.
 
-A fresh root is native: the relay owns ntfy as a child, writes `native\data\server.yml`, starts it on `127.0.0.1:8811` and runs the front on `[::1]:8810` on Windows or `127.0.0.1:8810` on Linux. A direct profile adds the interface listener; a proxy profile leaves the forwarder to the VPN client. There is no container or machine step. The `podman` commands below describe a container root, which is proxy-only and keeps its config until `ntfy-deploy install --migrate-native` moves it.
+A fresh root is native: the installer writes the bootstrap `native\data\server.yml`, the relay owns ntfy as a child, replaces that file with the active base URL, starts it on `127.0.0.1:8811` and runs the front on `[::1]:8810` on Windows or `127.0.0.1:8810` on Linux. A direct profile adds the interface listener; a proxy profile leaves the forwarder to the VPN client. There is no container or machine step. The `podman` commands below describe a container root, which is proxy-only and keeps its config until `ntfy-deploy install --migrate-native` moves it.
 
 ## Check everything
 
@@ -18,7 +18,7 @@ The server side alone is one command:
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" status
 ```
 
-Expected output names the active profile and URL, then `listener:` lines for a direct profile or a `forwarder:` line for a proxy profile, the health line (`health: 200`, or `health: 503 (asleep)` on a native front), and `status: ok`. Exit 3 means the active profile is not healthy: the interface has no current address, the listener does not answer, the forwarder does not accept a connection, or the application health is not a valid body. Exit 2 means the record or shape is invalid. Exit 4 means a platform command failed.
+Expected output names the active profile and URL, then the platform and backend; a direct native profile adds the interface and its addresses, and a proxy profile adds the forwarder. The health line follows (`health: 200`, or `health: 503 (asleep)` on a native front), then `listener:` lines and `status: ok`. Exit 3 means the active profile is not healthy: the interface has no current address, the listener does not answer, the forwarder does not accept a connection, or the application health is not a valid body. Exit 2 means the record or shape is invalid. Exit 4 means a platform command failed.
 
 `ntfy-deploy status` resolves the active direct interface and probes each current address on the profile port; it opens a TCP connection to the proxy URL for a forwarder check. It runs no podman command on a native root and no netsh on any root. The relay's own health row uses `front.listen` when configured, else `ntfy.server`; both are loopback in the shipped config, and `NTFY_HEALTH_URL` overrides the URL for the relay status report. Either check proves the server answers, not that the phone route works from the phone. Check the route by name with `curl.exe -sS https://<private-dns-name>/v1/health`.
 

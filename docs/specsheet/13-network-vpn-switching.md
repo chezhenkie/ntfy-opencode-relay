@@ -59,7 +59,7 @@ One file, owned by the framework:
 - `kind` is `direct` or `proxy`.
 - `interface` is the operating system's interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.
 - `url` is the public URL for a proxy profile. A direct profile derives `http://<interface-address>:<port>` when it binds.
-- The record holds no secrets, no real addresses and no machine names.
+- The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders.
 
 ## Exposure kinds
 
@@ -84,7 +84,7 @@ The VPN client terminates the public connection and forwards to the front's loop
 
 A switch writes the active profile in the record; the edge reads it and rebinds. The relay process and the front do not restart; the ntfy child restarts when the base URL changes.
 
-A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; the edge follows the profile whose interface is up. If more than one interface is up, the pinned active profile wins. There is no guessing and no silent fallback.
+A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; a switch writes the profile, and the edge binds the active profile's interface when it is direct. If more than one interface is up, the active profile still decides. There is no guessing and no silent fallback.
 
 A profile whose interface is absent, or whose client forwarder is not configured, is unhealthy. The framework reports it and stops there. No switch writes host state: no elevation, no startup task, no watchdog, no repair script.
 
@@ -94,7 +94,7 @@ A profile whose interface is absent, or whose client forwarder is not configured
 
 ## Tailscale - proxy example
 
-Tailscale, on Windows and Linux, provides `tailscale serve`, which presents the node's MagicDNS name over HTTPS and forwards to a loopback target. The profile is `proxy`; the record holds the `.ts.net` URL and the loopback target (`[::1]:<port>` on Windows, `127.0.0.1:<port>` on Linux). The forwarder configuration lives in the Tailscale client and persists with it. The framework probes the public name by TCP and never runs `tailscale` or elevates. No host listener exists on the tailnet address and no firewall rule is added.
+Tailscale, on Windows and Linux, provides `tailscale serve`, which presents the node's MagicDNS name over HTTPS and forwards to a loopback target. The profile is `proxy`; the record holds the `.ts.net` URL and the loopback target (`[::1]:<port>` on Windows, `127.0.0.1:<port>` on Linux). The forwarder configuration lives in the Tailscale client and persists with it. The framework probes the public name by TCP and never runs `tailscale` or elevates. No relay listener exists on the tailnet address and no firewall rule is added.
 
 ## Nord Meshnet - direct example
 

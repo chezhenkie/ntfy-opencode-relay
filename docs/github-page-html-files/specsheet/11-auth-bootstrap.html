@@ -365,7 +365,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Strict JSON: unknown fields, another version, and a missing field fail with exit 2.</li>
 <li>Exactly one of <code>container</code> and <code>native</code> is required; both or neither is exit 2.</li>
 <li><code>container</code>: the running container name, 1 to 64 characters of letters, digits, dot, dash, or underscore. The first character must be alphanumeric.</li>
-<li><code>native.binary</code>: the pinned ntfy binary. <code>native.config</code>: the server config the relay writes. Each is an absolute path or a path under the install root, without a <code>..</code> segment. A missing config fails with <code>start the relay once</code>; a missing binary fails with <code>run ntfy-deploy install</code>.</li>
+<li><code>native.binary</code>: the pinned ntfy binary. <code>native.config</code>: the server config the relay writes. Each is an absolute path or a path under the install root, without a <code>..</code> segment. <code>install</code> writes the bootstrap config before it starts the relay, so a missing config fails with <code>start the relay once</code> only when the file was removed or the root was not installed; a missing binary fails with <code>run ntfy-deploy install</code>.</li>
 <li><code>user</code>: 1 to 64 characters of letters, digits, dash, or underscore. A wildcard user is rejected.</li>
 <li><code>topic</code>: 1 to 64 characters of letters, digits, dash, underscore, or <code>*</code>. <code>*</code> grants every topic, including one that does not exist yet.</li>
 <li><code>permission</code>: <code>rw</code>, <code>read</code>, or <code>write</code>. <code>deny</code> is rejected: bootstrap with deny is a mistake, not a policy.</li>
@@ -412,7 +412,7 @@ ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 <li>If the user is absent, <code>user add</code>; nothing else can run yet.</li>
 <li><code>access &lt;user&gt;</code> and look for the exact permission and topic pair. If absent, <code>access &lt;user&gt; &lt;topic&gt; &lt;permission&gt;</code>.</li>
 <li><code>token list &lt;user&gt;</code> and read the token file.</li>
-<li>Add a token only when the file is missing, unreadable, empty, malformed, or holds a value the server does not list. Write the returned token to the file, 32 characters plus a newline, <code>0600</code> on Unix.</li>
+<li>Replace the token when the file is missing, empty, malformed, or holds a value the server does not list; an unreadable file fails the run with exit 4. Write the returned token to the file, 32 characters plus a newline, <code>0600</code> on Unix.</li>
 <li>A valid file token that the server lists is kept and no command writes.</li>
 </ol>
 <p>A wiped token file is restored by one run. A stale file is replaced by a new token; old tokens stay until <code>tools\rotate-token.ps1 -User phone -RevokeOld &lt;prefix&gt;</code> removes them. The tool never revokes.</p>

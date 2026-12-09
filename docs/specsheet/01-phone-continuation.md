@@ -7,14 +7,14 @@ Goal: use the phone as a second client for an existing OpenCode session. The pho
 ## 1. Locked decisions
 
 - One topic per project. The topic is the project folder name exactly. No prefix, no slug, no hash, no random suffix. Folder names must match `[-_A-Za-z0-9]{1,64}`; other names are skipped with a warning.
-- Duplicate folder names are unsupported. Two project paths with the same folder name share a topic; the relay logs a warning. Do not build machinery for it.
+- Duplicate folder names are unsupported. Two project paths with the same folder name resolve to one topic name; discovery keeps the more recently active project, logs the duplicate, and the losing path is not routed. Do not build machinery for it.
 - Outbound is the Rust daemon since 0.5.0; the OpenCode notification plugin is historical. Inbound is a standalone process, the Rust daemon live since 0.4.2; the Node relay was deleted in 0.8.0. The plugin was never used for inbound.
 - The relay routes free text into an existing session only. A declared control action such as `new` may create one.
 - Default delivery is queue. `/steer` interrupts with steer delivery.
 - Turn text up to 3400 bytes is sent inline. Longer text becomes a `.md` attachment with a short inline summary.
 - Auto-attach newly created media and document files only. Never source code. Never modified existing files.
 - Permission requests can be answered from the phone with `/allow`, `/always`, `/deny`.
-- Outgoing text is link-safe. The phone client linkifies any domain-shaped token, so a file name such as `readme.md` opened the `.md` country domain and a scam site. Only allowlisted top-level domains stay linkable; every other domain-shaped token is defanged to `readme[.]md`. This is a security rule.
+- Outgoing turn, file, permission and question text is link-safe. The phone client linkifies any domain-shaped token, so a file name such as `readme.md` opened the `.md` country domain and a scam site. Only allowlisted top-level domains stay linkable; every other domain-shaped token is defanged to `readme[.]md`. This is a security rule.
 - Portable code only. No hardcoded user paths, drive letters, OS names, or machine names. Local scope comes from configuration.
 
 ## 2. Components
@@ -179,7 +179,7 @@ Existing permission, question, and error notifications retarget to the project t
 
 The phone client linkifies any token that looks like a domain. `.md` is Moldova's top-level domain, so `readme.md` in a turn push opened a scam site in the browser. Extensions must never be read as links.
 
-- Every outgoing turn text body, file title, and file message passes through `core::link_safe`. The same filter covers acks and error pushes.
+- Every outgoing turn text body, file title, file message, permission ask, and question form passes through `core::link_safe`. The same filter covers relay acks and relay error pushes.
 - A token stays as written when its last label is on the allowlist: com net org edu gov mil int info biz app dev io ai co cloud tech blog site online shop store, plus the common country domains nl de be uk ie fr es pt it ch at dk se no fi is pl cz sk hu ro bg gr hr si ee lv lt lu ua ca us mx br au nz jp kr cn hk tw sg in za il ae eu.
 - Any other token that ends in a real IANA top-level domain, or in any two-letter suffix, gets its last dot replaced with `[.]`. `readme.md` is published as `readme[.]md`.
 - Scheme URLs and dotted names that are not top-level domains, such as `package.json` or `main.mjs`, pass through unchanged.
@@ -348,7 +348,7 @@ For each message:
 
 Resolution failures are delivery failures: a failed lookup publishes an error push and a log line with the message ID, so the phone sees the problem.
 
-Default use needs no command, and no stored target can outlive the desktop's newer activity. `/to` lists five numbered titles; `/sessions` lists twenty. A number or title fragment sets the one-shot target. Hints are per topic.
+Default use needs no command, and no stored target can outlive the desktop's newer activity. `/to` lists five numbered titles; `/sessions` lists five by default, and `/sessions <count>` lists up to twenty. A number or title fragment sets the one-shot target. Hints are per topic.
 
 A new session is created only by `/new [title]`, which targets it; free text never creates one. `/new` needs `adapter.agent` and `adapter.model` in the config.
 
@@ -377,7 +377,7 @@ Observed 2026-11-08: the prompt renderer shows the attachment path itself, so th
 ### 6.9 Inbound attachments
 
 - Use `attachment.url`, `attachment.name`, `attachment.size`.
-- Download without a token, over HTTPS except on a loopback host. Cap at 15 MB and verify the size when present.
+- Download without a token, over HTTPS except on a loopback host. Cap at the configured `files.maxFileBytes` (default 15 MiB; the loader accepts up to 16 MiB) and verify the size when present.
 - Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) on every hop.
 - Sanitize the name: basename only, strip control characters, keep `[A-Za-z0-9._-]`, limit to 120 characters, fallback `file-<epoch ms>`.
 - Save to `<project canonical>/<inboxDir>/<unix>-<name>`. Create the directory.
@@ -393,7 +393,7 @@ Observed 2026-11-08: the prompt renderer shows the attachment path itself, so th
 - `/always`: reply `{"decision": "always"}`.
 - `/deny`: reply `{"decision": "reject"}`.
 - Reply to the published ask record. The registry binds session, request id, title, and push time before the push, and a code selects the record; the routing target and the session's pending list are never read. Spec `09` defines the registry and the ack.
-- With no argument, one live ask on the topic is answered; with several, the reply lists their codes and titles and approves nothing. With a code, the matching record is used wherever it lives. The ack names the record's session title.
+- With no argument, one live ask on the topic is answered; with several, the reply lists their codes and titles and approves nothing. With a code, the matching record on the same topic is used; a record on another topic is not resolved. The ack names the record's session title.
 - A desktop answer removes the record through `permission.replied`; a later phone reply reports that the ask was already answered.
 - No pending request: publish an error push.
 
@@ -446,7 +446,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 - No absolute paths in source. Paths come from the config, the install root, or the environment; no user name, drive letter, or machine name is compiled in.
 - Use `std::path` for every join, resolve, and file name; containment checks resolve `..` and symlinks where the code requires it.
 - Case-insensitive path comparison only on Windows; the code branches on the platform.
-- The relay is Rust with no Node runtime and no npm dependencies. Node is used only by the `tools\` scripts and the docs site.
+- The relay is Rust with no Node runtime and no npm dependencies. Node is used by the `tools\` scripts, the `e2e-smoke-tests\` harness, and the docs site build; the relay runtime itself has no Node.
 - Config, state, logs, asks, forms, and journal live in the install root: `%LOCALAPPDATA%\ntfy-relay\` on Windows, the install directory on Linux. No relay file lives under the OpenCode config or state directories.
 - Startup is a deployment artifact per OS: one logon task that runs `ntfy-relay ensure` directly on Windows, one systemd user unit on Linux, or the no-autostart path when `systemctl --version` or `systemctl --user show-environment` fails.
 - macOS is untested and unsupported. Case folding is Windows-only, so a case-insensitive macOS filesystem can fail containment.
@@ -457,7 +457,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 - Relay log line per decision: accepted, filtered, routed, prompted, failed.
 - Never log the token, full headers, or prompt text. Decision lines carry the message ID and byte count. A short failure reason is capped at 200 characters.
 - API failures produce one error push, not a retry storm. Subprocess stderr is logged in full to the rotating file.
-- Bound every in-memory structure: 500 processed IDs per topic, 20 sessions per query, 8 attachments per turn.
+- Bound every in-memory structure: 500 processed IDs per topic, 20 sessions per query, and `autoAttach.maxFiles` attachments per turn (default 8, accepted 1 to 16).
 - Attachment expiry is 72 hours, capped by cache duration.
 - The phone must have the VPN client connected. The host must be awake. The relay cannot resume a sleeping host.
 
@@ -572,7 +572,7 @@ Rollback:
 
 ```
 docs/specsheet/01-phone-continuation.md   this file
-rust/                             Rust workspace: core, ntfy, opencode, inbound, outbound, app
+rust/                             Rust workspace: core, ntfy, opencode, inbound, outbound, control, native, app, deploy, auth, admin
 tools/                            image build, token rotation, doc checks
 docs/                             operation and troubleshooting manual
 ```

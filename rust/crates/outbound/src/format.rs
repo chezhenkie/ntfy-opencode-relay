@@ -3,6 +3,7 @@
 //! The plugin appends `oc-out` at the send boundary; these builders include it
 //! directly because every outbound push carries the tag.
 
+use ntfy_relay_core::link_safe::link_safe;
 use ntfy_relay_ntfy::header::Priority;
 use ntfy_relay_opencode::event::FormField;
 
@@ -64,7 +65,7 @@ pub fn permission_message(
         kind: "permission.asked",
         topic: topic.to_string(),
         title: format!("{topic} - permission requested"),
-        message: lines.join("\n"),
+        message: link_safe(&lines.join("\n")),
         tags: vec!["lock", "oc-out"],
         priority: Priority::Default,
         file: None,
@@ -125,7 +126,7 @@ pub fn question_message(
         kind: "question.asked",
         topic: topic.to_string(),
         title: format!("{topic} - question"),
-        message: bound_question_message(&lines.join("\n")),
+        message: bound_question_message(&link_safe(&lines.join("\n"))),
         tags: vec!["question", "oc-out"],
         priority: Priority::Default,
         file: None,
@@ -228,6 +229,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn permission_patterns_are_link_safe() {
+        let message = permission_message(
+            "proj",
+            "edit",
+            &["README.md".to_string(), "scripts/run.sh".to_string()],
+            None,
+            "3f2a",
+        );
+        assert!(
+            message.message.contains("README[.]md"),
+            "{}",
+            message.message
+        );
+        assert!(message.message.contains("run[.]sh"), "{}", message.message);
+        assert!(!message.message.contains("README.md"));
+    }
+
     fn question_field() -> FormField {
         FormField {
             key: "scope".to_string(),
@@ -261,6 +280,19 @@ mod tests {
             "Questions\nSession scope: Which path?\n  - Outbound only (No MCP)\n  - Outbound plus MCP\nReply with /answer and your answer in your own words."
         );
         assert_eq!(message.tags, vec!["question", "oc-out"]);
+    }
+
+    #[test]
+    fn question_text_is_link_safe() {
+        let mut field = question_field();
+        field.description = Some("Edit README.md first?".to_string());
+        let message = question_message("proj", "Questions", Some("question"), &[field]).unwrap();
+        assert!(
+            message.message.contains("README[.]md"),
+            "{}",
+            message.message
+        );
+        assert!(!message.message.contains("README.md"));
     }
 
     #[test]

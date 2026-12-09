@@ -377,7 +377,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2><span class="num">6</span>5. Registry</h2>
 <div class="rule"></div>
 <p>Fields per record: <code>code</code>, <code>request</code> (the permission id, <code>per_...</code>), <code>session</code> (<code>ses_...</code>), <code>topic</code>, <code>title</code> (session title at push time), <code>pushed</code> (epoch ms).</p>
-<p>Ordering: <code>pushed</code> ascending, ties broken by <code>request</code>. The default target is the last record, and only when no other live record shares the topic.</p>
+<p>Ordering: <code>pushed</code> ascending, ties broken by <code>request</code>. The default target is the only live record on the topic; several live records are ambiguous and approve nothing.</p>
 <p>Code allocation: sha256 of <code>request</code>, first 4 lowercase hex characters; if the code already exists in the registry, extend to 5, then 6, then 7; a failure to find a unique code is an error that skips the push and logs. The same request keeps one code while registered.</p>
 <p>File: <code>&lt;state file directory&gt;\ntfy-relay-asks.json</code>, beside the state file, compact JSON:</p>
 <pre><code class="language-json">{&quot;version&quot;:1,&quot;asks&quot;:[{&quot;code&quot;:&quot;3f2a&quot;,&quot;request&quot;:&quot;per_1d4e...&quot;,&quot;session&quot;:&quot;ses_e2b1...&quot;,&quot;topic&quot;:&quot;oc-proj&quot;,&quot;title&quot;:&quot;phone round&quot;,&quot;pushed&quot;:1794573661000}]}</code></pre>

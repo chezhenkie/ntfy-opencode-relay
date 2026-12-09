@@ -39,7 +39,7 @@ curl -sS http://127.0.0.1:8810/v1/health
 
 A host that already runs the container shape keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client's forwarder reaches it. `ntfy-deploy apply` reuses a matching running container or recreates it.
 
-The manual equivalent, from the `container/` directory:
+The manual equivalent, from the repository root:
 
 ```bash
 podman build --format docker -t localhost/ntfy:server container

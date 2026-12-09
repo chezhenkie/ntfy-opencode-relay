@@ -59,7 +59,7 @@ The routing hint keeps its meaning for text prompts only. Since 0.11.0 it is a o
 
 Fields per record: `code`, `request` (the permission id, `per_...`), `session` (`ses_...`), `topic`, `title` (session title at push time), `pushed` (epoch ms).
 
-Ordering: `pushed` ascending, ties broken by `request`. The default target is the last record, and only when no other live record shares the topic.
+Ordering: `pushed` ascending, ties broken by `request`. The default target is the only live record on the topic; several live records are ambiguous and approve nothing.
 
 Code allocation: sha256 of `request`, first 4 lowercase hex characters; if the code already exists in the registry, extend to 5, then 6, then 7; a failure to find a unique code is an error that skips the push and logs. The same request keeps one code while registered.
 

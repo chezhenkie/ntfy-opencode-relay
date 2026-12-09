@@ -34,7 +34,7 @@ The conditions a host, network and client must meet for the relay to run. Instal
 
 ## OpenCode
 
-- OpenCode 2.2.7 or newer, with its service registration present. The operator registers `mcp.servers.ntfy` in the OpenCode config as `<root>/ntfy-relay mcp`; the installer does not write it.
+- OpenCode 2.2.7 or newer, with its service registration present. The operator registers `mcp.servers.ntfy` in the OpenCode config as `<root>\ntfy-relay.exe mcp` on Windows or `<root>/ntfy-relay mcp` on Linux; the installer does not write it.
 - An HTTPS origin in `opencode.baseUrl`; plain HTTP is accepted only for `127.0.0.1`, `::1` or `localhost`.
 - The API surface the relay uses: `/api/event`, session create, prompt, message, permission and form routes.
 

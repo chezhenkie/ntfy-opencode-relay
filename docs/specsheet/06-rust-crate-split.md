@@ -86,7 +86,7 @@ The `control` crate carries the envelope and error codes, the project-root polic
 
 Cost: a second token read and a second publisher. Both use the same policy code, so there is no drift. Project confinement comes from the single `projectRoots` entry, not from MCP scoping, so row 2 loses its scoping risk; only rendering and tool naming remain to test.
 
-`outbound::files::send_file` is the library function the MCP loop calls. It enforces canonical path, 15 MB cap, `oc-out,oc-manual`, and link-safe message. The protocol layer stays thin.
+`outbound::files::send_file` is the library function the MCP loop calls. It enforces canonical path, a 15 MiB (15,728,640-byte) cap, `oc-out,oc-manual`, and link-safe message. The protocol layer stays thin.
 
 Live since 2026-11-11: `mcp.servers.ntfy` runs the binary with `mcp`, `cwd: "."`, and `codemode: false`; a permission allow matches `ntfy_send_file`. An agent call returned the plugin's `Sent ...` text and one `oc-out,oc-manual` push. One process per directory means a directory outside `projectRoots` gets refusals, not publishes.
 

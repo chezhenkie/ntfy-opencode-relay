@@ -7,13 +7,14 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 use ntfy_relay_native::fetch::{self, Outcome, Store};
 use ntfy_relay_native::pin::{self, Asset};
+use ntfy_relay_native::server_config::Settings;
 
 use crate::config::ConfigError;
 use crate::deploy::DeployError;
@@ -36,6 +37,9 @@ pub const MANAGED_MARKER: &str = "ntfy-relay-managed.json";
 /// name, next to the four executables.
 pub const NATIVE_DIR: &str = "native";
 pub const NATIVE_LICENSE: &str = "LICENSE-ntfy";
+/// ntfy's data folder, relative to the install root, as the default relay
+/// config names it.
+pub const NATIVE_DATA_DIR: &str = "native/data";
 
 /// The four executables, without the platform suffix.
 pub const BINARIES: [&str; 4] = ["ntfy-relay", "ntfy-deploy", "ntfy-auth", "ntfy-admin"];
@@ -56,7 +60,7 @@ const MANAGED_MARKER_TEXT: &str = "{\"version\":1,\"mode\":\"managed\"}\n";
 /// Ports split once: ntfy on the backend port, the front on the published one.
 fn relay_config_text(platform: Platform) -> String {
     format!(
-        "{{\n  \"ntfy\": {{\n    \"server\": \"http://127.0.0.1:{NATIVE_SERVER_PORT}\",\n    \"native\": {{\n      \"binary\": \"{}\",\n      \"dataDir\": \"native/data\",\n      \"idleMinutes\": 35\n    }}\n  }},\n  \"front\": {{\n    \"listen\": \"{}\"\n  }},\n  \"projectRoots\": [],\n  \"outbound\": {{\n    \"enabled\": true\n  }}\n}}\n",
+        "{{\n  \"ntfy\": {{\n    \"server\": \"http://127.0.0.1:{NATIVE_SERVER_PORT}\",\n    \"native\": {{\n      \"binary\": \"{}\",\n      \"dataDir\": \"{NATIVE_DATA_DIR}\",\n      \"idleMinutes\": 35\n    }}\n  }},\n  \"front\": {{\n    \"listen\": \"{}\"\n  }},\n  \"projectRoots\": [],\n  \"outbound\": {{\n    \"enabled\": true\n  }}\n}}\n",
         native_binary_path(platform),
         front_listen(platform)
     )
@@ -64,7 +68,7 @@ fn relay_config_text(platform: Platform) -> String {
 
 fn auth_config_text(platform: Platform) -> String {
     format!(
-        "{{\n  \"version\": 1,\n  \"native\": {{\n    \"binary\": \"{}\",\n    \"config\": \"native/data/server.yml\"\n  }},\n  \"user\": \"phone\",\n  \"topic\": \"*\",\n  \"permission\": \"rw\",\n  \"tokenLabel\": \"owner\",\n  \"tokenFile\": \"ntfy-token.txt\"\n}}\n",
+        "{{\n  \"version\": 1,\n  \"native\": {{\n    \"binary\": \"{}\",\n    \"config\": \"{NATIVE_DATA_DIR}/server.yml\"\n  }},\n  \"user\": \"phone\",\n  \"topic\": \"*\",\n  \"permission\": \"rw\",\n  \"tokenLabel\": \"owner\",\n  \"tokenFile\": \"ntfy-token.txt\"\n}}\n",
         native_binary_path(platform)
     )
 }
@@ -313,6 +317,7 @@ fn install_shape(
     }
 
     install_native(paths, platform, dry_run, &mut report)?;
+    write_bootstrap_server_config(paths, migrate, dry_run, &mut report)?;
 
     let autostart = match shape {
         InstallShape::Standalone => {
@@ -433,7 +438,7 @@ fn migrate_relay_config(
         "native".to_string(),
         json!({
             "binary": native_binary_path(platform),
-            "dataDir": "native/data",
+            "dataDir": NATIVE_DATA_DIR,
             "idleMinutes": 35,
         }),
     );
@@ -473,7 +478,7 @@ fn migrate_auth_config(
         "native".to_string(),
         json!({
             "binary": native_binary_path(platform),
-            "config": "native/data/server.yml",
+            "config": format!("{NATIVE_DATA_DIR}/server.yml"),
         }),
     );
     if dry_run {
@@ -684,6 +689,132 @@ fn install_native(
     install_native_asset(&store, &paths.source, asset, dry_run, report)?;
     copy_native_license(paths, dry_run, report);
     Ok(())
+}
+
+/// The bootstrap ntfy server config. `ntfy-auth apply` needs this file before a
+/// token exists, while the relay writes it only when it starts the child, which
+/// needs the token first. The relay replaces the file at start with the active
+/// base URL, so this copy carries no base URL and no attachments.
+fn write_bootstrap_server_config(
+    paths: &InstallPaths,
+    migrate: bool,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    let path = paths.root.join(RELAY_CONFIG);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        // A dry run on a fresh root has not written the config yet; the fresh
+        // root is native, so the defaults are the plan.
+        Err(error) if dry_run && error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            report.push(format!(
+                "warning: native: cannot read {}: {error}; server.yml not written",
+                path.display()
+            ));
+            return Ok(());
+        }
+    };
+    let fields = match text {
+        None => Some((PathBuf::from(NATIVE_DATA_DIR), default_listen())),
+        Some(text) => match bootstrap_fields(&text) {
+            Ok(Some(fields)) => Some(fields),
+            // A dry-run migration has not written the native block yet; the
+            // migration adds it with these defaults.
+            Ok(None) if migrate => Some((PathBuf::from(NATIVE_DATA_DIR), default_listen())),
+            Ok(None) => None,
+            Err(error) => {
+                report.push(format!("warning: native: {error}; server.yml not written"));
+                return Ok(());
+            }
+        },
+    };
+    let Some((data_dir, listen)) = fields else {
+        // A container root has no relay-owned child and no server config.
+        return Ok(());
+    };
+    if dry_run {
+        report.push("native: would write server.yml".to_string());
+        return Ok(());
+    }
+    let data_dir = if data_dir.is_absolute() {
+        data_dir
+    } else {
+        paths.root.join(&data_dir)
+    };
+    let settings = Settings {
+        listen,
+        data_dir: data_dir.clone(),
+        base_url: None,
+        behind_proxy: false,
+    };
+    let file = data_dir.join("server.yml");
+    fs::create_dir_all(&data_dir).map_err(|error| DeployError::Io {
+        detail: format!("native: cannot create {}: {error}", data_dir.display()),
+    })?;
+    let temp = file.with_file_name("server.yml.tmp");
+    let result = (|| -> std::io::Result<()> {
+        let mut handle = fs::File::create(&temp)?;
+        handle.write_all(settings.render().as_bytes())?;
+        handle.sync_all()?;
+        drop(handle);
+        fs::rename(&temp, &file)
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temp);
+        return Err(DeployError::Io {
+            detail: format!("native: cannot write {}: {error}", file.display()),
+        });
+    }
+    report.push("native: wrote server.yml".to_string());
+    Ok(())
+}
+
+fn default_listen() -> String {
+    format!("127.0.0.1:{NATIVE_SERVER_PORT}")
+}
+
+/// The data folder and listen address for the bootstrap copy. `None` is a
+/// container root, which has no relay-owned child. A field that is present but
+/// unusable is an error the caller reports without failing the install.
+fn bootstrap_fields(text: &str) -> Result<Option<(PathBuf, String)>, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value: Value = serde_json::from_str(text)
+        .map_err(|error| format!("relay config is not valid JSON: {error}"))?;
+    let Some(native) = value
+        .get("ntfy")
+        .and_then(|ntfy| ntfy.get("native"))
+        .filter(|native| !native.is_null())
+    else {
+        return Ok(None);
+    };
+    let Some(native) = native.as_object() else {
+        return Err("ntfy.native is not an object".to_string());
+    };
+    let data_dir = match native.get("dataDir") {
+        None | Some(Value::Null) => PathBuf::from(NATIVE_DATA_DIR),
+        Some(Value::String(value)) => PathBuf::from(value),
+        Some(_) => return Err("ntfy.native.dataDir is not a string".to_string()),
+    };
+    let server = value.get("ntfy").and_then(|ntfy| ntfy.get("server"));
+    let listen = match server {
+        None | Some(Value::Null) => default_listen(),
+        Some(Value::String(server)) => listen_from_server(server)
+            .ok_or_else(|| format!("ntfy.server {server} is not a loopback http address"))?,
+        Some(_) => return Err("ntfy.server is not a string".to_string()),
+    };
+    Ok(Some((data_dir, listen)))
+}
+
+/// `http://127.0.0.1:8811` becomes `127.0.0.1:8811`. Anything else is left to
+/// the relay's own config error.
+fn listen_from_server(server: &str) -> Option<String> {
+    let authority = server.strip_prefix("http://")?;
+    let authority = authority.split('/').next()?;
+    authority
+        .parse::<std::net::SocketAddr>()
+        .ok()
+        .map(|address| address.to_string())
 }
 
 fn install_native_asset(
@@ -1960,6 +2091,154 @@ mod tests {
         assert_eq!(value["native"]["binary"], "native/ntfy.exe");
     }
 
+    #[test]
+    fn a_fresh_install_writes_the_bootstrap_server_config() {
+        let scratch = Scratch::new("bootstrap");
+        let (source, root) = release(&scratch, b"one");
+        let report = install(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        assert!(report
+            .lines
+            .contains(&"native: wrote server.yml".to_string()));
+        let data = root.join(NATIVE_DIR).join("data");
+        let text = fs::read_to_string(data.join("server.yml")).unwrap();
+        assert!(text.contains("listen-http: \"127.0.0.1:8811\"\n"), "{text}");
+        assert!(
+            text.contains(&format!(
+                "auth-file: '{}'\n",
+                data.join("auth.db").display()
+            )),
+            "{text}"
+        );
+        assert!(text.contains("auth-default-access: deny-all\n"), "{text}");
+        assert!(text.contains("enable-signup: false\n"), "{text}");
+        assert!(!text.contains("\nbase-url:"), "{text}");
+        assert!(!text.contains("attachment-"), "{text}");
+    }
+
+    #[test]
+    fn a_fresh_dry_run_plans_the_server_config_and_writes_nothing() {
+        let scratch = Scratch::new("bootstrap-dry");
+        let (source, root) = release(&scratch, b"one");
+        let report = install(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            true,
+        )
+        .unwrap();
+        assert!(report
+            .lines
+            .contains(&"native: would write server.yml".to_string()));
+        assert!(!root
+            .join(NATIVE_DIR)
+            .join("data")
+            .join("server.yml")
+            .exists());
+    }
+
+    #[test]
+    fn the_bootstrap_server_config_follows_the_relay_config() {
+        let scratch = Scratch::new("bootstrap-custom");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join(RELAY_CONFIG),
+            br#"{"ntfy":{"server":"http://127.0.0.1:18811","native":{"dataDir":"custom/data"}}}"#,
+        )
+        .unwrap();
+        let report = install(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        assert!(report
+            .lines
+            .contains(&"native: wrote server.yml".to_string()));
+        let data = root.join("custom").join("data");
+        let text = fs::read_to_string(data.join("server.yml")).unwrap();
+        assert!(
+            text.contains("listen-http: \"127.0.0.1:18811\"\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "auth-file: '{}'\n",
+                data.join("auth.db").display()
+            )),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn an_unparsable_relay_config_warns_and_the_install_still_starts() {
+        let scratch = Scratch::new("bootstrap-bad");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(RELAY_CONFIG), b"not json").unwrap();
+        let runner = windows_runner();
+        let report = install(
+            &runner,
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        assert!(
+            report
+                .lines
+                .iter()
+                .any(|line| line.contains("warning: native:")
+                    && line.contains("server.yml not written")),
+            "{:?}",
+            report.lines
+        );
+        assert!(!root
+            .join(NATIVE_DIR)
+            .join("data")
+            .join("server.yml")
+            .exists());
+        assert!(runner
+            .calls()
+            .iter()
+            .any(|(program, args)| { program.ends_with("ntfy-relay.exe") && args[0] == "ensure" }));
+    }
+
+    #[test]
+    fn a_container_root_gets_no_server_config() {
+        let scratch = Scratch::new("bootstrap-container");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join(RELAY_CONFIG),
+            br#"{"ntfy":{"server":"http://127.0.0.1:8810"}}"#,
+        )
+        .unwrap();
+        let report = install(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+        )
+        .unwrap();
+        assert!(!report
+            .lines
+            .iter()
+            .any(|line| line == "native: wrote server.yml"));
+        assert!(!root
+            .join(NATIVE_DIR)
+            .join("data")
+            .join("server.yml")
+            .exists());
+    }
+
     fn write_container_configs(root: &Path) {
         let relay = serde_json::json!({
             "enabled": true,
@@ -2024,6 +2303,16 @@ mod tests {
         assert_eq!(auth["user"], "phone");
         assert_eq!(auth["tokenLabel"], "owner");
         assert_eq!(auth["tokenFile"], "ntfy-token.txt");
+        let server =
+            fs::read_to_string(root.join(NATIVE_DIR).join("data").join("server.yml")).unwrap();
+        assert!(
+            server.contains("listen-http: \"127.0.0.1:8811\"\n"),
+            "{server}"
+        );
+        assert!(
+            server.contains("auth-default-access: deny-all\n"),
+            "{server}"
+        );
 
         let again = install_migrating(
             &runner,
@@ -2063,8 +2352,16 @@ mod tests {
         assert!(report
             .lines
             .contains(&"config: would migrate ntfy-auth.json".to_string()));
+        assert!(report
+            .lines
+            .contains(&"native: would write server.yml".to_string()));
         assert_eq!(fs::read(root.join(RELAY_CONFIG)).unwrap(), relay_before);
         assert_eq!(fs::read(root.join(AUTH_CONFIG)).unwrap(), auth_before);
+        assert!(!root
+            .join(NATIVE_DIR)
+            .join("data")
+            .join("server.yml")
+            .exists());
     }
 
     #[test]

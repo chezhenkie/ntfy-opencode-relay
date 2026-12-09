@@ -235,7 +235,7 @@ curl.exe -sS -o NUL -w "web ui http=%{http_code}`n" http://localhost:8810/
 
 ```json
 {"healthy":true,"role":"active"}
-{"id":"FXL2Q0jAlZ8k","time":1794133719,"expires":1794176919,"event":"message","topic":"testtopic","message":"hello from podman"}
+{"id":"FXL2Q0jAlZ8k","time":1794133719,"expires":1794392919,"event":"message","topic":"testtopic","message":"hello from podman"}
 web ui http=200
 ```
 
@@ -246,7 +246,7 @@ Cache persistence:
 ```powershell
 podman restart ntfy
 Start-Sleep -Seconds 3
-curl.exe -sS "http://localhost:8810/testtopic/json?poll=1"
+curl.exe -sS -H "Authorization: Bearer $token" "http://localhost:8810/testtopic/json?poll=1"
 ```
 
 The message is still returned, so `cache.db` on the volume is working.

@@ -344,7 +344,7 @@ curl -sS http://127.0.0.1:8810/v1/health</code></pre>
 <h2><span class="num">2</span>3.2 Optional container root</h2>
 <div class="rule"></div>
 <p>A host that already runs the container shape keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client&#39;s forwarder reaches it. <code>ntfy-deploy apply</code> reuses a matching running container or recreates it.</p>
-<p>The manual equivalent, from the <code>container/</code> directory:</p>
+<p>The manual equivalent, from the repository root:</p>
 <pre><code class="language-bash">podman build --format docker -t localhost/ntfy:server container
 podman run -d --name ntfy --publish 127.0.0.1:8810:8080 \
   -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only \

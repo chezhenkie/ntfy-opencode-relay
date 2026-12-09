@@ -289,14 +289,14 @@
 
   <!-- Page copy: replace the title and subtitle. -->
   <h1>bridge mode, relay and opencode</h1>
-  <p class="sub">The phone reaches the relay over ntfy. The relay is the command and control for the phone and the bridge mode, and the bridge mode lets the user's own management software control the ntfy service and, in the proposed control line, send JSON over REST to have the relay execute its wishes on OpenCode and return the result.</p>
+  <p class="sub">The phone reaches the relay over ntfy. The relay is the command and control for the phone and the bridge mode, and the bridge mode lets the user's own management software control the relay service and, in the proposed control line, send JSON over REST to have the relay execute its wishes on OpenCode and return the result.</p>
 
   <section>
     <div class="head">
       <h2>now: bridge mode reads, relay routes</h2>
     </div>
-    <p class="note">The relay holds the ntfy token and the OpenCode client. The bridge mode starts and stops the relay and reads its files; the bridge mode holds no token and no OpenCode client.</p>
-    <svg viewBox="0 0 1040 600" role="img" aria-label="Current map: the phone publishes to the front and edge, ntfy runs as the relay child, the relay calls OpenCode and publishes turns, MCP publishes files, and the bridge mode reads the relay root files without a token">
+    <p class="note">The relay holds the ntfy token and the OpenCode client. The bridge mode starts and stops the relay and reads its files; it holds no ntfy token and no OpenCode client. The endpoint file carries the pid, port and per-process token, which is the manager's credential for the proposed control line.</p>
+    <svg viewBox="0 0 1040 600" role="img" aria-label="Current map: the phone publishes to the front and edge, ntfy runs as the relay child, the relay calls OpenCode and publishes turns, MCP publishes files, and the bridge mode reads the relay root files and the endpoint token">
       <defs>
         <marker id="nowHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -348,7 +348,7 @@
       <rect class="tag" x="198" y="512" width="10" height="10"/>
       <text class="d" x="218" y="522">ntfy-relay.log  heartbeat</text>
       <rect class="tag" x="198" y="538" width="10" height="10"/>
-      <text class="d" x="218" y="548">ntfy-relay-endpoint.json  pid only</text>
+      <text class="d" x="218" y="548">ntfy-relay-endpoint.json  pid, port, token</text>
 
       <rect class="card" x="840" y="400" width="180" height="160" rx="3"/>
       <text class="t" x="856" y="426">bridge mode</text>
@@ -455,7 +455,7 @@
       <rect class="tag" x="198" y="512" width="10" height="10"/>
       <text class="d" x="218" y="522">ntfy-relay.log  heartbeat</text>
       <rect class="tag" x="198" y="538" width="10" height="10"/>
-      <text class="d" x="218" y="548">ntfy-relay-endpoint.json  pid only</text>
+      <text class="d" x="218" y="548">ntfy-relay-endpoint.json  pid, port, token</text>
 
       <rect class="card" x="840" y="400" width="180" height="160" rx="3"/>
       <text class="t" x="856" y="426">bridge mode</text>

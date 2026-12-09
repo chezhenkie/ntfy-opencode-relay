@@ -10,7 +10,7 @@ The phone is the F-Droid client, ntfy runs on the host, native or in the optiona
 
 The repository is public. The live manual is https://chezhenkie.github.io/ntfy-opencode-relay/; its source is `docs/`, and `README.md` carries the overview.
 `rust/` holds the workspace: core, ntfy, inbound, outbound, opencode, control, native, app, deploy, auth and admin. `container/` holds the optional container image and its server config; `tools/` holds the release, pin, token and docs scripts; `e2e-smoke-tests/` holds the runtime checks.
-Tracked files carry placeholders only: no real address, host name, interface name, user path or token. Machine state lives in the private record, never in this repository.
+Tracked files carry no machine-specific address, host name, user path or token; interface names appear only as product or OS examples such as `NordLynx` and `Wi-Fi`, and machine state lives in the private record, never in this repository.
 
 ## Scope and chain
 
@@ -26,7 +26,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 - `ntfy-relay` serves `run|mcp|ensure|status`. `ntfy-deploy` serves `init|mode|profile|install|apply|status|remove`. `ntfy-auth` serves `apply|status`. `ntfy-admin` serves `topics|add|remove|status|stop|mode`, with `--json` on the topic, status and stop commands; `mode <tailscale|nord|lan>` runs the deploy path and has no plan-only rendering. It talks to the control endpoint only.
 - The install root is `NTFY_RELAY_HOME`, else the platform default. Config, token, deploy record, state, asks, forms, journal, log and the managed marker live under the root, never under the OpenCode config or state directories and never in the checkout.
-- The root holds the four executables with one `.previous` copy each, the configs, `ntfy-token.txt`, the endpoint file, state, asks, forms, the journal, the log, and `native/` on a native root.
+- The root holds the four executables with a canonical `.previous` copy each and, when a running image holds that name, a numbered `.previous.N` copy from 2 to 9, the configs, `ntfy-token.txt`, the endpoint file, state, asks, forms, the journal, the log, and `native/` on a native root.
 - The ntfy token file is read by the relay, the MCP and the auth tool only. The manager reads the status command, the lock, the state file, the log and the config, and for the bridge-mode control line the endpoint file's token (section 16); it never opens the ntfy token file.
 
 ### 2. Start, stop, readiness and exit codes
@@ -37,13 +37,13 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - Readiness: the lock `pid` and the canonical `exe` must match the child, and the lock `started` is a secondary check with a 30 second tolerance. A pid alone is not evidence.
 - The lock phase is `starting` until the first accepted subscription, or immediately for an empty topic list, then `ready`; a disconnect does not reset it. A missing token keeps it at `starting`.
 - Health is the last heartbeat line in the log, `heartbeat topics=<n> lastEventAge=<seconds> queue=<n>`, written one interval after start. `queue` is 0 to 1000 and `lastEventAge` is -1 before the first event. While the front is asleep, readiness rests on the front and neither the heartbeat nor the subscription gate applies.
-- A fresh root has no token and the relay does not exit for it. It holds the lock, answers `stop`, and attaches the token within a second of the file appearing. A native child starts only after the token exists, so a fresh native root needs `ntfy-auth` against a written `server.yml` first.
+- A fresh root has no token and the relay does not exit for it. It holds the lock, answers `stop`, and attaches the token within a second of the file appearing. A native child starts only after the token exists, so a fresh native root needs `ntfy-auth` against a written `server.yml` first. `install` writes that bootstrap file before it starts the relay, so `ntfy-auth apply` has its config on a fresh root.
 - There is one startup entry and no watchdog. A relay death after logon stays down until `ensure` or the next logon. A pid that does not run the root relay is reported `stale`, and the stop path answers `stop: not killed, endpoint stale`.
 - A planned stop disables no task, because there is no watchdog to disable.
 
 ### 3. Native backend
 
-- `ntfy.native` requires `ntfy.server` on loopback `http`. The relay writes `<dataDir>/server.yml`, owns start, restart, health and stop, and stops the child with the relay. The binary is the pinned release, verified against `ntfy-pin.json`, and is never fetched at start. A missing binary fails the start with a line naming `ntfy-deploy install`.
+- `ntfy.native` requires `ntfy.server` on loopback `http`. The relay rewrites `<dataDir>/server.yml` at start, owns start, restart, health and stop, and stops the child with the relay. The binary is the pinned release, verified against `ntfy-pin.json`, and is never fetched at start. A missing binary fails the start with a line naming `ntfy-deploy install`.
 - `base-url` is derived from the active profile: the proxy URL, or the current address of the direct interface. A profile or address change rewrites `server.yml` and restarts only the child. ntfy reads `base-url` at start and serves no attachment files without it.
 - The child sits in a Windows job with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and receives `PR_SET_PDEATHSIG` SIGTERM on Unix. `stop` sends SIGTERM on Unix and calls `TerminateProcess` on Windows.
 - `ensure` creates the daemon with `CreateProcessW` and `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` carrying stdin, stdout and stderr, with handle inheritance on. A captured `ensure` or `install` returns while the relay runs.
@@ -81,10 +81,10 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 8. Publisher, OpenCode boundary and protocol
 
-- The daemon is the only publisher and reads one feed, `/api/event`. The OpenCode plugin is not restored. No host process except the relay and its front speaks ntfy; the phone is the other client.
+- The daemon is the only publisher of event-driven pushes and reads one feed, `/api/event`; `ntfy-relay mcp` publishes requested files directly. The OpenCode plugin is not restored. No host process except the relay and its front speaks ntfy; the phone is the other client.
 - OpenCode is reached only through its API and service registration. It is a soft dependency: a missing or stale registration logs one warning, starts degraded, and recovers when OpenCode appears. The registration is re-read after a refused connection or a 401.
 - No pin and no stored authority. A turn resolves against a live snapshot: a one-shot target under 10 minutes, else the previous target inside 10 minutes while no other non-child session was active, else the highest `max(time.viewed, time.updated)`; ties go running, previous target, id.
-- `/compact` steers a compaction on the routed session. `@skill-id` attaches a registered skill. `/allow`, `/always` and `/deny` with an optional code resolve the newest permission ask on that topic. `/answer` plus text cancels the newest live form. A desktop client command answers `unknown action; send /help for the list`.
+- `/compact` steers a compaction on the routed session. `@skill-id` attaches a registered skill. `/allow`, `/always` and `/deny` with an optional code resolve the only live permission ask on that topic, or the ask with that code; several live asks list their codes and approve nothing. `/answer` plus text cancels the newest live form. A desktop client command answers `unknown action; send /help for the list`.
 - Turn text is buffered per session and published once at the terminal event, debounced for 3 seconds. Text up to 3400 UTF-8 bytes is inline; larger text becomes a `turn-<session>-<unix>.md` attachment with a 500-character summary, and a buffer that reaches 10 minutes publishes as a partial. Permission asks and question forms are written to their registries before the push, so a reply still resolves after a restart.
 
 ### 9. Topics, discovery and the control endpoint
@@ -99,11 +99,11 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - One principal `phone`, one `*` read-write row and one long-lived token, shared by the app, the relay and the MCP. The account password is random and unrecorded, so the token is the only usable credential.
 - `ntfy-auth` runs the bootstrap through `podman exec` on a container root, or the pinned binary with `NTFY_CONFIG_FILE` on a native root. ntfy creates `auth.db` on its first start and its CLI refuses every command until the file exists, so `apply` starts the server once when the file is missing and stops it after the writes; `status` and `--dry-run` start nothing.
 - `tools/rotate-token.ps1` reads the backend from `ntfy-auth.json`, writes `ntfy-token.txt` atomically, and prints `TOKEN prefix=<8>... file=<path>`. The revoke phase refuses a prefix shorter than 4 characters, a prefix that matches no token or more than one, and the token in the consumer file.
-- No secret in a tracked file, an argument or a log; output is prefix-only. Signup is off, `/v1/health` is anonymous, and the ACL is default deny. F-Droid only: no FCM, no `firebase-key-file` and no `upstream-base-url`.
+- No secret in a tracked file or a log; output is prefix-only. The native `token remove` path passes the old token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. Signup is off, `/v1/health` is anonymous, and the ACL is default deny. F-Droid only: no FCM, no `firebase-key-file`, and an empty `upstream-base-url` that disables forwarding.
 
 ### 11. Install, status and repair
 
-- `install [--no-autostart] [--migrate-native] [--dry-run]` places the four binaries and the pinned ntfy from `native/`, keeps one `.previous` of each, writes configs only when absent, registers one task or unit and starts the relay. It also deletes the pre-0.7.4 watchdog task or units when they name this root; another root's entry is kept. `remove` keeps data. Re-running is the repair step. Without a live user manager, Linux writes no unit.
+- `install [--no-autostart] [--migrate-native] [--dry-run]` places the four binaries and the pinned ntfy from `native/`, keeps a canonical `.previous` of each and a numbered `.previous.N` when the name is held, writes configs only when absent, registers one task or unit and starts the relay. It also deletes the pre-0.7.4 watchdog task or units when they name this root; another root's entry is kept. `remove` keeps data. Re-running is the repair step. Without a live user manager, Linux writes no unit.
 - `ntfy-deploy status` prints the active profile, URL, platform, backend, interface and every current address on a direct profile or the target and forwarder state on a proxy profile, then the listener lines, health and `status: ok|unhealthy`.
 - Exit 0 is healthy, 2 an invalid record, 3 unhealthy and 4 a platform failure. A direct profile with no address exits 3. A proxy profile requires the loopback target to answer and the public name to accept a TCP connection. A container root checks the container, the loopback binding and the forwarder, and requires HTTP 200 and `"healthy":true`; a native root also accepts the front's 503 with `"healthy":false` as the asleep state.
 - `ntfy-relay status` is read-only: config, lock pid, liveness and phase, state counts and the last log line, then twelve rows: `podman-binary`, `podman-machine`, `container-present`, `container-health`, `native`, `front`, `edge`, `forwarder`, `relay-root-clean`, `https-health`, `elevated`, `acl`. It exits 0 for a failed row and 1 for an unreadable config. It starts and repairs nothing and does not prove the subscription.
@@ -122,7 +122,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 14. Releases and the public surface
 
-- Version 0.7.5 is the published release and 0.7.6 is next. Patches only after 0.7.0. `release` takes the version explicitly, refuses a ref other than `refs/heads/main`, runs `cargo test --locked`, builds three targets and the image, commits, tags, publishes one release and deletes the previous one. A change reaches the live path only by replacing the binary in the root.
+- Version 0.7.5 is the published release and 0.7.6 is next. Patches only after 0.7.0. `release` bumps the patch by default and takes an optional version input; it refuses a ref other than `refs/heads/main`, runs `cargo test --locked`, builds three targets and the image, commits, tags, publishes one release and deletes the previous one. A change reaches the live path only by replacing the binary in the root.
 - Actions are pinned to SHAs and `npm run pins` fails on an unpinned `uses:`. `tools/stage-release.sh <version> <ntfy>` builds the three archives plus the pin archive; `verify-release.sh` checks members and checksums. Each archive carries `native/<upstream archive>` and `native/LICENSE-ntfy`.
 - `npm run site` converts `docs/` and `docs/specsheet/` and keeps `docs/index.html`. Every tracked markdown is ASCII and every relative link resolves. `npm run links` and `npm run secrets` pass before a commit.
 - Workspace tests pass on Linux, deploy tests pass, fmt and clippy pass, and Windows debug builds of the four executables pass.

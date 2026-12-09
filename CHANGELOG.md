@@ -4,6 +4,9 @@
 
 ### Changes
 
+* `install` writes the bootstrap `native/data/server.yml` before it starts the relay, so a fresh native root can run `ntfy-auth apply`; the relay replaces the file at start with the active base URL.
+* `front.listen` must be a loopback address; a non-loopback value is refused at config load, so the front cannot be published outside loopback.
+* Permission asks and question forms pass their text through `core::link_safe`, so a file name such as `README.md` is not linkified on the phone.
 * `install` and `remove` delete the pre-0.7.4 `ntfy-relay-watchdog` Windows task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; a task or unit for another root is kept.
 * The e2e smoke and front default base URL follows the platform loopback: `http://[::1]:8810` on Windows and `http://127.0.0.1:8810` on Linux; `--base-url` remains for a proxy name or another listener.
 

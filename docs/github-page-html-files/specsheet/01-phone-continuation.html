@@ -329,14 +329,14 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <ul>
 <li>One topic per project. The topic is the project folder name exactly. No prefix, no slug, no hash, no random suffix. Folder names must match <code>[-_A-Za-z0-9]{1,64}</code>; other names are skipped with a warning.</li>
-<li>Duplicate folder names are unsupported. Two project paths with the same folder name share a topic; the relay logs a warning. Do not build machinery for it.</li>
+<li>Duplicate folder names are unsupported. Two project paths with the same folder name resolve to one topic name; discovery keeps the more recently active project, logs the duplicate, and the losing path is not routed. Do not build machinery for it.</li>
 <li>Outbound is the Rust daemon since 0.5.0; the OpenCode notification plugin is historical. Inbound is a standalone process, the Rust daemon live since 0.4.2; the Node relay was deleted in 0.8.0. The plugin was never used for inbound.</li>
 <li>The relay routes free text into an existing session only. A declared control action such as <code>new</code> may create one.</li>
 <li>Default delivery is queue. <code>/steer</code> interrupts with steer delivery.</li>
 <li>Turn text up to 3400 bytes is sent inline. Longer text becomes a <code>.md</code> attachment with a short inline summary.</li>
 <li>Auto-attach newly created media and document files only. Never source code. Never modified existing files.</li>
 <li>Permission requests can be answered from the phone with <code>/allow</code>, <code>/always</code>, <code>/deny</code>.</li>
-<li>Outgoing text is link-safe. The phone client linkifies any domain-shaped token, so a file name such as <code>readme.md</code> opened the <code>.md</code> country domain and a scam site. Only allowlisted top-level domains stay linkable; every other domain-shaped token is defanged to <code>readme[.]md</code>. This is a security rule.</li>
+<li>Outgoing turn, file, permission and question text is link-safe. The phone client linkifies any domain-shaped token, so a file name such as <code>readme.md</code> opened the <code>.md</code> country domain and a scam site. Only allowlisted top-level domains stay linkable; every other domain-shaped token is defanged to <code>readme[.]md</code>. This is a security rule.</li>
 <li>Portable code only. No hardcoded user paths, drive letters, OS names, or machine names. Local scope comes from configuration.</li>
 </ul>
 <h2><span class="num">2</span>2. Components</h2>
@@ -471,7 +471,7 @@ zip 7z tar gz</code></pre>
 <h3>5.4 Link safety</h3>
 <p>The phone client linkifies any token that looks like a domain. <code>.md</code> is Moldova&#39;s top-level domain, so <code>readme.md</code> in a turn push opened a scam site in the browser. Extensions must never be read as links.</p>
 <ul>
-<li>Every outgoing turn text body, file title, and file message passes through <code>core::link_safe</code>. The same filter covers acks and error pushes.</li>
+<li>Every outgoing turn text body, file title, file message, permission ask, and question form passes through <code>core::link_safe</code>. The same filter covers relay acks and relay error pushes.</li>
 <li>A token stays as written when its last label is on the allowlist: com net org edu gov mil int info biz app dev io ai co cloud tech blog site online shop store, plus the common country domains nl de be uk ie fr es pt it ch at dk se no fi is pl cz sk hu ro bg gr hr si ee lv lt lu ua ca us mx br au nz jp kr cn hk tw sg in za il ae eu.</li>
 <li>Any other token that ends in a real IANA top-level domain, or in any two-letter suffix, gets its last dot replaced with <code>[.]</code>. <code>readme.md</code> is published as <code>readme[.]md</code>.</li>
 <li>Scheme URLs and dotted names that are not top-level domains, such as <code>package.json</code> or <code>main.mjs</code>, pass through unchanged.</li>
@@ -617,7 +617,7 @@ zip 7z tar gz</code></pre>
 <li>If there is no session, publish an error push and stop. Never create one for free text.</li>
 </ol>
 <p>Resolution failures are delivery failures: a failed lookup publishes an error push and a log line with the message ID, so the phone sees the problem.</p>
-<p>Default use needs no command, and no stored target can outlive the desktop&#39;s newer activity. <code>/to</code> lists five numbered titles; <code>/sessions</code> lists twenty. A number or title fragment sets the one-shot target. Hints are per topic.</p>
+<p>Default use needs no command, and no stored target can outlive the desktop&#39;s newer activity. <code>/to</code> lists five numbered titles; <code>/sessions</code> lists five by default, and <code>/sessions &lt;count&gt;</code> lists up to twenty. A number or title fragment sets the one-shot target. Hints are per topic.</p>
 <p>A new session is created only by <code>/new [title]</code>, which targets it; free text never creates one. <code>/new</code> needs <code>adapter.agent</code> and <code>adapter.model</code> in the config.</p>
 <p>The selected session title is used in acks and titles. Fall back to the first 8 characters of the ID.</p>
 <h3>6.8 Prompt delivery</h3>
@@ -641,7 +641,7 @@ zip 7z tar gz</code></pre>
 <h3>6.9 Inbound attachments</h3>
 <ul>
 <li>Use <code>attachment.url</code>, <code>attachment.name</code>, <code>attachment.size</code>.</li>
-<li>Download without a token, over HTTPS except on a loopback host. Cap at 15 MB and verify the size when present.</li>
+<li>Download without a token, over HTTPS except on a loopback host. Cap at the configured <code>files.maxFileBytes</code> (default 15 MiB; the loader accepts up to 16 MiB) and verify the size when present.</li>
 <li>Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the <code>ntfy.server</code> host or a host of the active profile (the <code>url</code> host for a proxy profile, an interface address for a direct profile) on every hop.</li>
 <li>Sanitize the name: basename only, strip control characters, keep <code>[A-Za-z0-9._-]</code>, limit to 120 characters, fallback <code>file-&lt;epoch ms&gt;</code>.</li>
 <li>Save to <code>&lt;project canonical&gt;/&lt;inboxDir&gt;/&lt;unix&gt;-&lt;name&gt;</code>. Create the directory.</li>
@@ -657,7 +657,7 @@ zip 7z tar gz</code></pre>
 <li><code>/always</code>: reply <code>{&quot;decision&quot;: &quot;always&quot;}</code>.</li>
 <li><code>/deny</code>: reply <code>{&quot;decision&quot;: &quot;reject&quot;}</code>.</li>
 <li>Reply to the published ask record. The registry binds session, request id, title, and push time before the push, and a code selects the record; the routing target and the session&#39;s pending list are never read. Spec <code>09</code> defines the registry and the ack.</li>
-<li>With no argument, one live ask on the topic is answered; with several, the reply lists their codes and titles and approves nothing. With a code, the matching record is used wherever it lives. The ack names the record&#39;s session title.</li>
+<li>With no argument, one live ask on the topic is answered; with several, the reply lists their codes and titles and approves nothing. With a code, the matching record on the same topic is used; a record on another topic is not resolved. The ack names the record&#39;s session title.</li>
 <li>A desktop answer removes the record through <code>permission.replied</code>; a later phone reply reports that the ask was already answered.</li>
 <li>No pending request: publish an error push.</li>
 </ul>
@@ -704,7 +704,7 @@ zip 7z tar gz</code></pre>
 <li>No absolute paths in source. Paths come from the config, the install root, or the environment; no user name, drive letter, or machine name is compiled in.</li>
 <li>Use <code>std::path</code> for every join, resolve, and file name; containment checks resolve <code>..</code> and symlinks where the code requires it.</li>
 <li>Case-insensitive path comparison only on Windows; the code branches on the platform.</li>
-<li>The relay is Rust with no Node runtime and no npm dependencies. Node is used only by the <code>tools\</code> scripts and the docs site.</li>
+<li>The relay is Rust with no Node runtime and no npm dependencies. Node is used by the <code>tools\</code> scripts, the <code>e2e-smoke-tests\</code> harness, and the docs site build; the relay runtime itself has no Node.</li>
 <li>Config, state, logs, asks, forms, and journal live in the install root: <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows, the install directory on Linux. No relay file lives under the OpenCode config or state directories.</li>
 <li>Startup is a deployment artifact per OS: one logon task that runs <code>ntfy-relay ensure</code> directly on Windows, one systemd user unit on Linux, or the no-autostart path when <code>systemctl --version</code> or <code>systemctl --user show-environment</code> fails.</li>
 <li>macOS is untested and unsupported. Case folding is Windows-only, so a case-insensitive macOS filesystem can fail containment.</li>
@@ -716,7 +716,7 @@ zip 7z tar gz</code></pre>
 <li>Relay log line per decision: accepted, filtered, routed, prompted, failed.</li>
 <li>Never log the token, full headers, or prompt text. Decision lines carry the message ID and byte count. A short failure reason is capped at 200 characters.</li>
 <li>API failures produce one error push, not a retry storm. Subprocess stderr is logged in full to the rotating file.</li>
-<li>Bound every in-memory structure: 500 processed IDs per topic, 20 sessions per query, 8 attachments per turn.</li>
+<li>Bound every in-memory structure: 500 processed IDs per topic, 20 sessions per query, and <code>autoAttach.maxFiles</code> attachments per turn (default 8, accepted 1 to 16).</li>
 <li>Attachment expiry is 72 hours, capped by cache duration.</li>
 <li>The phone must have the VPN client connected. The host must be awake. The relay cannot resume a sleeping host.</li>
 </ul>
@@ -831,7 +831,7 @@ zip 7z tar gz</code></pre>
 <h2><span class="num">14</span>14. Deliverables</h2>
 <div class="rule"></div>
 <pre><code>docs/specsheet/01-phone-continuation.md   this file
-rust/                             Rust workspace: core, ntfy, opencode, inbound, outbound, app
+rust/                             Rust workspace: core, ntfy, opencode, inbound, outbound, control, native, app, deploy, auth, admin
 tools/                            image build, token rotation, doc checks
 docs/                             operation and troubleshooting manual</code></pre>
 <p>Local-only configuration, not committed:</p>

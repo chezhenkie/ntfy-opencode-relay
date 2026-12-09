@@ -436,7 +436,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     index.html              site front page: diagram cards and a document table
     managed-root.md         standalone start and the external manager marker
     github-page-html-files\
-      the generated pages: one per chapter, specsheet\, and the three flow diagrams
+      the converted chapter and specsheet pages, and the four hand-built flow diagrams
     assets\front-page.png   front page screenshot used by the README
     phone-app-user-manual.md phone setup, commands, tags
     switching-networks-user-manual.md  switching Tailscale, Nord Meshnet, and LAN
@@ -498,9 +498,9 @@ pre code{background:none;color:inherit;border:0;padding:0}
   rust\target\                    Rust build output, gitignored</code></pre>
 <h2><span class="num">1</span>9.1 Crate boundaries</h2>
 <div class="rule"></div>
-<p>The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: <code>inbound</code> and <code>opencode</code> depend on <code>core</code>, <code>ntfy</code> and <code>native</code> are standalone, and <code>app</code> depends on all of them. Only <code>app</code> and <code>outbound</code> name a concrete harness; <code>outbound</code> is the documented exception noted below.</p>
+<p>The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: <code>inbound</code>, <code>opencode</code>, and <code>ntfy</code> depend on <code>core</code>; <code>native</code> is standalone; <code>app</code> depends on all of them. Only <code>app</code> and <code>outbound</code> name a concrete harness; <code>outbound</code> is the documented exception noted below.</p>
 <ul>
-<li><code>core</code>: <code>SessionApi</code> and <code>PermissionApi</code>, the topic rule, config parsing, the state file, text budgets, and link safety. It knows no product name, HTTP route, or session id format.</li>
+<li><code>core</code>: <code>SessionApi</code> and <code>PermissionApi</code>, the topic rule, config parsing, the state file, text budgets, and link safety. The traits, topic rule, state, budgets, and link safety know no product name; config parsing names the adapter <code>opencode</code> (<code>adapter.name</code>, <code>opencode.baseUrl</code>). It knows no HTTP route or session id format.</li>
 <li><code>ntfy</code>: the ntfy wire: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.</li>
 <li><code>native</code>: the pinned ntfy binary, its archive pin and extraction, the rendered <code>server.yml</code>, the child supervisor, the front listener, and the network profile record and interface resolution. It depends on no workspace crate.</li>
 <li><code>inbound</code>: filter, dedupe, queue, routing, control engine, prompts, permission replies, inbox retention. It depends on the <code>core</code> traits, never on <code>opencode</code>.</li>
