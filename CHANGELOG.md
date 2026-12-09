@@ -10,6 +10,13 @@
 * `install` and `remove` delete the pre-0.7.4 `ntfy-relay-watchdog` Windows task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; a task or unit for another root is kept.
 * The e2e smoke and front default base URL follows the platform loopback: `http://[::1]:8810` on Windows and `http://127.0.0.1:8810` on Linux; `--base-url` remains for a proxy name or another listener.
 
+### Gate
+
+* `v0.7.6` at `8566d28`, eight assets; `v0.7.5` and its tag removed.
+* 874 workspace tests passed on Linux, one ignored; deploy tests 102; fmt and clippy clean.
+* Live install: the Windows archive matches `SHA256SUMS`, the four executables are hash-equal to it, and the relay is PE subsystem 2. `ntfy-deploy status` exits 0, smoke 10/10 with cleanup left=0, and front 2/2.
+* A scratch managed install wrote `native/data/server.yml` before any token, `ntfy-auth apply` created the token, and the relay child answered health 200; the scratch root was removed.
+
 ## 0.7.5
 
 ### Changes
