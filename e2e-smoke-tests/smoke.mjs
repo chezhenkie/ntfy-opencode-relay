@@ -17,12 +17,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 const DEFAULT_TOPIC = 'e2e-smoke';
 const DEFAULT_TIMEOUT_MS = 10000;
+const DEFAULT_BASE_URL = process.platform === 'win32' ? 'http://[::1]:8810' : 'http://127.0.0.1:8810';
 const OUT_TAG = 'oc-out';
 
 function usage() {
   console.log(`usage: node smoke.mjs [options]
 
-  --base-url <url>     ntfy base URL (env NTFY_BASE_URL, default http://127.0.0.1:8810)
+  --base-url <url>     ntfy base URL (env NTFY_BASE_URL, default ${DEFAULT_BASE_URL})
   --token-file <path>  bearer token file (env NTFY_TOKEN_FILE, else the relay root)
   --topic <name>       test topic (default ${DEFAULT_TOPIC})
   --timeout <ms>       per-request timeout (default ${DEFAULT_TIMEOUT_MS})
@@ -33,7 +34,7 @@ function usage() {
 
 function parseArgs(argv) {
   const options = {
-    baseUrl: process.env.NTFY_BASE_URL || 'http://127.0.0.1:8810',
+    baseUrl: process.env.NTFY_BASE_URL || DEFAULT_BASE_URL,
     tokenFile: process.env.NTFY_TOKEN_FILE || '',
     topic: DEFAULT_TOPIC,
     timeoutMs: DEFAULT_TIMEOUT_MS,

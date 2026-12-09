@@ -20,7 +20,7 @@ bash e2e-smoke-tests/run-linux.sh
 
 `run-linux.sh` accepts `--base-url`, `--token-file`, `--topic`, and `--timeout`; `run-windows.ps1` takes `-BaseUrl`, `-TokenFile`, `-Topic`, and `-TimeoutMs` and forwards them as those options. `node e2e-smoke-tests/smoke.mjs` runs the same suite directly.
 
-The base URL defaults to `http://127.0.0.1:8810`. On a Windows native root the front listens on `[::1]:8810`, so pass `-BaseUrl http://[::1]:8810` to the wrapper or `--base-url http://[::1]:8810` to the script. The token file defaults to `$NTFY_TOKEN_FILE`, else `$NTFY_RELAY_HOME/ntfy-token.txt`, else `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, else `bin/ntfy-relay/ntfy-token.txt` under the repository. On Linux the installer leaves `NTFY_RELAY_HOME` unset and the root is `~/.local/share/ntfy-relay`; pass `--token-file ~/.local/share/ntfy-relay/ntfy-token.txt` or set the variable.
+The base URL defaults to the platform loopback: `http://[::1]:8810` on Windows and `http://127.0.0.1:8810` on Linux. Pass `-BaseUrl` or `--base-url` only for a proxy name or another listener. The token file defaults to `$NTFY_TOKEN_FILE`, else `$NTFY_RELAY_HOME/ntfy-token.txt`, else `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, else `bin/ntfy-relay/ntfy-token.txt` under the repository. On Linux the installer leaves `NTFY_RELAY_HOME` unset and the root is `~/.local/share/ntfy-relay`; pass `--token-file ~/.local/share/ntfy-relay/ntfy-token.txt` or set the variable.
 
 To test the phone route instead of loopback, pass the name the phone uses:
 
@@ -49,7 +49,7 @@ Before the checks, the suite polls the topic once with the configured token. A 4
 
 | option | environment | default |
 |---|---|---|
-| `--base-url` | `NTFY_BASE_URL` | `http://127.0.0.1:8810` |
+| `--base-url` | `NTFY_BASE_URL` | `http://[::1]:8810` on Windows, `http://127.0.0.1:8810` on Linux |
 | `--token-file` | `NTFY_TOKEN_FILE` | relay root `ntfy-token.txt` |
 | `--topic` | | `e2e-smoke` |
 | `--timeout` | | `10000` ms per request |

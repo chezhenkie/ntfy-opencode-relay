@@ -21,6 +21,11 @@ use crate::platform::Platform;
 use crate::runner::CommandRunner;
 
 pub const STARTUP_TASK: &str = "ntfy-relay-startup";
+/// The five-minute watchdog task and units written before 0.7.4. An upgrade
+/// removes them when they name this root; a root that does not own them is kept.
+pub const LEGACY_WATCHDOG_TASK: &str = "ntfy-relay-watchdog";
+const LEGACY_WATCHDOG_SERVICE: &str = "ntfy-relay-watchdog.service";
+const LEGACY_WATCHDOG_TIMER: &str = "ntfy-relay-watchdog.timer";
 pub const ENV_NAME: &str = "NTFY_RELAY_HOME";
 pub const RELAY_CONFIG: &str = "ntfy-relay.json";
 pub const AUTH_CONFIG: &str = "ntfy-auth.json";
@@ -980,6 +985,7 @@ fn install_windows(
     let root = &paths.root;
     let startup = task_xml_startup(root, &sid);
     register_task(runner, STARTUP_TASK, &startup, root, dry_run, report)?;
+    remove_legacy_watchdog_task(runner, root, dry_run, report)?;
     set_env(runner, root, dry_run, report)?;
     Ok(())
 }
@@ -991,6 +997,7 @@ fn remove_windows(
     report: &mut InstallReport,
 ) -> Result<(), DeployError> {
     delete_task(runner, STARTUP_TASK, root, dry_run, report)?;
+    remove_legacy_watchdog_task(runner, root, dry_run, report)?;
     remove_env(runner, dry_run, report)?;
     Ok(())
 }
@@ -1004,6 +1011,7 @@ fn remove_windows_autostart(
     report: &mut InstallReport,
 ) -> Result<(), DeployError> {
     delete_task(runner, STARTUP_TASK, &paths.root, dry_run, report)?;
+    remove_legacy_watchdog_task(runner, &paths.root, dry_run, report)?;
     set_env(runner, &paths.root, dry_run, report)?;
     Ok(())
 }
@@ -1057,6 +1065,7 @@ fn install_linux(
         )));
     };
     let state = systemd_state(runner);
+    remove_legacy_watchdog_units(runner, unit_dir, &paths.root, state, dry_run, report)?;
     if state != SystemdState::Ready {
         report.push(unit_skip_line(state).to_string());
         report.push("warning: no autostart, run ntfy-relay ensure after each boot".to_string());
@@ -1101,6 +1110,7 @@ fn remove_linux(
         )));
     };
     let systemd = systemd_state(runner);
+    remove_legacy_watchdog_units(runner, unit_dir, &paths.root, systemd, dry_run, report)?;
     if systemd == SystemdState::Ready {
         run_platform(
             runner,
@@ -1132,6 +1142,55 @@ fn remove_linux(
             dry_run,
             report,
         )?;
+    }
+    Ok(())
+}
+
+/// Remove the pre-0.7.4 five-minute watchdog. The service unit carries the
+/// root; the timer only names the service, so ownership follows the service
+/// file. A pair that names another root stays.
+fn remove_legacy_watchdog_units(
+    runner: &dyn CommandRunner,
+    unit_dir: &Path,
+    root: &Path,
+    systemd: SystemdState,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    let service = unit_dir.join(LEGACY_WATCHDOG_SERVICE);
+    let timer = unit_dir.join(LEGACY_WATCHDOG_TIMER);
+    let owned = match fs::read_to_string(&service) {
+        Ok(text) => text.contains(&*root.to_string_lossy()),
+        Err(_) => false,
+    };
+    if !owned {
+        if service.exists() || timer.exists() {
+            report.push("unit: kept ntfy-relay-watchdog (another root)".to_string());
+        }
+        return Ok(());
+    }
+    for name in [LEGACY_WATCHDOG_TIMER, LEGACY_WATCHDOG_SERVICE] {
+        let path = unit_dir.join(name);
+        if !path.exists() {
+            continue;
+        }
+        if systemd == SystemdState::Ready {
+            run_platform(
+                runner,
+                "systemctl",
+                &["--user", "disable", "--now", name],
+                dry_run,
+                report,
+            )?;
+        }
+        if dry_run {
+            report.push(format!("unit: would delete {name} (legacy)"));
+            continue;
+        }
+        fs::remove_file(&path).map_err(|error| DeployError::Io {
+            detail: format!("unit: cannot delete {name}: {error}"),
+        })?;
+        report.push(format!("unit: deleted {name} (legacy)"));
     }
     Ok(())
 }
@@ -1322,6 +1381,77 @@ fn delete_task(
     }
     report.push(format!("task: deleted {name}"));
     Ok(())
+}
+
+/// Delete the pre-0.7.4 five-minute watchdog task when its action names this
+/// root. The task name is global, so a task for another root is kept.
+fn remove_legacy_watchdog_task(
+    runner: &dyn CommandRunner,
+    root: &Path,
+    dry_run: bool,
+    report: &mut InstallReport,
+) -> Result<(), DeployError> {
+    if dry_run {
+        report.push(format!(
+            "task: would delete {LEGACY_WATCHDOG_TASK} (legacy, if present)"
+        ));
+        return Ok(());
+    }
+    let query = runner.run(
+        "schtasks",
+        &[
+            "/Query".to_string(),
+            "/TN".to_string(),
+            LEGACY_WATCHDOG_TASK.to_string(),
+            "/XML".to_string(),
+        ],
+    )?;
+    if query.status != 0 {
+        report.push(format!("task: absent {LEGACY_WATCHDOG_TASK}"));
+        return Ok(());
+    }
+    if !task_names_root(&query.stdout, root) {
+        report.push(format!("task: kept {LEGACY_WATCHDOG_TASK} (another root)"));
+        return Ok(());
+    }
+    let output = runner.run(
+        "schtasks",
+        &[
+            "/Delete".to_string(),
+            "/TN".to_string(),
+            LEGACY_WATCHDOG_TASK.to_string(),
+            "/F".to_string(),
+        ],
+    )?;
+    if output.status != 0 {
+        return Err(DeployError::platform(
+            "schtasks",
+            format!(
+                "/Delete /TN {LEGACY_WATCHDOG_TASK} exited {}: {}",
+                output.status,
+                output.stderr.trim()
+            ),
+        ));
+    }
+    report.push(format!("task: deleted {LEGACY_WATCHDOG_TASK} (legacy)"));
+    Ok(())
+}
+
+/// The 0.6 watchdog ran the relay directly; older roots ran a VBS under the
+/// root. Either action names this root when the task belongs to it.
+fn task_names_root(xml: &str, root: &Path) -> bool {
+    let expected = root.join("ntfy-relay.exe");
+    if let Some(command) = xml_element(xml, "Command") {
+        if command.eq_ignore_ascii_case(&expected.to_string_lossy()) {
+            return true;
+        }
+    }
+    let root = root.to_string_lossy().to_lowercase();
+    ["Arguments", "WorkingDirectory"].iter().any(|name| {
+        xml_element(xml, name)
+            .map(|value| value.to_lowercase().contains(&root))
+            .unwrap_or(false)
+    })
 }
 
 fn env_is_set(runner: &dyn CommandRunner, root: &Path) -> Result<bool, DeployError> {
@@ -2374,6 +2504,189 @@ mod tests {
             .calls()
             .iter()
             .all(|(program, args)| !(program == "schtasks" && args[0] == "/Delete")));
+    }
+
+    #[test]
+    fn a_legacy_watchdog_task_for_this_root_is_deleted() {
+        let scratch = Scratch::new("legacy-task");
+        let root = scratch.path().join("root");
+        let runner = FakeRunner::new();
+        let xml = format!(
+            "<Task><Actions><Exec><Command>{}</Command><Arguments>ensure</Arguments></Exec></Actions></Task>",
+            root.join("ntfy-relay.exe").display()
+        );
+        runner.set_stdout("schtasks", &xml);
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_task(&runner, &root, false, &mut report).unwrap();
+        assert!(report
+            .lines
+            .contains(&"task: deleted ntfy-relay-watchdog (legacy)".to_string()));
+        assert!(runner.calls().iter().any(|(program, args)| {
+            program == "schtasks" && args[0] == "/Delete" && args[2] == LEGACY_WATCHDOG_TASK
+        }));
+    }
+
+    #[test]
+    fn a_legacy_watchdog_task_for_another_root_is_kept() {
+        let scratch = Scratch::new("legacy-task-other");
+        let root = scratch.path().join("root");
+        let runner = FakeRunner::new();
+        runner.set_stdout(
+            "schtasks",
+            "<Task><Actions><Exec><Command>C:\\other\\ntfy-relay.exe</Command></Exec></Actions></Task>",
+        );
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_task(&runner, &root, false, &mut report).unwrap();
+        assert!(report
+            .lines
+            .contains(&"task: kept ntfy-relay-watchdog (another root)".to_string()));
+        assert!(runner
+            .calls()
+            .iter()
+            .all(|(program, args)| !(program == "schtasks" && args[0] == "/Delete")));
+    }
+
+    #[test]
+    fn an_older_vbs_watchdog_task_for_this_root_is_deleted() {
+        let scratch = Scratch::new("legacy-vbs");
+        let root = scratch.path().join("root");
+        let runner = FakeRunner::new();
+        let xml = format!(
+            "<Task><Actions><Exec><Command>wscript.exe</Command><Arguments>//nologo \"{}\"</Arguments></Exec></Actions></Task>",
+            root.join("relay-windows").join("relay-watchdog.vbs").display()
+        );
+        runner.set_stdout("schtasks", &xml);
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_task(&runner, &root, false, &mut report).unwrap();
+        assert!(report
+            .lines
+            .contains(&"task: deleted ntfy-relay-watchdog (legacy)".to_string()));
+    }
+
+    #[test]
+    fn a_legacy_watchdog_task_dry_run_issues_no_command() {
+        let scratch = Scratch::new("legacy-task-dry");
+        let root = scratch.path().join("root");
+        let runner = FakeRunner::new();
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_task(&runner, &root, true, &mut report).unwrap();
+        assert!(runner.calls().is_empty());
+        assert!(report
+            .lines
+            .contains(&"task: would delete ntfy-relay-watchdog (legacy, if present)".to_string()));
+    }
+
+    #[test]
+    fn legacy_watchdog_units_for_this_root_are_removed() {
+        let scratch = Scratch::new("legacy-units");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("root");
+        fs::create_dir_all(&unit_dir).unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_SERVICE),
+            format!(
+                "[Service]\nExecStart={}/ntfy-relay ensure\n",
+                root.display()
+            ),
+        )
+        .unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_TIMER),
+            "[Timer]\nOnUnitActiveSec=5min\n",
+        )
+        .unwrap();
+        let runner = FakeRunner::new();
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_units(
+            &runner,
+            &unit_dir,
+            &root,
+            SystemdState::Ready,
+            false,
+            &mut report,
+        )
+        .unwrap();
+        assert!(!unit_dir.join(LEGACY_WATCHDOG_SERVICE).exists());
+        assert!(!unit_dir.join(LEGACY_WATCHDOG_TIMER).exists());
+        assert!(report
+            .lines
+            .contains(&"unit: deleted ntfy-relay-watchdog.service (legacy)".to_string()));
+        assert!(
+            runner
+                .calls()
+                .iter()
+                .filter(|(program, args)| program == "systemctl"
+                    && args.contains(&"disable".to_string()))
+                .count()
+                >= 2
+        );
+    }
+
+    #[test]
+    fn legacy_watchdog_units_for_another_root_are_kept() {
+        let scratch = Scratch::new("legacy-units-other");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("root");
+        fs::create_dir_all(&unit_dir).unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_SERVICE),
+            "[Service]\nExecStart=/other/ntfy-relay ensure\n",
+        )
+        .unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_TIMER),
+            "[Timer]\nOnUnitActiveSec=5min\n",
+        )
+        .unwrap();
+        let runner = FakeRunner::new();
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_units(
+            &runner,
+            &unit_dir,
+            &root,
+            SystemdState::Ready,
+            false,
+            &mut report,
+        )
+        .unwrap();
+        assert!(unit_dir.join(LEGACY_WATCHDOG_SERVICE).exists());
+        assert!(unit_dir.join(LEGACY_WATCHDOG_TIMER).exists());
+        assert!(report
+            .lines
+            .contains(&"unit: kept ntfy-relay-watchdog (another root)".to_string()));
+        assert!(runner.calls().is_empty());
+    }
+
+    #[test]
+    fn legacy_watchdog_units_dry_run_keep_the_files() {
+        let scratch = Scratch::new("legacy-units-dry");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("root");
+        fs::create_dir_all(&unit_dir).unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_SERVICE),
+            format!(
+                "[Service]\nExecStart={}/ntfy-relay ensure\n",
+                root.display()
+            ),
+        )
+        .unwrap();
+        let runner = FakeRunner::new();
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_units(
+            &runner,
+            &unit_dir,
+            &root,
+            SystemdState::Ready,
+            true,
+            &mut report,
+        )
+        .unwrap();
+        assert!(unit_dir.join(LEGACY_WATCHDOG_SERVICE).exists());
+        assert!(runner.calls().is_empty());
+        assert!(report
+            .lines
+            .contains(&"unit: would delete ntfy-relay-watchdog.service (legacy)".to_string()));
     }
 
     #[test]

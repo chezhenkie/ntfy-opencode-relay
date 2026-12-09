@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.6
+
+### Changes
+
+* `install` and `remove` delete the pre-0.7.4 `ntfy-relay-watchdog` Windows task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; a task or unit for another root is kept.
+* The e2e smoke and front default base URL follows the platform loopback: `http://[::1]:8810` on Windows and `http://127.0.0.1:8810` on Linux; `--base-url` remains for a proxy name or another listener.
+
 ## 0.7.5
 
 ### Changes

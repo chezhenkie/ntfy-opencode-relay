@@ -103,7 +103,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 11. Install, status and repair
 
-- `install [--no-autostart] [--migrate-native] [--dry-run]` places the four binaries and the pinned ntfy from `native/`, keeps one `.previous` of each, writes configs only when absent, registers one task or unit and starts the relay. `remove` keeps data. Re-running is the repair step. Without a live user manager, Linux writes no unit.
+- `install [--no-autostart] [--migrate-native] [--dry-run]` places the four binaries and the pinned ntfy from `native/`, keeps one `.previous` of each, writes configs only when absent, registers one task or unit and starts the relay. It also deletes the pre-0.7.4 watchdog task or units when they name this root; another root's entry is kept. `remove` keeps data. Re-running is the repair step. Without a live user manager, Linux writes no unit.
 - `ntfy-deploy status` prints the active profile, URL, platform, backend, interface and every current address on a direct profile or the target and forwarder state on a proxy profile, then the listener lines, health and `status: ok|unhealthy`.
 - Exit 0 is healthy, 2 an invalid record, 3 unhealthy and 4 a platform failure. A direct profile with no address exits 3. A proxy profile requires the loopback target to answer and the public name to accept a TCP connection. A container root checks the container, the loopback binding and the forwarder, and requires HTTP 200 and `"healthy":true`; a native root also accepts the front's 503 with `"healthy":false` as the asleep state.
 - `ntfy-relay status` is read-only: config, lock pid, liveness and phase, state counts and the last log line, then twelve rows: `podman-binary`, `podman-machine`, `container-present`, `container-health`, `native`, `front`, `edge`, `forwarder`, `relay-root-clean`, `https-health`, `elevated`, `acl`. It exits 0 for a failed row and 1 for an unreadable config. It starts and repairs nothing and does not prove the subscription.
@@ -161,10 +161,9 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ## Open
 
-- An upgrade from a root that still has a watchdog task or unit leaves it in place; `install` does not delete it.
-- The e2e smoke default base URL is IPv4 loopback and fails against a Windows front; the front check needs its base URL argument. Repeated front runs fill the default 100M visitor attachment total; clear the `e2e-front` topic with the smoke `--cache-db` cleanup.
-- Message storage encryption, open work 10.18.
-- Android app work is dropped.
+- Repeated front runs fill the default 100M visitor attachment total; clear the `e2e-front` topic with the smoke `--cache-db` cleanup.
+- Message storage encryption, open work 10.18; deferred.
+- Android app work is deferred.
 - The bridge spec `05-relay.md` still says `install --no-autostart` removes Windows tasks and the VBS. The relay removes one task or one unit and there is no VBS. The relay side is correct; the bridge file needs the edit in its own project.
 
 ## Cross-project record

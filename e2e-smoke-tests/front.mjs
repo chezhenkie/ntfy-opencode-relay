@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
-const DEFAULT_BASE_URL = 'http://127.0.0.1:8810';
+const DEFAULT_BASE_URL = process.platform === 'win32' ? 'http://[::1]:8810' : 'http://127.0.0.1:8810';
 const DEFAULT_TOPIC = 'e2e-front';
 const DEFAULT_TIMEOUT_MS = 120000;
 const DEFAULT_SIZE_MB = 16;

@@ -158,7 +158,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 ## Installer
 
-`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file and the final `ensure` prints `started pid=<n>` on a cold start or `running pid=<n>` when the relay is already live, and `ntfy-auth apply` attaches the token without a restart.
+`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file and the final `ensure` prints `started pid=<n>` on a cold start or `running pid=<n>` when the relay is already live, and `ntfy-auth apply` attaches the token without a restart. Install and remove also delete the pre-0.7.4 `ntfy-relay-watchdog` task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; an entry for another root is kept.
 
 A fresh root gets the native backend: `ntfy.server` on `127.0.0.1:8811`, an `ntfy.native` block naming the pinned binary and `native/data`, a loopback `front` listener, and an `ntfy-auth.json` with the `native` block. A root whose config already exists keeps it; `--migrate-native` is the explicit move from the container shape.
 
@@ -183,7 +183,7 @@ Linux unit in `~/.config/systemd/user/`: `ntfy-relay-startup.service` is a onesh
 
 Two read-only probes decide it: `systemctl --version`, then `systemctl --user show-environment`. A host without systemd is not an install failure. When `systemctl --version` cannot run or exits non-zero, install writes no unit, runs no `systemctl`, reports `unit: skipped, no systemd (systemctl not found)` and `warning: no autostart, run ntfy-relay ensure after each boot`, places the binaries, starts the relay, and ends with `result: installed, without autostart`. When the binary answers but the user manager does not, install writes no unit, runs no enable or reload, reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)` with the same warning, and ends the same way. Remove takes the same probes, skips the disable call and the reload, and deletes a unit file that is present.
 
-Remove stops the relay through the installed admin, deletes the startup task or unit, deletes the unit file and reloads, deletes the four executables and their `.previous` copies, deletes `native/ntfy.exe` or `native/ntfy` with its `.previous` copy, and removes the Windows variable. It keeps every other file in the root: configs, token, state, asks, journal, log, `logs\`, and the native data folder with its auth database. A previous copy that a running MCP process still holds is reported as `kept` and does not fail the removal.
+Remove stops the relay through the installed admin, deletes the startup task or unit and the legacy watchdog entry when it names this root, deletes the unit file and reloads, deletes the four executables and their `.previous` copies, deletes `native/ntfy.exe` or `native/ntfy` with its `.previous` copy, and removes the Windows variable. It keeps every other file in the root: configs, token, state, asks, journal, log, `logs\`, and the native data folder with its auth database. A previous copy that a running MCP process still holds is reported as `kept` and does not fail the removal.
 
 Exit codes: 0 ok, 2 refused or file failure, 4 platform command failed. `--dry-run` prints the plan and changes nothing.
 
@@ -215,7 +215,7 @@ Windows and Linux run the same edge:
 - Native apply: direct probe, absent interface exit 3, proxy target, asleep 503 accepted, no podman command.
 - Native status: direct listener lines, proxy forwarder state, absent interface, no netsh.
 - Container apply: loopback publish, proxy env, reuse, image drift, recreate, direct refusal.
-- Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, task and unit text, variable handling, remove list, dry-run.
+- Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, task and unit text, legacy watchdog task and unit cleanup, variable handling, remove list, dry-run.
 - Grep test: no `\.config\opencode` or `.local/state/opencode` path in the crate or deploy record.
 
 ## Non-goals
