@@ -2105,7 +2105,7 @@ mod tests {
         assert!(report
             .lines
             .contains(&"native: wrote server.yml".to_string()));
-        let data = root.join(NATIVE_DIR).join("data");
+        let data = root.join(NATIVE_DATA_DIR);
         let text = fs::read_to_string(data.join("server.yml")).unwrap();
         assert!(text.contains("listen-http: \"127.0.0.1:8811\"\n"), "{text}");
         assert!(
@@ -2162,7 +2162,7 @@ mod tests {
         assert!(report
             .lines
             .contains(&"native: wrote server.yml".to_string()));
-        let data = root.join("custom").join("data");
+        let data = root.join("custom/data");
         let text = fs::read_to_string(data.join("server.yml")).unwrap();
         assert!(
             text.contains("listen-http: \"127.0.0.1:18811\"\n"),
