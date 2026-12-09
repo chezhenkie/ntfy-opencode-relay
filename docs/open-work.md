@@ -152,3 +152,11 @@ Status 2026-12-05: done, released in 0.7.0. `status` probes the sockets on the d
 Done when a stale row cannot pass `status`, `apply` repairs it, the live proof runs after a real reconnect, and `v0.7.0` is published and installed.
 
 Retired by the profile-record build: the portproxy rows, the `tailscale-serve` row and the row repair are gone. The profile record and the relay edge bind the active direct interface address; a proxy profile uses the client forwarder. Entries 10.19 and 10.20 describe the 0.7.2 to 0.7.4 shape and stay as history.
+
+## 10.21 Relay command topic
+
+A reserved topic carries commands for the relay and for a construct the user adds, and it is the only route from the phone to an external manager. It is never a project topic: discovery skips the name, so a message on it never routes to a desktop chat. The relay publishes every reply, so the daemon stays the one publisher, and the construct chooses the reply shape. The Android client reads the topic as an ordinary subscription; its server handling and subscription storage still follow 10.17.
+
+The relay repository stays generic. No manager name, verb or definition is compiled in, and a user must be able to add a construct that answers commands and manages the relay the way the managed root already allows. Open: how a command is handed to a construct, how its reply gets back to the relay, and how a long-running command is bounded. The relay has no call into the manager today and the manager does not push, so the reply path is part of this item.
+
+Status 2026-12-09: deferred. Done when a phone command reaches a user-supplied construct and its reply arrives on the topic, with no external manager name or verb in this repository.

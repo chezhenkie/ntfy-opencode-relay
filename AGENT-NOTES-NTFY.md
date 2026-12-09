@@ -1,7 +1,7 @@
 # Agent-facing relay: decisions
 
-Status: current decision record for the relay, the native backend and the two deployment shapes. `docs/specsheet/13-network-vpn-switching.md` is normative for the host network, `docs/specsheet/14-security-firewall.md` for the host firewall and security boundary, and `docs/managed-root.md` is the operator page for the managed shape.
-The manager side of the contract is the bridge project's split specsheet, `foton-api-bridge-proj/docs/specsheet/02-service-definitions.md` and `05-relay.md`. This file is the sync copy for sibling agents. The public repository is https://github.com/chezhenkie/ntfy-opencode-relay.
+Status: current decision record for the relay, the native backend, the two deployment shapes and the bridge-mode control line. `docs/specsheet/13-network-vpn-switching.md` is normative for the host network, `docs/specsheet/14-security-firewall.md` for the host firewall and security boundary, and `docs/managed-root.md` is the operator page for the managed shape.
+The manager side of the contract is the bridge project's split specsheet, `foton-api-bridge-proj/docs/specsheet/02-service-definitions.md`, `05-relay.md` and `10-relay-control-line.md`. This file is the sync copy for sibling agents. The public repository is https://github.com/chezhenkie/ntfy-opencode-relay.
 
 ntfy-opencode-relay is a self-hosted ntfy relay for OpenCode on Windows and Linux. One Rust daemon holds the only ntfy token, publishes every assistant turn and requested file to the phone, and turns phone text, files and commands into prompts, permission replies and form answers in the target session; the same binary serves `ntfy-relay mcp` for file sends.
 The phone is the F-Droid client, ntfy runs on the host, native or in the optional container, behind a loopback front, and the active network profile selects the direct listeners or the VPN client's forwarder.
@@ -27,7 +27,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - `ntfy-relay` serves `run|mcp|ensure|status`. `ntfy-deploy` serves `init|mode|profile|install|apply|status|remove`. `ntfy-auth` is the one-shot bootstrap. `ntfy-admin` serves `topics|add|remove|status|stop`, each with `--json`, and talks to the control endpoint only.
 - The install root is `NTFY_RELAY_HOME`, else the platform default. Config, token, deploy record, state, asks, forms, journal, log and the managed marker live under the root, never under the OpenCode config or state directories and never in the checkout.
 - The root holds the four executables with one `.previous` copy each, the configs, `ntfy-token.txt`, the endpoint file, state, asks, forms, the journal, the log, and `native/` on a native root.
-- The token file is read by the relay, the MCP and the auth tool only. The manager reads the status command, the lock, the state file, the log and the config, never the token file.
+- The ntfy token file is read by the relay, the MCP and the auth tool only. The manager reads the status command, the lock, the state file, the log and the config, and for the bridge-mode control line the endpoint file's token (section 16); it never opens the ntfy token file.
 
 ### 2. Start, stop, readiness and exit codes
 
@@ -68,7 +68,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 ### 6. Managed root and the external manager
 
 - `install --no-autostart` removes the startup entry for this root, writes `ntfy-relay-managed.json` with `{"version":1,"mode":"managed"}`, stops a live relay and starts none. With the marker, `ensure` prints `managed` and starts or stops nothing. Plain `install` deletes the marker and restores the startup entry.
-- The manager runs `<root>\ntfy-relay.exe run` and stops it with `ntfy-admin stop` plus a 15 second grace. It reads the status command, the lock, the state file, the log and the config. It never opens the token file, never reads the marker and never calls the control endpoint except to run the stop, whose CLI reads the endpoint file's pid and presence.
+- The manager runs `<root>\ntfy-relay.exe run` and stops it with `ntfy-admin stop` plus a 15 second grace. It reads the status command, the lock, the state file, the log and the config. It never opens the ntfy token file and never reads the marker. For the bridge-mode control line it reads the endpoint file and its token (section 16); the stop still goes through `ntfy-admin stop`, which reads the endpoint pid and presence.
 - No manager code, manager name, marker value or definition file is written by this repository; the only managed file is the marker.
 - A managed or test install keeps a startup entry that points at another root. The handoff to managed is a planned stop, `install --no-autostart`, then a managed start. A running relay is never adopted.
 - A manager that starts only the relay covers a native root. A managed container root needs a manager that also owns the Podman machine and the container.
@@ -91,7 +91,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 - A topic is the project folder name. A project is served when it is under a `projectRoots` entry. Discovery runs every 60 seconds and after `ntfy-admin add|remove`, and keeps the newest 150 topics; a duplicate keeps the newest activity.
 - `add` takes an absolute root outside the served roots; a project inside one is `covered`. `conflict` and `covered` are 409. The relay rewrites the config through the control endpoint and resubscribes.
-- The control endpoint is loopback on an OS-assigned port with a per-process token in `ntfy-relay-endpoint.json`; one request per connection, 8 KiB head and 16 KiB body caps.
+- The control endpoint is loopback on an OS-assigned port with a per-process token in `ntfy-relay-endpoint.json`; one request per connection, 8 KiB head and 16 KiB body caps. The current actions are topics, status, stop and mode; the bridge-mode OpenCode actions are target (section 16).
 - The relay config, the deploy record and the topic list are written by the commands, not edited by hand.
 
 ### 10. Auth and tokens
@@ -134,6 +134,15 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - If a deployment adds a rule, the only accepted shape is the tight five-tuple: program, TCP, the profile port, the phone's exact address, the VPN adapter, the adapter's profile and no edge traversal. It is per adapter and address; a change fails closed. The administrator owns it; the application, installer and switch never apply it.
 - The LAN direct profile is blocked without an allow on a Public profile. With an allow, every LAN peer that can reach the host is admitted to the token-gated port while that profile is active, with or without the VPN; the default record is VPN-only, the LAN profile is opt-in, and a proxy profile is the guaranteed path.
 
+### 16. Bridge mode and the relay control line
+
+- The relay is the command and control for the phone and for a bridge-mode manager. The manager starts and stops the relay, reads the observe surface, and calls the relay's existing loopback control endpoint for OpenCode actions. The design is in the bridge project's `10-relay-control-line.md`; it is target, not built.
+- The target actions are `sessions`, `prompt`, `reply`, `stats` and `wake`: JSON over HTTP, the existing envelope, caps and endpoint bearer. The manager reads the endpoint token for this line; the ntfy token stays closed. There is no second listener, second publisher, new MCP server or extra binary.
+- The relay executes a bridge prompt through the same OpenCode adapter and target selection as the phone path. The relay is one client of the OpenCode server, not the only client; the desktop app is another.
+- The wake is a pending record on the control endpoint; the manager polls and acknowledges it. The bridge's own line protocol stays for its services and its peers.
+- The current endpoint carries topics, status, stop and mode only. The OpenCode actions and the bridge client are not built. Open work 10.21 is the separate phone command topic and stays deferred.
+- The public repository carries no manager name, verb or definition. The manager is user-supplied software; the relay stays generic.
+
 ## Interface facts
 
 - Task and unit: `ntfy-relay-startup`; the unit is `ntfy-relay-startup.service`.
@@ -164,12 +173,12 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - Repeated front runs fill the default 100M visitor attachment total; clear the `e2e-front` topic with the smoke `--cache-db` cleanup.
 - Message storage encryption, open work 10.18; deferred.
 - Android app work is deferred.
-- The bridge spec `05-relay.md` still says `install --no-autostart` removes Windows tasks and the VBS. The relay removes one task or one unit and there is no VBS. The relay side is correct; the bridge file needs the edit in its own project.
+- Relay command topic, open work 10.21; deferred. The relay is the only route from the phone to an external manager, and the public repository carries no manager verb.
 
 ## Cross-project record
 
-- Bridge: `foton-api-bridge-proj`, split specsheet. `02-service-definitions.md` carries the relay definition and `05-relay.md` the relay contract. The bridge starts `run`, stops through `ntfy-admin stop`, and reads the observe surface; it never opens the token file, never calls `/v1/*` or the relay's control endpoint, and never reads the marker.
-- The relay writes no definitions and no manager state. The bridge loader, definitions and wake call are not built, so installed definition files stay unread.
+- Bridge: `foton-api-bridge-proj`, split specsheet. `02-service-definitions.md` carries the relay definition, `05-relay.md` the relay contract and `10-relay-control-line.md` the bridge-mode control line. The bridge starts `run`, stops through `ntfy-admin stop`, and reads the observe surface. For the control line it calls the relay's loopback control endpoint and reads the endpoint token (section 16); it never opens the ntfy token, never publishes and never reads the marker. The control line is target, not built.
+- The relay writes no definitions and no manager state. The bridge loader, definitions, control client and relay child path are not built, so installed definition files stay unread.
 - Web-container: `web-container-proj`, `AGENT-NOTES-WEBCONTAINER.md`. Same two shapes, same profile record and spec 13 network standard, same start and stop pattern, marker rules and readiness split. It has no relay dependency, no ntfy token and no topic.
 - Sibling projects share the root override, previous-copy swap, write-once config, plain-text status, token file and one logon entry.
 
@@ -180,3 +189,4 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 3. Run `cargo test --workspace`, `npm run links`, `npm run secrets` and `npm run site` before a commit.
 4. Carry any code change as 0.7.6; the release workflow owns the version, tag and asset set.
 5. Scan tracked files for real addresses, host names, interface names, paths and tokens before every commit.
+6. The bridge-mode design and its bridge spec 10 are uncommitted with the ntfy docs; commit both repositories before the 0.7.6 release.

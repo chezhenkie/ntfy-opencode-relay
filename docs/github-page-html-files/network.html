@@ -333,7 +333,14 @@ ping &lt;host-private-ip&gt;</code></pre>
 <pre><code class="language-bash">ip addr
 ping &lt;host-private-ip&gt;</code></pre>
 <p>No public address, port forward, or third-party relay is needed. Nothing in this chapter exposes the server outside the private network. The default profile is VPN-only; the local network is not a path unless a LAN profile is added and active.</p>
-<h2><span class="num">2</span>4.2 Native root: the direct edge</h2>
+<h2><span class="num">2</span>4.2 What loopback means</h2>
+<div class="rule"></div>
+<p>A loopback address belongs to the machine itself. A packet sent to it is delivered inside the host and never reaches a cable, Wi-Fi or the VPN. IPv4 uses <code>127.0.0.1</code>; the whole <code>127.0.0.0/8</code> range is reserved for it. IPv6 uses <code>::1</code>. <code>localhost</code> is a name that resolves to one or both.</p>
+<p>A listener binds an address or a wildcard. <code>127.0.0.1:8811</code> accepts connections only from processes on that host; <code>0.0.0.0:8811</code> or an interface address accepts connections from other machines. The relay keeps its internal pieces on loopback: ntfy on <code>127.0.0.1:8811</code>, the front on <code>[::1]:8810</code> on Windows or <code>127.0.0.1:8810</code> on Linux, and the <code>ntfy-admin</code> control endpoint on an OS-assigned loopback port. The phone reaches the edge on the profile address, or the VPN client&#39;s forwarder, and that last hop goes to the loopback front. None of the loopback listeners is reachable from the phone or the local network.</p>
+<p>The two address families are separate. A listener on <code>[::1]:8810</code> is not reachable at <code>127.0.0.1:8810</code>, and <code>localhost</code> may resolve to either. A client that picks the wrong family gets connection refused. This is why the addresses above name the platform.</p>
+<p>Loopback is not encryption and not a user boundary. A local process can connect. The control endpoint adds its per-process token, and the ntfy API still requires the client token. A listener also stays inside a container or a VM: <code>127.0.0.1</code> there is that container or VM, not the host, so a forwarder target must name the address that actually listens.</p>
+<p>A loopback listener raises no Windows firewall prompt and needs no inbound rule. Only the direct edge, which binds an interface address, can raise the prompt described in 4.3.</p>
+<h2><span class="num">3</span>4.3 Native root: the direct edge</h2>
 <div class="rule"></div>
 <p>A native root runs ntfy on <code>127.0.0.1:8811</code> and the relay front on a loopback listener, normally <code>[::1]:8810</code> on Windows or <code>127.0.0.1:8810</code> on Linux. The front is the edge:</p>
 <ul>
@@ -347,7 +354,7 @@ ping &lt;host-private-ip&gt;</code></pre>
 <pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess</code></pre>
 <p>A direct profile shows the interface address and the loopback address.</p>
 <p>The phone URL is <code>http://&lt;address&gt;:8810</code> on a direct path. The record stores the interface name, not the address, so a reconnect is a rebind and not a config edit.</p>
-<h2><span class="num">3</span>4.3 Proxy and TLS</h2>
+<h2><span class="num">4</span>4.4 Proxy and TLS</h2>
 <div class="rule"></div>
 <p>A <code>proxy</code> profile names a public URL and the loopback target the VPN client forwards to. The edge opens no public listener. The client terminates TLS or forwards plain HTTP to the loopback front, depending on the client.</p>
 <p>Windows example with a client that terminates TLS on 443 and forwards to IPv6 loopback:</p>
@@ -359,7 +366,7 @@ ping &lt;host-private-ip&gt;</code></pre>
 <pre><code>terminator :443 -&gt; http://[::1]:8810        # Windows
 terminator :443 -&gt; http://127.0.0.1:8810    # Linux</code></pre>
 <p>The certificate must cover the DNS name, not the numeric address. The name is published in Certificate Transparency; the message traffic stays private. No public exposure feature is enabled.</p>
-<h2><span class="num">4</span>4.4 Linux: direct private reachability</h2>
+<h2><span class="num">5</span>4.5 Linux: direct private reachability</h2>
 <div class="rule"></div>
 <p>The edge binds the active direct profile&#39;s interface address on the profile port. The loopback front stays bound. No host firewall rule is added:</p>
 <pre><code class="language-bash">ip -4 -o addr show
@@ -367,7 +374,7 @@ ss -ltnp | grep 8810</code></pre>
 <p>If a host firewall blocks the profile interface, the framework reports the listener and health and adds no rule. Connect the network the profile names; the client&#39;s allowance is the inbound path.</p>
 <p>Test from another node on the private network:</p>
 <pre><code class="language-bash">curl http://&lt;host-private-address&gt;:8810/v1/health</code></pre>
-<h2><span class="num">5</span>4.5 base-url matrix</h2>
+<h2><span class="num">6</span>4.6 base-url matrix</h2>
 <div class="rule"></div>
 <p><code>base-url</code> controls web app links, attachment URLs, and iOS push topics. The relay derives it from the active profile: a proxy profile uses its <code>url</code>; a direct profile uses <code>http://&lt;address&gt;:&lt;port&gt;</code>. The relay stops and restarts the ntfy child with the new server config when the value changes; the relay process and the front do not restart.</p>
 <table><thead><tr><th>Deployment</th><th>profile kind</th><th>base URL</th></tr></thead><tbody>

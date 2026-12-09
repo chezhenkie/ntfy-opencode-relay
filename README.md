@@ -45,6 +45,11 @@ Four binaries ship for each platform. Only `ntfy-relay` stays running; the other
 The relay sits between two systems that never meet and is the only process that holds the ntfy token. OpenCode has no token and no connection to the server. The relay reads the OpenCode event stream over the local API, builds each turn, and is the only process that publishes. It also drives OpenCode in the other direction: it creates a session, targets one, sends the prompt and answers a permission. OpenCode starts `ntfy-relay.exe mcp` for a project, and the file tool publishes through the same code path. There is no plugin and no second publisher.
 
 
+## *bridge mode*
+
+The relay is the command and control for the phone and the bridge mode, and it can run under the user's own management software. The manager starts and stops the relay and reads its status, lock, state, log and config. The relay already holds an OpenCode API client and the only host-side ntfy token, so the manager needs no ntfy token, no OpenCode API client, no MCP server, no extra listener and no second channel. The design adds a local JSON/REST control line through the relay: the manager sends a request, the relay executes it on OpenCode and returns the result. OpenCode is the server; the relay is one of its clients, and the desktop app is another. The current control endpoint carries topics, status, stop and mode; the OpenCode actions are the next step. The operator commands and the marker are in [managed root](docs/managed-root.md).
+
+
 ## *how a message travels*
 
 Host to phone: the relay publishes each assistant turn to the topic. The server stores it and pushes it over the phone's own WebSocket.
