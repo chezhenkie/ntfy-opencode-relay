@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.7
+
+### Changes
+
+* `serde` is 1.0.230 and `serde_json` is 1.0.157, clearing the yanked `serde` family and the three `serde_json` advisories RUSTSEC-2026-0649, -0650 and -0659; the workspace tests pass with the new lock.
+
 ## 0.7.6
 
 ### Changes
