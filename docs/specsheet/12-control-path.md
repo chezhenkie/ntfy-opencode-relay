@@ -69,7 +69,7 @@ ntfy-admin add <folder>
 ntfy-admin remove <folder>
 ntfy-admin status
 ntfy-admin stop
-ntfy-admin mode <name>
+ntfy-admin mode <tailscale|nord|lan>
 ```
 
 It resolves the install root like the relay: `NTFY_RELAY_HOME`, else the directory that holds the binary. It reads the endpoint file and exits `3` with `no running relay` when the file is missing, the pid is dead, or the port refuses. A `401` means a stale token: the request is sent again once, which re-reads the file. Output is one line per item, no color, and `--json` prints the response envelope unchanged; `mode --json` exits `2`, because the mode switch runs the deploy path in the current console and has no plan-only rendering.

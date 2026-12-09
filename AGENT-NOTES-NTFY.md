@@ -24,7 +24,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 1. One binary set, one root
 
-- `ntfy-relay` serves `run|mcp|ensure|status`. `ntfy-deploy` serves `init|mode|profile|install|apply|status|remove`. `ntfy-auth` is the one-shot bootstrap. `ntfy-admin` serves `topics|add|remove|status|stop`, each with `--json`, and talks to the control endpoint only.
+- `ntfy-relay` serves `run|mcp|ensure|status`. `ntfy-deploy` serves `init|mode|profile|install|apply|status|remove`. `ntfy-auth` serves `apply|status`. `ntfy-admin` serves `topics|add|remove|status|stop|mode`, with `--json` on the topic, status and stop commands; `mode <tailscale|nord|lan>` runs the deploy path and has no plan-only rendering. It talks to the control endpoint only.
 - The install root is `NTFY_RELAY_HOME`, else the platform default. Config, token, deploy record, state, asks, forms, journal, log and the managed marker live under the root, never under the OpenCode config or state directories and never in the checkout.
 - The root holds the four executables with one `.previous` copy each, the configs, `ntfy-token.txt`, the endpoint file, state, asks, forms, the journal, the log, and `native/` on a native root.
 - The ntfy token file is read by the relay, the MCP and the auth tool only. The manager reads the status command, the lock, the state file, the log and the config, and for the bridge-mode control line the endpoint file's token (section 16); it never opens the ntfy token file.
