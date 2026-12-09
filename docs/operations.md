@@ -291,7 +291,7 @@ Phone to host: the phone posts to that phone URL: `https://<name>` through the c
 Consequences:
 
 - The phone is the only client that crosses the private network; the relay's ntfy connection stays on loopback.
-- On a proxy route the host listener is the client's forwarder or terminator on the private interface plus the loopback front. On a direct route the relay edge binds the profile's interface address; the loopback front stays. Neither path adds a firewall rule.
+- On a proxy route the host listener is the client's forwarder or terminator on the private interface plus the loopback front. On a direct route the relay edge binds the profile's interface address; the loopback front stays. Neither path adds a firewall rule; the OS prompt and the tight rule are covered in [Firewall and the relay](firewall.md).
 - A proxy profile accepts no traffic on the home LAN. A direct LAN profile accepts it on the interface address and port; a LAN link probe then reports the host as reachable.
 - Wake-on-LAN is the one path that is not client-initiated. The magic packet is L2 and must reach the NIC from the home LAN; the private network is L3, so the phone cannot deliver it over the VPN.
 

@@ -102,6 +102,11 @@ The one-page check, start and stop guide for the relay, its native child and the
 Config, token, state, asks, forms, journal and log live in one relay folder. Only `/v1/health` is anonymous, signup is off, and the server is reachable only from the private network.
 
 
+## *firewall*
+
+Windows raises its firewall prompt when the relay's edge binds a private interface address and no inbound rule names the exe. Allow writes a per-program allow for every source on the checked profiles; Cancel or close writes a Block rule that overrides the VPN client's peer allowance and cuts the phone path. The project writes neither, and a switch does not. Leave the prompt unanswered, or delete either set with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"` in an elevated shell; the listener does not move, and the next direct bind after a delete asks again. The tightest rule, if one is used, is program, TCP 8810, the phone's exact address and the VPN adapter on Windows or Linux; a LAN direct profile admits LAN peers to the token-gated port, and a proxy profile opens no interface listener and never prompts. The full behaviour, the Windows and Linux commands, and the hardware and third-party firewall notes are in [docs/firewall.md](docs/firewall.md). The standard is [specsheet 14](docs/specsheet/14-security-firewall.md).
+
+
 ## *development*
 
 The source is a Rust workspace under `rust\`, with 860 tests (1 ignored). Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).

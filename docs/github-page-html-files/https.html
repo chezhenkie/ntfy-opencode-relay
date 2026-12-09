@@ -405,7 +405,7 @@ netsh interface portproxy show all</code></pre>
 <li>Nothing listens on the LAN or WAN address unless the active profile is a direct LAN profile.</li>
 <li>Access control is the private network itself, with the phone token as the only application credential.</li>
 <li>The front enforces its own connection cap and token check for a wake.</li>
-<li>On Windows the first direct bind raises the OS firewall prompt for a per-program rule. Decline it; the client&#39;s peer allowance already covers the phone. An approved rule is wider than the mesh and is removed with <code>netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;</code>, elevated.</li>
+<li>On Windows the first direct bind raises the OS firewall prompt for a per-program rule. Allow writes TCP and UDP, any port, any remote; Cancel or close writes two block rules that cut the phone path. The project writes neither; delete either set with <code>netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;</code>, elevated, or use the tight five-tuple rule in <a href="firewall.html">Firewall and the relay</a>.</li>
 </ul>
 <p>Verify:</p>
 <pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess

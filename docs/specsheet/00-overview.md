@@ -5,7 +5,7 @@
 - Title: ntfy relay - self-hosted ntfy transport for OpenCode, with phone continuation.
 - Purpose: the reference for the system: the ntfy server, the Android client, the Rust relay in both directions, and the MCP file tool. The file and the code together describe the system.
 - Stakeholders: the operator of the host, the phone user, and the upstream projects the system depends on: ntfy, OpenCode, and Podman.
-- Status: running on the Rust path. The server is ntfy 2.38.2, native behind the relay front on the live root; the container shape remains supported. Deny-all auth, F-Droid-flavor Android client over WebSockets. The Rust merge is live in both directions: `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, and `app` build `ntfy-relay`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`, the control CLI; the daemon owns inbound and outbound and the native ntfy child; a reconnect or start backfills completed assistant text from the message API, so there is no event forwarder and no second feed; `ntfy_send_file` is the MCP tool; the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. The process and crate split is agreed in `06`; the deploy helper, profile record and container shape are in `10`; the auth bootstrap is in `11`; the control endpoint and its CLI are in `12`; the network switching standard is in `13`.
+- Status: running on the Rust path. The server is ntfy 2.38.2, native behind the relay front on the live root; the container shape remains supported. Deny-all auth, F-Droid-flavor Android client over WebSockets. The Rust merge is live in both directions: `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, and `app` build `ntfy-relay`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`, the control CLI; the daemon owns inbound and outbound and the native ntfy child; a reconnect or start backfills completed assistant text from the message API, so there is no event forwarder and no second feed; `ntfy_send_file` is the MCP tool; the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. The process and crate split is agreed in `06`; the deploy helper, profile record and container shape are in `10`; the auth bootstrap is in `11`; the control endpoint and its CLI are in `12`; the network switching standard is in `13`; the host firewall and security boundary is in `14`.
 - Related documents: `README.md` (entry point), `CHANGELOG.md` (change list), `docs/index.md` (setup and operations manual), `LICENSE` (MIT).
 - Evidence pin: live verification records live in `docs/operations.md`; the dated decision trail lives in git history. Cites here name files and functions, not commits.
 
@@ -32,6 +32,7 @@ This file describes the system as a whole. The parts below are numbered in readi
 | [11-auth-bootstrap.md](11-auth-bootstrap.md) | the one principal, the wildcard row, and the token file written by `ntfy-auth` |
 | [12-control-path.md](12-control-path.md) | the loopback control endpoint, topic edits, stop, and the CLI |
 | [13-network-vpn-switching.md](13-network-vpn-switching.md) | the no-entanglement standard: profile record, direct and proxy exposure, VPN-generic switching, no host route or elevation |
+| [14-security-firewall.md](14-security-firewall.md) | the host firewall standard: the Windows prompt, the optional tight rule, exposure, threat model and anti-patterns |
 
 ## Design rules
 
@@ -39,7 +40,7 @@ This file describes the system as a whole. The parts below are numbered in readi
 2. Three runtime entities: the ntfy phone app, the ntfy server, and the relay. The relay contains the MCP server; the framework installs no plugin.
 3. The relay is the only host-side publisher for turn traffic, and `ntfy-relay mcp` is the one request-scoped exception: it reads the same token and publishes a file when the agent asks. A direct-publish plugin or any other second publisher is rejected; it would double every push.
 4. The framework is reached only through its HTTP API and service registration. The relay owns its config, tokens, state, journal, and log in one install root; no relay file lives in the framework config directories.
-5. A network switch changes only the active profile in `ntfy-deploy.json`. It never edits the relay config, restarts the relay, changes the token, or writes host network state. In both supported shapes the relay reaches ntfy over loopback; its edge binds the active direct interface address, or a proxy profile leaves the public path to the VPN client's forwarder.
+5. A network switch changes only the active profile in `ntfy-deploy.json`. It never edits the relay config, restarts the relay, changes the token, or writes host network state. It never writes a host firewall rule; the optional tight rule is user-owned and recorded in `14`. In both supported shapes the relay reaches ntfy over loopback; its edge binds the active direct interface address, or a proxy profile leaves the public path to the VPN client's forwarder.
 
 ## File ownership
 

@@ -4,7 +4,7 @@
 
 - Status: standard, decided; the profile record replaced the portproxy model in 0.7.5.
 - Scope: any application on a host whose network changes between VPNs and the local network; this repository and the related repositories.
-- Related: `10-deploy-mode.md` (current deploy shape), `docs\network.md`, `docs\switching-networks-user-manual.md`, `docs\https.md`.
+- Related: `10-deploy-mode.md` (current deploy shape), `docs\network.md`, `docs\switching-networks-user-manual.md`, `docs\https.md`, `14-security-firewall.md`.
 
 ## Scope
 
@@ -98,11 +98,11 @@ Tailscale, on Windows and Linux, provides `tailscale serve`, which presents the 
 
 ## Nord Meshnet - direct example
 
-Nord Meshnet gives the host an address on its VPN interface; the name differs by platform, for example `NordLynx` on Windows and `nordlynx` on Linux. The profile is `direct`; the record holds the interface name and port, not the address. The edge binds the interface's current address and forwards to the application loopback. The Nord client's Meshnet peers allowance is the only inbound allowance; the project adds none and writes no portproxy row. On Windows the first bind may raise the OS firewall prompt for a per-program rule; the answer is decline, because the client's allowance is peer-scoped and a program rule admits every source on the checked profiles. When Meshnet reconnects or the address changes, the edge rebinds. The old repair problem disappears.
+Nord Meshnet gives the host an address on its VPN interface; the name differs by platform, for example `NordLynx` on Windows and `nordlynx` on Linux. The profile is `direct`; the record holds the interface name and port, not the address. The edge binds the interface's current address and forwards to the application loopback. The Nord client's Meshnet peers allowance is the only inbound allowance; the project adds none and writes no portproxy row. On Windows the first bind may raise the OS firewall prompt for a per-program rule. Allow writes TCP and UDP, any port, any remote; Cancel writes a block rule that overrides the client's peer-scoped allowance and stops the phone path. The project writes neither and does not depend on either: leave the prompt unanswered, delete either set with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, or use the tight five-tuple rule in the firewall chapter. The host firewall standard is [14-security-firewall.md](14-security-firewall.md). When Meshnet reconnects or the address changes, the edge rebinds. The old repair problem disappears.
 
 ## Local network - direct example
 
-The profile is `direct` with the LAN interface; examples include `Wi-Fi` or `Ethernet` on Windows and `wlan0` or `eth0` on Linux. The edge binds the LAN address. The OS firewall may block inbound traffic on that profile; the framework reports the listener and health and adds no rule. If the environment needs a guaranteed path with a stable URL, use a `proxy` profile that carries the traffic over the local network, such as Tailscale peers connecting directly on the LAN. Do not use a wildcard bind and do not add a firewall rule.
+The profile is `direct` with the LAN interface; examples include `Wi-Fi` or `Ethernet` on Windows and `wlan0` or `eth0` on Linux. The edge binds the LAN address. The OS firewall may block inbound traffic on that profile; the framework reports the listener and health and adds no rule. With no rule the phone cannot reach a LAN profile on a Public profile. A per-program allow admits every LAN peer that can reach the host to the token-gated port while that profile is active, with or without the VPN; that is the exposure it buys, so the LAN profile stays optional. If the environment needs a guaranteed path with a stable URL, use a `proxy` profile that carries the traffic over the local network, such as Tailscale peers connecting directly on the LAN. Do not use a wildcard bind and do not add a firewall rule.
 
 ## Other VPNs
 

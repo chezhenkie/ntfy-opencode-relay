@@ -30,7 +30,7 @@ A native root runs ntfy on `127.0.0.1:8811` and the relay front on a loopback li
 
 There is no host route, portproxy row, firewall rule, scheduled task, or elevation. The VPN client's own allowance covers its interface; the project adds none.
 
-The first bind of an address on Windows raises the OS firewall prompt, which offers a per-program inbound allow. Decline it. The client's allowance names the peer addresses and already carries the phone, while the prompt names the program and allows every source on the checked profiles. The listener and `status` are the same either way. An approved rule is removed with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated; the route does not change.
+The first bind of a non-loopback address on Windows raises the OS firewall prompt. Allow writes two program allow rules; Cancel or close writes two block rules that override the client's peer allow and stop the phone path. The project writes neither. Leave the prompt unanswered, or delete either set in an elevated shell with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`; the listener and `status` do not change. The [Firewall and the relay](firewall.md) chapter has the full behaviour, the LAN exposure and the proxy alternative.
 
 Check the listener on the host:
 

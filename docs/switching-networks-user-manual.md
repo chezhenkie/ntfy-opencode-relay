@@ -145,20 +145,18 @@ On a proxy path the app reconnects over `wss://`; on a direct path it uses `ws:/
 
 This is not an inbound rule from the internet. The edge listens only on the private network's interface address and on loopback; the host has no public address and no port forward, so no internet host can reach the port.
 
-The first time the edge binds a direct interface address, Windows may still show "Windows Defender Firewall has blocked some features of this app". Decline it. The relay needs no inbound rule of its own.
+The first time the edge binds a direct interface address, Windows may still show "Windows Defender Firewall has blocked some features of this app". The answer is written as rules for `ntfy-relay.exe`: Allow writes a per-program allow, and Cancel or close writes a block rule. A block rule overrides the VPN client's peer allowance, so the phone stops reaching the host even though the listener and `ntfy-deploy status` still answer. The project writes neither, and a switch never does.
 
-Windows asks whenever a program listens on an address other than loopback and no rule names that program. The prompt offers a per-program allow for every source that can reach the host on the checked profiles; it does not know which traffic the private network already allows.
+Windows asks whenever a program listens on an address other than loopback and no rule names that program. The private network owns the allowance: Nord Meshnet writes an inbound allow for its peer addresses that names no program, so the phone reaches the listener with no relay rule. Leaving the prompt unanswered writes nothing and the listener serves; a phone message was accepted with every `ntfy-relay.exe` rule removed.
 
-The private network owns that allowance. Nord Meshnet writes an inbound allow for its peer addresses that names no program, so the phone may reach whatever listens on the host. The relay binds and serves whether the prompt is declined, left open, or approved; only the packet filter changes, and `ntfy-deploy status` reports the same listener and health. A phone message was accepted with every `ntfy-relay.exe` rule removed.
-
-If a rule was approved, delete it in an elevated shell and send one phone message to confirm the route:
+Delete either set in an elevated shell and send one phone message to confirm the route:
 
 ```powershell
 netsh advfirewall firewall delete rule name="ntfy-relay.exe"
 netsh advfirewall firewall show rule name="ntfy-relay.exe"
 ```
 
-The second command answers `No rules match the specified criteria.` when the rule is gone.
+The second command answers `No rules match the specified criteria.` when the set is gone. The listener does not move. The next direct bind after a delete asks again; the [Firewall and the relay](firewall.md) chapter covers the LAN exposure and the proxy alternative.
 
 ## 8. Migrating a 0.7.4 root
 
@@ -198,7 +196,7 @@ Rolling back is the same command with the other profile. The relay process, the 
 | `edge: bind <address>: ...` in the relay log | an old portproxy row or another process holds the port | remove the old row once, or stop the process |
 | `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; the framework does not configure it |
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
-| Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | decline it; the client's peer rule carries the phone, and an approved rule only widens the source (section 7) |
+| Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | leave it unanswered, or delete either set; closing it writes a Block rule that cuts the phone path (section 7, [Firewall and the relay](firewall.md)) |
 | `health: 503 (asleep)` | the relay stopped the ntfy child after its idle window; the relay and front stay up | send one phone message or publish; an authenticated write wakes the child |
 | the phone cannot connect, status is ok | phone URL or its network | set the URL the switch printed; check the phone is on the same private network |
 | messages arrive, attachments do not open | the phone base URL does not match the current profile | switch to the profile the phone uses; links follow the base URL |

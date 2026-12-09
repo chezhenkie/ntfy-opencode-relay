@@ -342,7 +342,7 @@ ping &lt;host-private-ip&gt;</code></pre>
 <li>When the address changes or disappears, the edge closes and rebinds. While it is absent the profile is unhealthy and the edge retries.</li>
 </ul>
 <p>There is no host route, portproxy row, firewall rule, scheduled task, or elevation. The VPN client&#39;s own allowance covers its interface; the project adds none.</p>
-<p>The first bind of an address on Windows raises the OS firewall prompt, which offers a per-program inbound allow. Decline it. The client&#39;s allowance names the peer addresses and already carries the phone, while the prompt names the program and allows every source on the checked profiles. The listener and <code>status</code> are the same either way. An approved rule is removed with <code>netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;</code>, elevated; the route does not change.</p>
+<p>The first bind of a non-loopback address on Windows raises the OS firewall prompt. Allow writes two program allow rules; Cancel or close writes two block rules that override the client&#39;s peer allow and stop the phone path. The project writes neither. Leave the prompt unanswered, or delete either set in an elevated shell with <code>netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;</code>; the listener and <code>status</code> do not change. The <a href="firewall.html">Firewall and the relay</a> chapter has the full behaviour, the LAN exposure and the proxy alternative.</p>
 <p>Check the listener on the host:</p>
 <pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess</code></pre>
 <p>A direct profile shows the interface address and the loopback address.</p>

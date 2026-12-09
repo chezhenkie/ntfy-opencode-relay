@@ -1,6 +1,6 @@
 # Agent-facing relay: decisions
 
-Status: current decision record for the relay, the native backend and the two deployment shapes. `docs/specsheet/13-network-vpn-switching.md` is normative for the host network and `docs/managed-root.md` is the operator page for the managed shape.
+Status: current decision record for the relay, the native backend and the two deployment shapes. `docs/specsheet/13-network-vpn-switching.md` is normative for the host network, `docs/specsheet/14-security-firewall.md` for the host firewall and security boundary, and `docs/managed-root.md` is the operator page for the managed shape.
 The manager side of the contract is the bridge project's split specsheet, `foton-api-bridge-proj/docs/specsheet/02-service-definitions.md` and `05-relay.md`. This file is the sync copy for sibling agents. The public repository is https://github.com/chezhenkie/ntfy-opencode-relay.
 
 ntfy-opencode-relay is a self-hosted ntfy relay for OpenCode on Windows and Linux. One Rust daemon holds the only ntfy token, publishes every assistant turn and requested file to the phone, and turns phone text, files and commands into prompts, permission replies and form answers in the target session; the same binary serves `ntfy-relay mcp` for file sends.
@@ -62,7 +62,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 - A switch writes `active`; the relay edge reads it and rebinds. The application does not restart. The pinned active profile wins when more than one interface is up. Exactly one private VPN is connected at a time.
 - `init --mode <tailscale|nord|lan> --base-url <url>` writes once; `nord` and `lan` find the interface that owns the address and store the interface name. `mode [<profile|tailscale|nord|lan>]` writes `active` and prints the phone URL. `profile add|remove|list` edits the record. `apply` and `status` never write it. A 0.7.4 file is migrated once by `init`.
 - A direct profile on a container root exits 2; a container root is proxy-only. A proxy target must match the loopback front, `[::1]` on Windows and `127.0.0.1` on Linux.
-- A switch writes no host route, portproxy row, firewall rule, task, service, registry entry, DNS record or network script, and needs no elevation. The VPN client owns reachability and the peer allowance. On Windows the first direct bind may raise the OS per-program firewall prompt; decline it, because a program rule admits every source that can reach the host.
+- A switch writes no host route, portproxy row, firewall rule, task, service, registry entry, DNS record or network script, and needs no elevation. The VPN client owns reachability and the peer allowance. On Windows the first direct bind may raise the OS per-program firewall prompt; Allow writes the wide program rules and Cancel writes block rules that cut the phone path, so the project writes neither. The firewall chapter covers the prompt, the tight five-tuple rule and the LAN exposure; the standard is `14-security-firewall.md`.
 - A new VPN is a new profile, not a code change.
 
 ### 6. Managed root and the external manager
@@ -142,7 +142,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 ## Rejected
 
 - Portproxy rows, `netsh`, host routes, DNS writes and any script that changes the host network.
-- An inbound firewall rule, including a per-program allow; the OS prompt is declined.
+- An inbound firewall rule written by the application; the user's own tight five-tuple rule is documented but never applied by the project.
 - A watchdog, VBS, resident launcher, shortcut, script folder or second autostart path.
 - The OpenCode plugin, a second publisher, a second feed or a second config.
 - A fallback path or a shim between the manager and the relay.
