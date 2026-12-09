@@ -6,6 +6,12 @@
 
 * `serde` is 1.0.230 and `serde_json` is 1.0.157, clearing the yanked `serde` family and the three `serde_json` advisories RUSTSEC-2026-0649, -0650 and -0659; the workspace tests pass with the new lock.
 
+### Gate
+
+* `v0.7.7` at `d7707b9`, eight assets; `v0.7.6` and its tag removed.
+* `serde 1.0.230` and `serde_json 1.0.157`; 874 workspace tests passed on Linux, one ignored; deploy 102; fmt, clippy and `cargo audit` pass.
+* Live install: the Windows archive matches `SHA256SUMS`, the four executables are hash-equal and the relay is PE subsystem 2. `ntfy-deploy status` exits 0, health 200, smoke 10/10 with cleanup left=0, and front 2/2 with cleanup left=0.
+
 ## 0.7.6
 
 ### Changes
