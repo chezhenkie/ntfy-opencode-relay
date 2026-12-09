@@ -62,7 +62,8 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 ## *requirements*
 
 - A host for the ntfy server: the pinned native binary (the install default) or a container under Podman or Docker. `ntfy-deploy install` places the native binary and starts the relay; the container shape keeps its own compose or `apply` step
-- A private network from phone to host. A proxy profile adds TLS on 443 through the VPN client's forwarder; a direct profile serves plain HTTP on 8810 on an interface address inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
+- A private VPN from phone to host; a peer-to-peer mesh is not required. A direct profile gives the host an interface address; a proxy profile adds TLS on 443 through the VPN client's forwarder. A direct profile serves plain HTTP on 8810 on an interface address inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
+- The default network shape is VPN-only: the relay binds the active VPN profile and the local network is dropped for hardening. A LAN direct profile is off by default.
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
 
@@ -95,7 +96,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 ## *everyday operations*
 
-`ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The relay keeps running with the same pid and token. A direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation. The record and the two kinds are defined in [specsheet 13](docs/specsheet/13-network-vpn-switching.md). `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
+`ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The default and live record is VPN-only; the LAN profile is opt-in. The relay keeps running with the same pid and token. A direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation. The record and the two kinds are defined in [specsheet 13](docs/specsheet/13-network-vpn-switching.md). `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
 The one-page check, start and stop guide for the relay, its native child and the container is [docs/startup.md](docs/startup.md).
 
@@ -104,7 +105,7 @@ Config, token, state, asks, forms, journal and log live in one relay folder. Onl
 
 ## *firewall*
 
-Windows raises its firewall prompt when the relay's edge binds a private interface address and no inbound rule names the exe. Allow writes a per-program allow for every source on the checked profiles; Cancel or close writes a Block rule that overrides the VPN client's peer allowance and cuts the phone path. The project writes neither, and a switch does not. Leave the prompt unanswered, or delete either set with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"` in an elevated shell; the listener does not move, and the next direct bind after a delete asks again. The tightest rule, if one is used, is program, TCP 8810, the phone's exact address and the VPN adapter on Windows or Linux; a LAN direct profile admits LAN peers to the token-gated port, and a proxy profile opens no interface listener and never prompts. The full behaviour, the Windows and Linux commands, and the hardware and third-party firewall notes are in [docs/firewall.md](docs/firewall.md). The standard is [specsheet 14](docs/specsheet/14-security-firewall.md).
+The default deployment is VPN-only: the active VPN profile is the only inbound path, and the local network is dropped for hardening; a LAN direct profile is off by default. Any private VPN that gives the host an address or a forwarder works; a mesh is not required. Windows raises its firewall prompt when the relay's edge binds a private interface address and no inbound rule names the exe. Allow writes a per-program allow for every source on the checked profiles; Cancel or close writes a Block rule that overrides the VPN client's peer allowance and cuts the phone path. The project writes neither, and a switch does not. Leave the prompt unanswered, or delete either set with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"` in an elevated shell; the listener does not move, and the next direct bind after a delete asks again. The tightest rule, if one is used, is program, TCP 8810, the phone's exact address and the VPN adapter on Windows or Linux; a LAN direct profile admits LAN peers to the token-gated port, and a proxy profile opens no interface listener and never prompts. The full behaviour, the Windows and Linux commands, and the hardware and third-party firewall notes are in [docs/firewall.md](docs/firewall.md). The standard is [specsheet 14](docs/specsheet/14-security-firewall.md).
 
 
 ## *development*

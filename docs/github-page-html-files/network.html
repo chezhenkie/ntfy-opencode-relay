@@ -332,7 +332,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 ping &lt;host-private-ip&gt;</code></pre>
 <pre><code class="language-bash">ip addr
 ping &lt;host-private-ip&gt;</code></pre>
-<p>No public address, port forward, or third-party relay is needed. Nothing in this chapter exposes the server outside the private network.</p>
+<p>No public address, port forward, or third-party relay is needed. Nothing in this chapter exposes the server outside the private network. The default profile is VPN-only; the local network is not a path unless a LAN profile is added and active.</p>
 <h2><span class="num">2</span>4.2 Native root: the direct edge</h2>
 <div class="rule"></div>
 <p>A native root runs ntfy on <code>127.0.0.1:8811</code> and the relay front on a loopback listener, normally <code>[::1]:8810</code> on Windows or <code>127.0.0.1:8810</code> on Linux. The front is the edge:</p>

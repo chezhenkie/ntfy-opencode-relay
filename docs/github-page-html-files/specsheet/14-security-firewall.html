@@ -362,7 +362,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <ul>
 <li>Direct VPN: the listener is the VPN interface address; only peers that can route to it reach the port, and the tight rule narrows to the phone. The token gates reads and writes, the front caps connections at 256, and health is anonymous.</li>
-<li>Direct LAN: the OS blocks inbound by default on a Public profile. With an allow rule, every LAN peer that can reach the host is admitted to the token-gated port while the LAN profile is active, with or without the VPN. That is the exposure the rule buys; the LAN profile is optional and a proxy profile is the guaranteed path.</li>
+<li>Direct LAN: the OS blocks inbound by default on a Public profile. With an allow rule, every LAN peer that can reach the host is admitted to the token-gated port while the LAN profile is active, with or without the VPN. That is the exposure the rule buys; the default record is VPN-only, the LAN profile is opt-in, and a proxy profile is the guaranteed path.</li>
 <li>Proxy: no interface listener; the client&#39;s forwarder owns the private path and its own allowance; the relay stays on loopback.</li>
 <li>Loopback: the OS does not filter it; local users on the host can reach the front.</li>
 <li>No public exposure, no wildcard bind, no port forward, no internet-facing direct listener.</li>

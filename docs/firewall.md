@@ -1,6 +1,6 @@
 # Firewall and the relay
 
-The relay opens one inbound path: the edge binds the active direct profile's interface address on the profile port and forwards to the loopback front; a proxy profile opens no interface listener. The project writes no firewall rule and a switch never elevates. This chapter covers the Windows prompt, the tightest rule a user can add on Windows or Linux, and what each choice exposes. The design record is [specsheet 13](specsheet/13-network-vpn-switching.md); auth is [specsheet 11](specsheet/11-auth-bootstrap.md); the host firewall standard is [specsheet 14](specsheet/14-security-firewall.md).
+The relay opens one inbound path: the edge binds the active direct profile's interface address on the profile port and forwards to the loopback front; a proxy profile opens no interface listener. The default deployment is VPN-only: the active VPN profile is the only inbound path, and the local network is dropped for hardening; a LAN direct profile is off by default. Any private VPN that gives the host an address or a forwarder works; a mesh is not required. The project writes no firewall rule and a switch never elevates. This chapter covers the Windows prompt, the tightest rule a user can add on Windows or Linux, and what each choice exposes. The design record is [specsheet 13](specsheet/13-network-vpn-switching.md); auth is [specsheet 11](specsheet/11-auth-bootstrap.md); the host firewall standard is [specsheet 14](specsheet/14-security-firewall.md).
 
 ## The Windows prompt
 

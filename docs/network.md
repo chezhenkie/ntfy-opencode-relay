@@ -18,7 +18,7 @@ ip addr
 ping <host-private-ip>
 ```
 
-No public address, port forward, or third-party relay is needed. Nothing in this chapter exposes the server outside the private network.
+No public address, port forward, or third-party relay is needed. Nothing in this chapter exposes the server outside the private network. The default profile is VPN-only; the local network is not a path unless a LAN profile is added and active.
 
 ## 4.2 Native root: the direct edge
 

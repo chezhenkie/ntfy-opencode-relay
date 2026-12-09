@@ -44,7 +44,7 @@ The rule is per network. A changed phone address or another VPN adapter needs it
 ## Exposure
 
 - Direct VPN: the listener is the VPN interface address; only peers that can route to it reach the port, and the tight rule narrows to the phone. The token gates reads and writes, the front caps connections at 256, and health is anonymous.
-- Direct LAN: the OS blocks inbound by default on a Public profile. With an allow rule, every LAN peer that can reach the host is admitted to the token-gated port while the LAN profile is active, with or without the VPN. That is the exposure the rule buys; the LAN profile is optional and a proxy profile is the guaranteed path.
+- Direct LAN: the OS blocks inbound by default on a Public profile. With an allow rule, every LAN peer that can reach the host is admitted to the token-gated port while the LAN profile is active, with or without the VPN. That is the exposure the rule buys; the default record is VPN-only, the LAN profile is opt-in, and a proxy profile is the guaranteed path.
 - Proxy: no interface listener; the client's forwarder owns the private path and its own allowance; the relay stays on loopback.
 - Loopback: the OS does not filter it; local users on the host can reach the front.
 - No public exposure, no wildcard bind, no port forward, no internet-facing direct listener.
