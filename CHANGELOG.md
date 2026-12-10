@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.9
+
+### Changes
+
+* The control endpoint gained the bridge lane: `POST /v1/bridge` (bridge-to-agent only, delivery through the prompt path), `POST /v1/bridge/reply` (agent-to-bridge only, queue only), `GET /v1/bridge/inbox` and `POST /v1/bridge/ack`, on the existing loopback listener and endpoint token, with a per-route 1 MiB body cap on the lane POST routes and 16 KiB unchanged elsewhere. Envelopes carry originator-generated 16-hex ids with `kind` and reply pointers validated by the relay and `action`/`args` passed unchanged; the inbox is in-memory until ack or relay restart. `stats` gained `frontAsleep`. The lane carries no hash fields in this build, and no wake producer is wired yet.
+
 ## 0.7.8
 
 ### Changes
