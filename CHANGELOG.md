@@ -10,7 +10,7 @@
 
 * `v0.7.9` at `c66f1c8`, eight assets; `v0.7.8` and its remote tag removed. Release workflow run `48527877166` passed; an earlier dispatch was cancelled at the test step before any publish.
 * 897 workspace tests passed on Linux, one ignored; deploy 102; fmt and clippy pass. A scratch lane smoke against real OpenCode passed before the release.
-* Live install: the seven checksummed assets match `SHA256SUMS`, the four executables are hash-equal to the Windows archive and the relay is PE subsystem 2. `ntfy-deploy status` exits 0, health answers 200, the live lane checks pass (stats `frontAsleep`, queue, duplicate `409`, ack, refusals) with the inbox empty after, smoke passes 10/10 and front 2/2, each with cleanup left=0. A clean stop and start cycle through `ntfy-admin stop` and `ensure` returned phase ready on a new pid with health 200 and a passing lane queue and ack check.
+* Live install: the seven checksummed assets match `SHA256SUMS`, the four executables are hash-equal to the Windows archive and the relay is PE subsystem 2. `ntfy-deploy status` exits 0, health answers 200, the live lane checks pass (stats `frontAsleep`, queue, duplicate `409`, ack, refusals) with the inbox empty after, smoke passes 10/10 and front 2/2, each with cleanup left=0. A clean stop and start cycle through `ntfy-admin stop` and `ensure` returned phase ready on a new pid with health 200 and a passing lane queue and ack check. A phone message after the restart was accepted on the project topic and prompted the routed session, with no ack failure logged.
 
 ## 0.7.8
 
