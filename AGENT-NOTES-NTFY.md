@@ -122,7 +122,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 14. Releases and the public surface
 
-- Version 0.7.8 is the published release and the next cut is a patch. Patches only after 0.7.0. `release` bumps the patch by default and takes an optional version input; it refuses a ref other than `refs/heads/main`, runs `cargo test --locked`, builds three targets and the image, commits, tags, publishes one release and deletes the previous one. A change reaches the live path only by replacing the binary in the root; 0.7.8 is published and installed live.
+- Version 0.7.9 is the published release and the next cut is a patch. Patches only after 0.7.0. `release` bumps the patch by default and takes an optional version input; it refuses a ref other than `refs/heads/main`, runs `cargo test --locked`, builds three targets and the image, commits, tags, publishes one release and deletes the previous one. A change reaches the live path only by replacing the binary in the root; 0.7.9 is published and installed live.
 - Actions are pinned to SHAs and `npm run pins` fails on an unpinned `uses:`. `tools/stage-release.sh <version> <ntfy>` builds the three archives plus the pin archive; `verify-release.sh` checks members and checksums. Each archive carries `native/<upstream archive>` and `native/LICENSE-ntfy`.
 - `npm run site` converts `docs/` and `docs/specsheet/` and keeps `docs/index.html`. Every tracked markdown is ASCII and every relative link resolves. `npm run links` and `npm run secrets` pass before a commit.
 - Workspace tests pass on Linux, deploy tests pass, fmt and clippy pass, and Windows debug builds of the four executables pass.

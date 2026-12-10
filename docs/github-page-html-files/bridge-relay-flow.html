@@ -289,14 +289,14 @@
 
   <!-- Page copy: replace the title and subtitle. -->
   <h1>bridge mode, relay and opencode</h1>
-  <p class="sub">The phone reaches the relay over ntfy. The relay is the command and control for the phone and the bridge mode, and the bridge mode lets the user's own management software control the relay service and, in the proposed control line, send JSON over REST to have the relay execute its wishes on OpenCode and return the result.</p>
+  <p class="sub">The phone reaches the relay over ntfy. The relay is the command and control for the phone and the bridge mode, and the bridge mode lets the user's own management software control the relay service and, through the local control line, send JSON over REST to have the relay execute its wishes on OpenCode and return the result.</p>
 
   <section>
     <div class="head">
-      <h2>now: bridge mode reads, relay routes</h2>
+      <h2>before: bridge mode reads, relay routes</h2>
     </div>
-    <p class="note">The relay holds the ntfy token and the OpenCode client. The bridge mode starts and stops the relay and reads its files; it holds no ntfy token and no OpenCode client. The endpoint file carries the pid, port and per-process token, which is the manager's credential for the proposed control line.</p>
-    <svg viewBox="0 0 1040 600" role="img" aria-label="Current map: the phone publishes to the front and edge, ntfy runs as the relay child, the relay calls OpenCode and publishes turns, MCP publishes files, and the bridge mode reads the relay root files and the endpoint token">
+    <p class="note">The relay holds the ntfy token and the OpenCode client. The bridge mode starts and stops the relay and reads its files; it holds no ntfy token and no OpenCode client. The endpoint file carries the pid, port and per-process token, which is the manager's credential for the control line in the next map.</p>
+    <svg viewBox="0 0 1040 600" role="img" aria-label="Previous map: the phone publishes to the front and edge, ntfy runs as the relay child, the relay calls OpenCode and publishes turns, MCP publishes files, and the bridge mode reads the relay root files and the endpoint token">
       <defs>
         <marker id="nowHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -396,10 +396,10 @@
 
   <section>
     <div class="head">
-      <h2>not adopted: bridge mode commands through the relay</h2>
+      <h2>now: bridge mode commands through the relay</h2>
     </div>
-    <p class="note">The relay keeps the token and the publisher role; one local REST channel carries the bridge mode's prompt, reply and stats and the relay's wake, both ways. The channel is proposed.</p>
-    <svg viewBox="0 0 1040 600" role="img" aria-label="Proposed map: the same relay topology with one two-way REST channel between the bridge mode and the relay, while the bridge mode still reads the relay root files">
+    <p class="note">The relay keeps the token and the publisher role; one local REST channel carries the bridge mode's sessions, prompt, reply, stats and wake and the bridge lane, both ways. The channel is implemented and live in 0.7.9.</p>
+    <svg viewBox="0 0 1040 600" role="img" aria-label="Current map: the same relay topology with one two-way REST channel between the bridge mode and the relay, while the bridge mode still reads the relay root files">
       <defs>
         <marker id="nextHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -462,9 +462,9 @@
       <text class="d" x="856" y="444">external manager</text>
       <text class="d" x="856" y="459">same host</text>
       <text class="d" x="856" y="474">run; stop: ntfy-admin</text>
-      <text class="d" x="856" y="489">rest: prompt, reply</text>
-      <text class="d" x="856" y="504">stats: sessions, queue</text>
-      <text class="d" x="856" y="519">wake: same channel</text>
+      <text class="d" x="856" y="489">rest: sessions, prompt, reply</text>
+      <text class="d" x="856" y="504">stats: queue, frontAsleep</text>
+      <text class="d" x="856" y="519">wake + lane: REST</text>
       <text class="d" x="856" y="534">reads the relay files</text>
 
       <line class="arrow" x1="220" y1="95" x2="272" y2="95" marker-end="url(#nextHead)"/>
@@ -588,9 +588,9 @@
       <text class="d" x="856" y="590">external manager</text>
       <text class="d" x="856" y="610">same host</text>
       <text class="d" x="856" y="630">run; stop: ntfy-admin</text>
-      <text class="d" x="856" y="650">rest: prompt, reply</text>
-      <text class="d" x="856" y="670">stats: sessions, queue</text>
-      <text class="d" x="856" y="690">wake: same channel</text>
+      <text class="d" x="856" y="650">rest: sessions, prompt, reply</text>
+      <text class="d" x="856" y="670">stats: queue, frontAsleep</text>
+      <text class="d" x="856" y="690">wake + lane: REST</text>
       <text class="d" x="856" y="710">reads the relay files</text>
 
       <line class="arrow" x1="428" y1="265" x2="492" y2="265" marker-end="url(#zoomHead)"/>
@@ -690,8 +690,8 @@
         <tr>
           <td style="padding:8px 10px 8px 0;white-space:nowrap">bridge mode to relay control</td>
           <td style="padding:8px 10px 8px 0">HTTP JSON</td>
-          <td style="padding:8px 10px 8px 0">REST with bearer, both ways; prompt, reply, stats, wake &lt;id&gt;</td>
-          <td style="padding:8px 0">proposed</td>
+          <td style="padding:8px 10px 8px 0">REST with bearer, both ways; sessions, prompt, reply, stats, wake, bridge lane</td>
+          <td style="padding:8px 0">now</td>
         </tr>
       </tbody>
     </table>
