@@ -214,6 +214,48 @@ pub struct WakeAckData {
     pub acked: bool,
 }
 
+/// Bridge-lane target. `session` null routes exactly like a prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BridgeTarget {
+    pub project: String,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+/// One bridge-lane envelope. The relay validates the id, kind, reply pointer,
+/// bridge prefix and target, and passes `action` and `args` unchanged. The
+/// originator generates `id`; a response names the entry it answers in `reply`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BridgeEnvelope {
+    pub v: u32,
+    pub id: String,
+    pub kind: String,
+    pub bridge: String,
+    pub target: BridgeTarget,
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub args: serde_json::Value,
+    #[serde(default)]
+    pub reply: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BridgeIdData {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BridgeInboxData {
+    pub inbox: Vec<BridgeEnvelope>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BridgeAckData {
+    pub id: String,
+    pub acked: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TargetData {
     pub topic: String,
@@ -231,6 +273,8 @@ pub struct StatsData {
     pub queue: usize,
     #[serde(rename = "lastEventAge")]
     pub last_event_age: i64,
+    #[serde(rename = "frontAsleep")]
+    pub front_asleep: bool,
     pub topics: Vec<String>,
     pub targets: Vec<TargetData>,
     pub asks: Vec<AskData>,

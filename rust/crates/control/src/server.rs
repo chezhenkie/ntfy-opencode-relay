@@ -15,6 +15,9 @@ use crate::types::{error_json, ok_json, ErrorCode};
 
 pub const HEADER_LIMIT: usize = 8 * 1024;
 pub const BODY_LIMIT: usize = 16 * 1024;
+/// Per-route body cap for the bridge-lane POST routes only. Every other
+/// control route keeps `BODY_LIMIT`.
+pub const BRIDGE_BODY_LIMIT: usize = 1024 * 1024;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// Concurrent request workers. A stalled client occupies one worker, never
@@ -203,10 +206,11 @@ fn read_request_by(
     if !bearer_matches(head.authorization.as_deref(), token) {
         return Err(Response::error(ErrorCode::Unauthorized, "unauthorized"));
     }
-    if head.content_length > BODY_LIMIT {
+    let limit = body_limit_for(&head.method, &head.path);
+    if head.content_length > limit {
         return Err(Response::error(
             ErrorCode::Invalid,
-            "body exceeds the 16384 byte cap",
+            &format!("body exceeds the {limit} byte cap"),
         ));
     }
     let body = read_body(stream, head.content_length, deadline, leftover)?;
@@ -215,6 +219,14 @@ fn read_request_by(
         path: head.path,
         body,
     })
+}
+
+fn body_limit_for(method: &str, path: &str) -> usize {
+    if method == "POST" && matches!(path, "/v1/bridge" | "/v1/bridge/reply" | "/v1/bridge/ack") {
+        BRIDGE_BODY_LIMIT
+    } else {
+        BODY_LIMIT
+    }
 }
 
 fn parse_head(raw: &[u8]) -> Result<Head, Response> {
@@ -628,6 +640,32 @@ mod tests {
             &authorized(&format!(
                 "POST /v1/topics/add HTTP/1.1\r\nHost: 127.0.0.1\r\nAUTH\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{over}",
                 BODY_LIMIT + 1
+            )),
+        );
+        assert!(rejected.starts_with("HTTP/1.1 400"), "{rejected}");
+        assert_eq!(handled(&recorder), 1);
+    }
+
+    #[test]
+    fn the_bridge_lane_post_cap_is_one_mib_and_other_routes_keep_sixteen_kib() {
+        let (server, recorder, _root) = started("bridge-cap");
+        let lane_body = "a".repeat(BODY_LIMIT + 1);
+        let accepted = raw(
+            server.port(),
+            &authorized(&format!(
+                "POST /v1/bridge/reply HTTP/1.1\r\nHost: 127.0.0.1\r\nAUTH\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{lane_body}",
+                BODY_LIMIT + 1
+            )),
+        );
+        assert!(accepted.starts_with("HTTP/1.1 200"), "{accepted}");
+        assert_eq!(handled(&recorder), 1);
+
+        let over_lane = "a".repeat(BRIDGE_BODY_LIMIT + 1);
+        let rejected = raw(
+            server.port(),
+            &authorized(&format!(
+                "POST /v1/bridge HTTP/1.1\r\nHost: 127.0.0.1\r\nAUTH\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{over_lane}",
+                BRIDGE_BODY_LIMIT + 1
             )),
         );
         assert!(rejected.starts_with("HTTP/1.1 400"), "{rejected}");

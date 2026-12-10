@@ -14,8 +14,8 @@ use ntfy_relay_control::policy::{self, PolicyError};
 use ntfy_relay_control::runtime::{new_token, ControlFile};
 use ntfy_relay_control::server::{Handler, Request, Response, Server};
 use ntfy_relay_control::types::{
-    ErrorCode, Mode, ModePlanData, ModeRequest, PathRequest, PromptRequest, ReplyRequest,
-    TopicsData, WakeAckRequest, WakeData,
+    BridgeEnvelope, ErrorCode, Mode, ModePlanData, ModeRequest, PathRequest, PromptRequest,
+    ReplyRequest, TopicsData, WakeAckRequest, WakeData,
 };
 use ntfy_relay_core::adapter::PermissionDecision;
 use ntfy_relay_core::config::Config;
@@ -63,6 +63,19 @@ pub enum ControlCall {
     Stats(mpsc::Sender<Response>),
     Wake(mpsc::Sender<Response>),
     WakeAck {
+        id: String,
+        reply: mpsc::Sender<Response>,
+    },
+    Bridge {
+        envelope: BridgeEnvelope,
+        reply: mpsc::Sender<Response>,
+    },
+    BridgeQueue {
+        envelope: BridgeEnvelope,
+        reply: mpsc::Sender<Response>,
+    },
+    BridgeInbox(mpsc::Sender<Response>),
+    BridgeAck {
         id: String,
         reply: mpsc::Sender<Response>,
     },
@@ -219,6 +232,37 @@ impl AppHandler {
         let id = request.id.trim().to_string();
         self.ask(move |reply| ControlCall::WakeAck { id, reply })
     }
+
+    fn bridge_deliver(&self, body: &[u8]) -> Response {
+        let envelope = match parse_bridge_envelope(body) {
+            Ok(envelope) => envelope,
+            Err(error) => return error,
+        };
+        self.ask_timeout(
+            move |reply| ControlCall::Bridge { envelope, reply },
+            OPENCODE_REPLY_TIMEOUT,
+        )
+    }
+
+    fn bridge_queue(&self, body: &[u8]) -> Response {
+        let envelope = match parse_bridge_envelope(body) {
+            Ok(envelope) => envelope,
+            Err(error) => return error,
+        };
+        self.ask(move |reply| ControlCall::BridgeQueue { envelope, reply })
+    }
+
+    fn bridge_ack(&self, body: &[u8]) -> Response {
+        let request: WakeAckRequest = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(_) => return Response::error(ErrorCode::Invalid, "body must be {\"id\":\"<id>\"}"),
+        };
+        if request.id.trim().is_empty() {
+            return Response::error(ErrorCode::Invalid, "body must be {\"id\":\"<id>\"}");
+        }
+        let id = request.id.trim().to_string();
+        self.ask(move |reply| ControlCall::BridgeAck { id, reply })
+    }
 }
 
 /// The reply decisions the control line accepts: the OpenCode labels, plus
@@ -230,6 +274,64 @@ fn parse_decision(value: &str) -> Option<PermissionDecision> {
         "reject" | "deny" => Some(PermissionDecision::Reject),
         _ => None,
     }
+}
+
+fn is_envelope_id(value: &str) -> bool {
+    value.len() == 16
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// Parses and validates one bridge-lane envelope. The relay checks the id,
+/// kind, reply pointer, bridge prefix and target, and passes `action` and
+/// `args` unchanged. Envelope content is never logged.
+fn parse_bridge_envelope(body: &[u8]) -> Result<BridgeEnvelope, Response> {
+    let invalid = |message: &str| Response::error(ErrorCode::Invalid, message);
+    let envelope: BridgeEnvelope =
+        serde_json::from_slice(body).map_err(|_| invalid("body must be a bridge envelope"))?;
+    if envelope.v != 1 {
+        return Err(invalid("bridge envelope v must be 1"));
+    }
+    if !is_envelope_id(&envelope.id) {
+        return Err(invalid(
+            "bridge envelope id must be 16 lowercase hex characters",
+        ));
+    }
+    if envelope.kind != "request" && envelope.kind != "response" {
+        return Err(invalid("bridge envelope kind must be request or response"));
+    }
+    match (envelope.kind.as_str(), &envelope.reply) {
+        ("request", Some(_)) => {
+            return Err(invalid("a request envelope has no reply pointer"));
+        }
+        ("response", None) => {
+            return Err(invalid("a response envelope needs a reply pointer"));
+        }
+        ("response", Some(reply)) if !is_envelope_id(reply) => {
+            return Err(invalid(
+                "bridge envelope reply must be 16 lowercase hex characters",
+            ));
+        }
+        _ => {}
+    }
+    if !envelope.bridge.starts_with("bridge") {
+        return Err(invalid("bridge envelope bridge must start with bridge"));
+    }
+    if envelope.target.project.trim().is_empty() {
+        return Err(invalid("bridge envelope target project is required"));
+    }
+    if envelope
+        .target
+        .session
+        .as_deref()
+        .is_some_and(|session| session.trim().is_empty())
+    {
+        return Err(invalid(
+            "bridge envelope target session must be an id or null",
+        ));
+    }
+    Ok(envelope)
 }
 
 impl Handler for AppHandler {
@@ -249,6 +351,10 @@ impl Handler for AppHandler {
                 | "/v1/stats"
                 | "/v1/wake"
                 | "/v1/wake/ack"
+                | "/v1/bridge"
+                | "/v1/bridge/inbox"
+                | "/v1/bridge/ack"
+                | "/v1/bridge/reply"
         );
         if !known {
             return Response::error(ErrorCode::NotFound, "unknown path");
@@ -268,6 +374,10 @@ impl Handler for AppHandler {
             ("GET", "/v1/stats") => self.ask(ControlCall::Stats),
             ("GET", "/v1/wake") => self.ask(ControlCall::Wake),
             ("POST", "/v1/wake/ack") => self.wake_ack(&request.body),
+            ("POST", "/v1/bridge") => self.bridge_deliver(&request.body),
+            ("GET", "/v1/bridge/inbox") => self.ask(ControlCall::BridgeInbox),
+            ("POST", "/v1/bridge/ack") => self.bridge_ack(&request.body),
+            ("POST", "/v1/bridge/reply") => self.bridge_queue(&request.body),
             _ => Response::fail(405, ErrorCode::Invalid, "method not allowed"),
         }
     }
@@ -333,6 +443,55 @@ impl Wakes {
 }
 
 impl Default for Wakes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Pending agent-to-bridge bridge-lane envelopes, oldest first. An entry
+/// stays until the bridge acks it by its own id or the relay process
+/// restarts. A second entry with an id already pending is refused.
+pub struct BridgeInbox {
+    inner: Mutex<Vec<BridgeEnvelope>>,
+}
+
+impl BridgeInbox {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Queues one envelope. False means an entry with its id is already pending.
+    pub fn queue(&self, envelope: BridgeEnvelope) -> bool {
+        let mut pending = self.lock();
+        if pending.iter().any(|entry| entry.id == envelope.id) {
+            return false;
+        }
+        pending.push(envelope);
+        true
+    }
+
+    pub fn pending(&self) -> Vec<BridgeEnvelope> {
+        self.lock().clone()
+    }
+
+    /// Clears one entry by id. False means the id is not pending.
+    pub fn ack(&self, id: &str) -> bool {
+        let mut pending = self.lock();
+        let before = pending.len();
+        pending.retain(|entry| entry.id != id);
+        pending.len() != before
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<BridgeEnvelope>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+}
+
+impl Default for BridgeInbox {
     fn default() -> Self {
         Self::new()
     }
@@ -753,6 +912,10 @@ mod tests {
             ("POST", "/v1/stats"),
             ("POST", "/v1/wake"),
             ("GET", "/v1/wake/ack"),
+            ("GET", "/v1/bridge"),
+            ("POST", "/v1/bridge/inbox"),
+            ("GET", "/v1/bridge/reply"),
+            ("GET", "/v1/bridge/ack"),
         ] {
             let response = run(&handler, method, path, b"").await;
             assert_eq!(response.status, 405, "{method} {path}");
@@ -799,6 +962,59 @@ mod tests {
             seen.lock().unwrap().as_slice(),
             &[("/srv/app".to_string(), "fix it".to_string(), None)]
         );
+    }
+
+    #[tokio::test]
+    async fn invalid_bridge_envelopes_are_refused_before_the_loop() {
+        let handler = plain();
+        for body in [
+            r#"{"v":2,"id":"a1b2c3d4e5f60718","kind":"request","bridge":"bridge:mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":null}"#,
+            r#"{"v":1,"id":"XYZ","kind":"request","bridge":"bridge:mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":null}"#,
+            r#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"response","bridge":"bridge:mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":null}"#,
+            r#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"request","bridge":"bridge:mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":"a1b2c3d4e5f60718"}"#,
+            r#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"request","bridge":"mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":null}"#,
+            r#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"other","bridge":"bridge:mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":null}"#,
+        ] {
+            let response = run(&handler, "POST", "/v1/bridge", body.as_bytes()).await;
+            assert_eq!(response.status, 400, "{body}: {}", response.body);
+        }
+        let queued = run(
+            &handler,
+            "POST",
+            "/v1/bridge/reply",
+            br#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"response","bridge":"bridge:mail","target":{"project":"/srv/app","session":"ses_1"},"action":"read","args":{},"reply":null}"#,
+        )
+        .await;
+        assert_eq!(queued.status, 400, "{}", queued.body);
+    }
+
+    #[test]
+    fn bridge_inbox_queues_oldest_first_and_refuses_a_duplicate_id() {
+        use ntfy_relay_control::types::BridgeTarget;
+        let envelope = |id: &str| BridgeEnvelope {
+            v: 1,
+            id: id.to_string(),
+            kind: "request".to_string(),
+            bridge: "bridge:mail".to_string(),
+            target: BridgeTarget {
+                project: "/srv/app".to_string(),
+                session: Some("ses_1".to_string()),
+            },
+            action: "read".to_string(),
+            args: serde_json::json!({}),
+            reply: None,
+        };
+        let inbox = BridgeInbox::new();
+        let first = envelope("a1b2c3d4e5f60718");
+        assert!(inbox.queue(first.clone()));
+        assert!(!inbox.queue(envelope("a1b2c3d4e5f60718")));
+        assert!(inbox.queue(envelope("b1b2c3d4e5f60718")));
+        let pending = inbox.pending();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[0].id, first.id);
+        assert!(inbox.ack(&first.id));
+        assert!(!inbox.ack(&first.id));
+        assert_eq!(inbox.pending()[0].id, "b1b2c3d4e5f60718");
     }
 
     #[test]

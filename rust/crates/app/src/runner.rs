@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 use ntfy_relay_control::server::Response;
 use ntfy_relay_control::types::{
-    AskData, ErrorCode, FormData, PromptData, PromptRequest, ReplyData, SessionData, SessionsData,
-    StatsData, StatusData, TargetData, WakeAckData, WakesData,
+    AskData, BridgeAckData, BridgeIdData, BridgeInboxData, ErrorCode, FormData, PromptData,
+    PromptRequest, ReplyData, SessionData, SessionsData, StatsData, StatusData, TargetData,
+    WakeAckData, WakesData,
 };
 use ntfy_relay_core::adapter::{
     AdapterError, Delivery, FormApi, NewSession, PermissionApi, PromptFile, SessionApi, TargetSink,
@@ -620,6 +621,9 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
     let control_forms = forms.clone();
     let control_store = store.clone();
     let wakes = Arc::new(control_endpoint::Wakes::new());
+    let bridge_inbox = Arc::new(control_endpoint::BridgeInbox::new());
+    let front_native = native.clone();
+    let front_asleep = move || front_native.as_ref().is_some_and(|native| !native.awake());
 
     let relay = Relay::new(
         config.clone(),
@@ -645,6 +649,8 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         forms: control_forms.as_ref(),
         store: control_store.as_ref(),
         wakes: wakes.as_ref(),
+        bridge_inbox: bridge_inbox.as_ref(),
+        front_asleep: &front_asleep,
         queue: &queue_len,
         last_event: &last_event_at,
         ready: &relay_ready,
@@ -843,13 +849,17 @@ fn refuse_not_ready(call: ControlCall) {
         | ControlCall::Status(reply)
         | ControlCall::Sessions(reply)
         | ControlCall::Stats(reply)
-        | ControlCall::Wake(reply) => reply,
+        | ControlCall::Wake(reply)
+        | ControlCall::BridgeInbox(reply) => reply,
         ControlCall::Add { reply, .. }
         | ControlCall::Remove { reply, .. }
         | ControlCall::Prompt { reply, .. }
         | ControlCall::ReplyPermission { reply, .. }
         | ControlCall::ReplyForm { reply, .. }
-        | ControlCall::WakeAck { reply, .. } => reply,
+        | ControlCall::WakeAck { reply, .. }
+        | ControlCall::Bridge { reply, .. }
+        | ControlCall::BridgeQueue { reply, .. }
+        | ControlCall::BridgeAck { reply, .. } => reply,
         ControlCall::Stop(reply) => reply,
     };
     let _ = reply.send(Response::error(
@@ -1000,6 +1010,8 @@ struct ControlActions<'a> {
     forms: &'a FormStore,
     store: &'a StateStore,
     wakes: &'a control_endpoint::Wakes,
+    bridge_inbox: &'a control_endpoint::BridgeInbox,
+    front_asleep: &'a dyn Fn() -> bool,
     queue: &'a AtomicUsize,
     last_event: &'a AtomicI64,
     ready: &'a AtomicBool,
@@ -1215,6 +1227,7 @@ async fn handle_control_call(
                 },
                 queue: actions.queue.load(Ordering::Relaxed),
                 last_event_age: age,
+                front_asleep: (actions.front_asleep)(),
                 topics: projects.topics(),
                 targets: actions
                     .store
@@ -1268,6 +1281,60 @@ async fn handle_control_call(
                 let _ = reply.send(Response::ok(WakeAckData { id, acked: true }));
             } else {
                 let _ = reply.send(Response::error(ErrorCode::NotFound, "unknown wake id"));
+            }
+            false
+        }
+        ControlCall::Bridge { envelope, reply } => {
+            let id = envelope.id.clone();
+            let request = PromptRequest {
+                project: envelope.target.project.clone(),
+                session: envelope.target.session.clone(),
+                text: serde_json::to_string(&envelope).unwrap_or_default(),
+                files: Vec::new(),
+                create: false,
+            };
+            let response = control_prompt(
+                &request,
+                projects,
+                actions,
+                config.routing.delivery,
+                config.routing.prefer_running,
+                logger,
+            )
+            .await;
+            let response = if response.status == 200 {
+                Response::ok(BridgeIdData { id })
+            } else {
+                response
+            };
+            let _ = reply.send(response);
+            false
+        }
+        ControlCall::BridgeQueue { envelope, reply } => {
+            let id = envelope.id.clone();
+            if actions.bridge_inbox.queue(envelope) {
+                logger.info(&format!("control bridge queued id={id}"));
+                let _ = reply.send(Response::ok(BridgeIdData { id }));
+            } else {
+                let _ = reply.send(Response::error(
+                    ErrorCode::Conflict,
+                    "bridge inbox id already pending",
+                ));
+            }
+            false
+        }
+        ControlCall::BridgeInbox(reply) => {
+            let _ = reply.send(Response::ok(BridgeInboxData {
+                inbox: actions.bridge_inbox.pending(),
+            }));
+            false
+        }
+        ControlCall::BridgeAck { id, reply } => {
+            if actions.bridge_inbox.ack(&id) {
+                logger.info(&format!("control bridge ack id={id}"));
+                let _ = reply.send(Response::ok(BridgeAckData { id, acked: true }));
+            } else {
+                let _ = reply.send(Response::error(ErrorCode::NotFound, "unknown bridge id"));
             }
             false
         }
@@ -1903,6 +1970,8 @@ mod tests {
         forms: Arc<FormStore>,
         store: Arc<StateStore>,
         wakes: Arc<control_endpoint::Wakes>,
+        bridge_inbox: Arc<control_endpoint::BridgeInbox>,
+        front_asleep_flag: Arc<AtomicBool>,
         queue: AtomicUsize,
         last_event: AtomicI64,
         ready: AtomicBool,
@@ -1960,6 +2029,8 @@ mod tests {
                 forms: Arc::new(forms),
                 store,
                 wakes: Arc::new(control_endpoint::Wakes::new()),
+                bridge_inbox: Arc::new(control_endpoint::BridgeInbox::new()),
+                front_asleep_flag: Arc::new(AtomicBool::new(false)),
                 queue: AtomicUsize::new(0),
                 last_event: AtomicI64::new(0),
                 ready: AtomicBool::new(false),
@@ -1978,6 +2049,8 @@ mod tests {
             let (reply, answer) = std::sync::mpsc::channel();
             // Built from field paths so the mutable config and project map
             // borrows below stay disjoint from these shared ones.
+            let asleep_flag = self.front_asleep_flag.clone();
+            let front_asleep = move || asleep_flag.load(Ordering::Relaxed);
             let actions = ControlActions {
                 adapter: self.adapter_api.as_ref(),
                 permissions: self.permissions.as_ref(),
@@ -1986,6 +2059,8 @@ mod tests {
                 forms: self.forms.as_ref(),
                 store: self.store.as_ref(),
                 wakes: self.wakes.as_ref(),
+                bridge_inbox: self.bridge_inbox.as_ref(),
+                front_asleep: &front_asleep,
                 queue: &self.queue,
                 last_event: &self.last_event,
                 ready: &self.ready,
@@ -2039,6 +2114,27 @@ mod tests {
             text: "fix it".to_string(),
             files: Vec::new(),
             create,
+        }
+    }
+
+    fn bridge_envelope(
+        id: &str,
+        kind: &str,
+        reply: Option<&str>,
+        session: Option<&str>,
+    ) -> ntfy_relay_control::types::BridgeEnvelope {
+        ntfy_relay_control::types::BridgeEnvelope {
+            v: 1,
+            id: id.to_string(),
+            kind: kind.to_string(),
+            bridge: "bridge:mail".to_string(),
+            target: ntfy_relay_control::types::BridgeTarget {
+                project: "proj".to_string(),
+                session: session.map(str::to_string),
+            },
+            action: "read".to_string(),
+            args: serde_json::json!({"folder": "inbox"}),
+            reply: reply.map(str::to_string),
         }
     }
 
@@ -2304,6 +2400,11 @@ mod tests {
         assert_eq!(value["data"]["forms"][0]["title"], "Questions");
         assert_eq!(value["data"]["wakes"][0]["id"], wake.id);
         assert_eq!(value["data"]["wakes"][0]["service"], "svc-a");
+        assert_eq!(value["data"]["frontAsleep"], false);
+        fixture.front_asleep_flag.store(true, Ordering::Relaxed);
+        let asleep = fixture.dispatch(ControlCall::Stats).await;
+        assert_eq!(asleep.status, 200, "{}", asleep.body);
+        assert_eq!(data_of(&asleep)["data"]["frontAsleep"], true);
     }
 
     #[tokio::test]
@@ -2336,6 +2437,106 @@ mod tests {
         assert_eq!(acked.status, 200, "{}", acked.body);
         assert_eq!(data_of(&acked)["data"]["acked"], true);
         assert!(fixture.wakes.pending().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_bridge_request_prompts_the_routed_session() {
+        let mut fixture = ControlFixture::new("bridge-deliver");
+        let envelope = bridge_envelope("a1b2c3d4e5f60718", "request", None, None);
+        let response = fixture
+            .dispatch(|reply| ControlCall::Bridge {
+                envelope: envelope.clone(),
+                reply,
+            })
+            .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        assert_eq!(data_of(&response)["data"]["id"], "a1b2c3d4e5f60718");
+        let prompt_text = {
+            let prompts = fixture.adapter.prompts.lock().unwrap();
+            assert_eq!(prompts.len(), 1);
+            assert_eq!(prompts[0].0, "ses_1");
+            prompts[0].1.clone()
+        };
+        let text: Value = serde_json::from_str(&prompt_text).expect("envelope json");
+        assert_eq!(text["id"], "a1b2c3d4e5f60718");
+        assert_eq!(text["bridge"], "bridge:mail");
+        assert_eq!(text["args"]["folder"], "inbox");
+
+        let child = fixture
+            .dispatch(|reply| ControlCall::Bridge {
+                envelope: bridge_envelope("b1b2c3d4e5f60718", "request", None, Some("ses_child")),
+                reply,
+            })
+            .await;
+        assert_eq!(child.status, 400, "{}", child.body);
+        assert_eq!(fixture.adapter.prompts.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn bridge_queue_inbox_and_ack_round_trip() {
+        let mut fixture = ControlFixture::new("bridge-queue");
+        let request_id = "a1b2c3d4e5f60718";
+        let first = bridge_envelope("b1b2c3d4e5f60718", "request", None, Some("ses_1"));
+        let queued = fixture
+            .dispatch(|reply| ControlCall::BridgeQueue {
+                envelope: first.clone(),
+                reply,
+            })
+            .await;
+        assert_eq!(queued.status, 200, "{}", queued.body);
+        assert_eq!(data_of(&queued)["data"]["id"], "b1b2c3d4e5f60718");
+        assert!(fixture.adapter.prompts.lock().unwrap().is_empty());
+
+        let duplicate = fixture
+            .dispatch(|reply| ControlCall::BridgeQueue {
+                envelope: first,
+                reply,
+            })
+            .await;
+        assert_eq!(duplicate.status, 409, "{}", duplicate.body);
+
+        let response_env = bridge_envelope(
+            "c1b2c3d4e5f60718",
+            "response",
+            Some(request_id),
+            Some("ses_1"),
+        );
+        let queued_response = fixture
+            .dispatch(|reply| ControlCall::BridgeQueue {
+                envelope: response_env,
+                reply,
+            })
+            .await;
+        assert_eq!(queued_response.status, 200, "{}", queued_response.body);
+
+        let listed = fixture.dispatch(ControlCall::BridgeInbox).await;
+        assert_eq!(listed.status, 200, "{}", listed.body);
+        let entries = data_of(&listed)["data"]["inbox"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["id"], "b1b2c3d4e5f60718");
+        assert_eq!(entries[1]["kind"], "response");
+        assert_eq!(entries[1]["reply"], request_id);
+
+        let unknown = fixture
+            .dispatch(|reply| ControlCall::BridgeAck {
+                id: "d1b2c3d4e5f60718".to_string(),
+                reply,
+            })
+            .await;
+        assert_eq!(unknown.status, 404, "{}", unknown.body);
+
+        let acked = fixture
+            .dispatch(|reply| ControlCall::BridgeAck {
+                id: "b1b2c3d4e5f60718".to_string(),
+                reply,
+            })
+            .await;
+        assert_eq!(acked.status, 200, "{}", acked.body);
+        assert_eq!(data_of(&acked)["data"]["acked"], true);
+        assert_eq!(fixture.bridge_inbox.pending().len(), 1);
     }
 
     struct FailingApi;
