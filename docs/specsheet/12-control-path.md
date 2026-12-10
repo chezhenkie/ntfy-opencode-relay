@@ -92,7 +92,7 @@ A permission reply goes to the named session and permission id and removes its a
 
 ### Wake
 
-`GET /v1/wake` answers `{"wakes":[{"id","service","topic","session","at"}]}` with the pending wake records in record order. `POST /v1/wake/ack` with `{"id":"<id>"}` clears one after the manager starts the service; an unknown id is `404 not-found`. Records live in memory for one relay process and are lost on a restart. No relay event records a wake yet, so the list is empty until a producer is wired; a manager polls it on its own tick and there is no second listener.
+`GET /v1/wake` answers `{"wakes":[{"id","service","topic","session","at"}]}` with the pending wake records in record order. `POST /v1/wake/ack` with `{"id":"<id>"}` clears one after the manager starts the service; an unknown id is `404 not-found`. Records live in memory for one relay process and are lost on a restart. No relay event records a wake yet, so the list is empty until a producer is wired; a manager polls it on its own tick and there is no second listener. A bridge-lane ask in the inbox is not a wake record: no producer is wired for lane asks, and none is wired until the bridge records that decision in its own specs, so `GET /v1/wake` stays empty for lane traffic.
 
 ### Bridge lane
 
@@ -105,7 +105,9 @@ Every envelope is `{"v":1,"id":"<16 lowercase hex>","kind":"request|response","b
 - `GET /v1/bridge/inbox` answers `{"inbox":[<envelopes>]}` with the pending agent-to-bridge entries, oldest first. The bridge polls it on its own tick.
 - `POST /v1/bridge/ack` with `{"id":"<id>"}` clears one entry by its own id and answers `{"id":"<id>","acked":true}`; an unknown id is `404 not-found`.
 
-Inbox entries live in relay memory only, modelled on the wake record: an entry stays until the bridge acks it or the relay process restarts, with no expiry timer in the first build, and a restart drops pending entries. Event-feed capture of the agent turn is deferred; the first build return path is the explicit agent tool above. Lane traffic carries no hash fields in the first build: hashing on this endpoint is scoped to buffered bodies up to each route cap and lands as additive envelope fields once the wire pin (field names, algorithm tag, keying) settles, with no streaming path in the lane build.
+Inbox entries live in relay memory only, modelled on the wake record: an entry stays until the bridge acks it or the relay process restarts, with no expiry timer in the first build, and a restart drops pending entries so the originator reissues under a new id. Event-feed capture of the agent turn is deferred; the first build return path is the explicit agent tool above. Lane traffic carries no hash fields in the first build: hashing on this endpoint is scoped to buffered bodies up to each route cap and lands as additive envelope fields once the wire pin (field names, algorithm tag, keying) settles, with no streaming path in the lane build.
+
+Expected traffic includes a spontaneous `bridge:web` request that the bridge-owned agent tool posts to `/v1/bridge/reply` and that the relay queues in the inbox. The bridge polls the inbox and answers through `/v1/bridge`, and interim progress answers may precede the final answer. Interim answers are part of this pattern; they are not abuse, failed retries or phone-lane activity. The relay treats `bridge:web` as an opaque suffix, delivers each envelope through the prompt path, and derives no behaviour from interim answers. No relay change follows from this consumer.
 
 ## CLI
 
@@ -136,5 +138,5 @@ Unit: path policy for equal, inside, containing, `~`, relative, missing, and fil
 
 - The status payload may carry the last log line later; it does not now.
 - A settings endpoint is not defined: `projectRoots` is the only user-owned key, and it is reached through topics.
-- A wake producer is not wired: no relay event records a wake yet, so `GET /v1/wake` answers empty until one is.
+- A wake producer is not wired: no relay event records a wake yet, so `GET /v1/wake` answers empty until one is. Lane asks are not wake records, and no producer is wired for them until the bridge records that decision in its own specs.
 - Hashing fields are not on the endpoint yet: lane and control bodies carry no hash until the wire pin (field names, algorithm tag, keying) settles and the fields land additively. No streaming hash path exists on this endpoint.
