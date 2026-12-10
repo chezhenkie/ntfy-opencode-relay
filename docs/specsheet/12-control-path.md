@@ -1,6 +1,6 @@
 # 12-control-path.md - relay control path
 
-Status: implemented. The crate carries the envelope and error codes, the root policy, the runtime file, the listener, and a blocking client; the daemon serves the endpoint and `ntfy-admin` is the console front end. The network profile request follows `13`; the relay returns the command line and the CLI runs it in the current console. No profile switch needs elevation.
+Status: implemented. The crate carries the envelope and error codes, the root policy, the runtime file, the listener, and a blocking client; the daemon serves the endpoint and `ntfy-admin` is the console front end. The network profile request follows `13`; the relay returns the command line and the CLI runs it in the current console. No profile switch needs elevation. The bridge-mode OpenCode actions below are implemented on the same endpoint; the manager that calls them is user-supplied software in its own project.
 
 ## Why a local endpoint
 
@@ -59,6 +59,41 @@ A write failure is `internal` with the old config intact. The relay logs one lin
 
 `POST /v1/mode/plan` with `{"mode":"tailscale"|"nord"|"lan"}` answers with the validated name, the absolute deploy path, and the command line `ntfy-deploy mode <name>`. The CLI runs the returned deploy path in the current console and shows the phone URL that deploy prints. The switch writes the active profile; no portproxy, host route, firewall rule or elevated shell is involved. The relay never spawns deploy, never runs elevated, and never edits `ntfy-deploy.json`; `10` owns the record and `13` owns the network standard.
 
+## OpenCode actions (bridge mode)
+
+A bridge-mode manager is a client of this endpoint: it reads the endpoint file and token, sends JSON over HTTP, and never holds the ntfy token or calls OpenCode itself. The relay executes through the same adapter and target selection as the phone path. There is no second listener, second publisher, new MCP server or extra binary. The manager client is not part of this repository; these routes are its contract.
+
+`sessions`, `prompt` and `reply` wait up to 35 s for the OpenCode call; every other route keeps 5 s, so a client that sends a prompt needs the longer read timeout. Prompt and reply text is message content and is not logged; log lines carry ids and counts only.
+
+### Sessions
+
+`GET /v1/sessions` answers `{"sessions":[{"id","topic","project","parent","title","updated","viewed","running"}]}` for every discovered project, up to 20 sessions per project, the routing snapshot size. `parent` and `title` are null when absent. A manager picks a session id from this list.
+
+### Prompt
+
+`POST /v1/prompt` with `{"project":"<path>","session":"<id or null>","text":"<text>","files":["<path>"],"create":false}`:
+
+- `project` is a discovered project's canonical path; its topic name also resolves. An undiscovered project is `404 not-found`.
+- A null `session` with `create:false` routes like a phone prompt: pending target, then previous target, then newest activity. A successful prompt stores the last target and clears a one-shot pending target it used.
+- A null `session` with `create:true` creates one session with the adapter agent and model, then prompts it. `create` with a session id is `400 invalid`.
+- A named `session` must be in the project snapshot and must not be a child session: an unknown id is `404 not-found`, a child id is `400 invalid`.
+- Text or at least one file is required. Each file is a host path that must exist as a regular file, or the answer is `400 invalid` naming it; the relay attaches the path as it attaches a saved phone attachment, and `@skill` mentions resolve as on the phone path. The 16 KiB body cap applies to the JSON, not the file bytes.
+- Delivery is the configured routing delivery, queue by default, as for plain phone text. The answer is `{"session","topic","project","created"}`.
+
+### Reply
+
+`POST /v1/reply` takes `{"session":"<id>","permission":"<id>","decision":"once|always|reject"}` or `{"session":"<id>","form":"<id>","text":"<text>"}`. `allow` and `deny` are accepted as aliases for `once` and `reject`. A session and exactly one of the permission or form id are required; a reply without an id is refused.
+
+A permission reply goes to the named session and permission id and removes its ask record when the record is present. A form reply cancels the named form with the text; empty text dismisses it with the standard reason. The answer is `{"kind","session","id","decision","alreadyAnswered"}`. A request already settled on the server answers `ok` with `"alreadyAnswered":true` and clears the record; any other refusal keeps the record.
+
+### Stats
+
+`GET /v1/stats` answers `{"pid","started","phase","queue","lastEventAge","topics","targets","asks","forms","wakes"}`. `phase` is `starting` or `ready`, mirroring the lock. `lastEventAge` is seconds since the last SSE event, or -1 before the first. Each target is `{"topic","session","pending"}` from the stored routing hints. Each ask is `{"session","permission","code","topic","title","pushed"}` and each form is `{"session","form","topic","title","pushed"}`, newest first; a manager takes reply ids from here and never guesses the newest ask. `stats` makes no OpenCode call, so it answers while OpenCode is down, and it carries no message bodies and no file content.
+
+### Wake
+
+`GET /v1/wake` answers `{"wakes":[{"id","service","topic","session","at"}]}` with the pending wake records in record order. `POST /v1/wake/ack` with `{"id":"<id>"}` clears one after the manager starts the service; an unknown id is `404 not-found`. Records live in memory for one relay process and are lost on a restart. No relay event records a wake yet, so the list is empty until a producer is wired; a manager polls it on its own tick and there is no second listener.
+
 ## CLI
 
 `ntfy-admin`, a console exe beside the relay. It talks to the endpoint only, with no config parsing and no second backend:
@@ -74,17 +109,18 @@ ntfy-admin mode <tailscale|nord|lan>
 
 It resolves the install root like the relay: `NTFY_RELAY_HOME`, else the directory that holds the binary. It reads the endpoint file and exits `3` with `no running relay` when the file is missing, the pid is dead, or the port refuses. A `401` means a stale token: the request is sent again once, which re-reads the file. Output is one line per item, no color, and `--json` prints the response envelope unchanged; `mode --json` exits `2`, because the mode switch runs the deploy path in the current console and has no plan-only rendering.
 
-Exit codes: `0` ok, `1` refused or failed, `2` usage, `3` no running relay, `4` platform command failed. `mode` passes the deploy exit code through: 2 invalid record, 3 unhealthy, 4 platform failure. `stop` waits up to 15 s for the pid to exit and reports `still running` otherwise. Plain output uses `root:`, `topic:`, `pid:`, `started:`, `mode:`, `deploy:`, and `command:` lines. A rejected request prints `FAIL <code>: <message>` on stderr.
+Exit codes: `0` ok, `1` refused or failed, `2` usage, `3` no running relay, `4` platform command failed. `mode` passes the deploy exit code through: 2 invalid record, 3 unhealthy, 4 platform failure. `stop` waits up to 15 s for the pid to exit and reports `still running` otherwise. Plain output uses `root:`, `topic:`, `pid:`, `started:`, `mode:`, `deploy:`, and `command:` lines. A rejected request prints `FAIL <code>: <message>` on stderr. `ntfy-admin` wraps topics, status, stop and mode only; the OpenCode actions are called by a manager client, or by curl with the endpoint token.
 
 ## Crate
 
-`control` is a library shared by the daemon and the CLI: request and response types, the path policy, the runtime file, the pid liveness check, the token check, the listener, and a small blocking client. It adds no binary and depends on `core` for config types. `server` owns the socket, the framing, the caps, and the bearer check; `app` injects the config write and the discovery trigger through a call channel, so the endpoint holds no policy of its own. `admin` is the binary: argument parsing, one request per command, and one line per item.
+`control` is a library shared by the daemon and the CLI: request and response types, the path policy, the runtime file, the pid liveness check, the token check, the listener, and a small blocking client. It adds no binary and depends on `core` for config types. `server` owns the socket, the framing, the caps, and the bearer check; `app` injects the config write and the discovery trigger through a call channel, so the endpoint holds no policy of its own. `app` routes the OpenCode actions to the adapter and the ask and form registries the phone path uses, and owns the wake record. `admin` is the binary: argument parsing, one request per command, and one line per item.
 
 ## Tests
 
-Unit: path policy for equal, inside, containing, `~`, relative, missing, and file paths with the Windows case rule; envelope and error mapping; token compare and header parsing; endpoint file write, stale file, and `0600` on Unix; pid liveness. Integration: a listener on port `0` with a fake handler, one request per connection, `401` on a wrong token, and the 16 KiB body cap. The app adds the routing table, the mode plan, the root edit, and the atomic config write; `admin` adds argument parsing, the response rendering, the 401 retry, the stop wait, and the mode run over a fake endpoint.
+Unit: path policy for equal, inside, containing, `~`, relative, missing, and file paths with the Windows case rule; envelope and error mapping; token compare and header parsing; endpoint file write, stale file, and `0600` on Unix; pid liveness. Integration: a listener on port `0` with a fake handler, one request per connection, `401` on a wrong token, and the 16 KiB body cap. The app adds the routing table, the mode plan, the root edit, and the atomic config write; `admin` adds argument parsing, the response rendering, the 401 retry, the stop wait, and the mode run over a fake endpoint. The OpenCode actions are covered in `app` with a fake adapter: the sessions list, routed, explicit and create prompts, child and unknown session refusals, permission and form replies by id including settled outcomes, the stats shape, the wake poll and ack, invalid bodies at the handler, and refusal while the relay waits for its token.
 
 ## Open
 
 - The status payload may carry the last log line later; it does not now.
 - A settings endpoint is not defined: `projectRoots` is the only user-owned key, and it is reached through topics.
+- A wake producer is not wired: no relay event records a wake yet, so `GET /v1/wake` answers empty until one is.

@@ -98,6 +98,146 @@ pub struct ModePlanData {
     pub command: Vec<String>,
 }
 
+/// `POST /v1/prompt` body. `project` is a discovered project path (its topic
+/// also resolves); a null `session` routes like a phone prompt, or creates a
+/// session when `create` is set. `files` are host paths the relay attaches.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PromptRequest {
+    pub project: String,
+    #[serde(default)]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub create: bool,
+}
+
+/// `POST /v1/reply` body. Exactly one of `permission` (with `decision`) or
+/// `form` (with free `text`) is set, and `session` names its session.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+pub struct ReplyRequest {
+    #[serde(default)]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub permission: Option<String>,
+    #[serde(default)]
+    pub form: Option<String>,
+    #[serde(default)]
+    pub decision: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+/// `POST /v1/wake/ack` body.
+#[derive(Debug, Deserialize)]
+pub struct WakeAckRequest {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionData {
+    pub id: String,
+    pub topic: String,
+    pub project: String,
+    pub parent: Option<String>,
+    pub title: Option<String>,
+    pub updated: i64,
+    pub viewed: i64,
+    pub running: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionsData {
+    pub sessions: Vec<SessionData>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptData {
+    pub session: String,
+    pub topic: String,
+    pub project: String,
+    pub created: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyData {
+    /// `permission` or `form`.
+    pub kind: String,
+    pub session: String,
+    /// The permission id or the form id the reply named.
+    pub id: String,
+    pub decision: Option<String>,
+    pub already_answered: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskData {
+    pub session: String,
+    pub permission: String,
+    pub code: String,
+    pub topic: String,
+    pub title: String,
+    pub pushed: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormData {
+    pub session: String,
+    pub form: String,
+    pub topic: String,
+    pub title: String,
+    pub pushed: i64,
+}
+
+/// One pending wake a manager polls on `GET /v1/wake` and clears with
+/// `POST /v1/wake/ack` after it starts the service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WakeData {
+    pub id: String,
+    pub service: Option<String>,
+    pub topic: Option<String>,
+    pub session: Option<String>,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WakesData {
+    pub wakes: Vec<WakeData>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WakeAckData {
+    pub id: String,
+    pub acked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetData {
+    pub topic: String,
+    pub session: Option<String>,
+    pub pending: Option<String>,
+}
+
+/// `GET /v1/stats` body: the machine-readable read for a control client. It
+/// carries ids and counts only, never message bodies or file content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatsData {
+    pub pid: u32,
+    pub started: String,
+    pub phase: String,
+    pub queue: usize,
+    #[serde(rename = "lastEventAge")]
+    pub last_event_age: i64,
+    pub topics: Vec<String>,
+    pub targets: Vec<TargetData>,
+    pub asks: Vec<AskData>,
+    pub forms: Vec<FormData>,
+    pub wakes: Vec<WakeData>,
+}
+
 /// One success body, ready to write as an HTTP response.
 pub fn ok_json<T: Serialize>(data: T) -> (u16, String) {
     (
@@ -160,5 +300,30 @@ mod tests {
         assert_eq!(value["ok"], false);
         assert_eq!(value["error"]["code"], "covered");
         assert_eq!(value["error"]["message"], "inside a root");
+    }
+
+    #[test]
+    fn a_prompt_body_defaults_the_optional_fields() {
+        let request: PromptRequest =
+            serde_json::from_str(r#"{"project":"/srv/app"}"#).expect("prompt body");
+        assert_eq!(request.project, "/srv/app");
+        assert_eq!(request.session, None);
+        assert_eq!(request.text, "");
+        assert!(request.files.is_empty());
+        assert!(!request.create);
+    }
+
+    #[test]
+    fn a_reply_answer_uses_camel_case() {
+        let (_, body) = ok_json(ReplyData {
+            kind: "permission".to_string(),
+            session: "ses_1".to_string(),
+            id: "per_1".to_string(),
+            decision: Some("once".to_string()),
+            already_answered: true,
+        });
+        let value: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(value["data"]["alreadyAnswered"], true);
+        assert_eq!(value["data"]["decision"], "once");
     }
 }

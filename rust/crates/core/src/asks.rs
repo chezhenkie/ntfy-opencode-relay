@@ -361,6 +361,19 @@ impl AskStore {
         self.lock().asks.len()
     }
 
+    /// Every live record, newest pushed first. The control `stats` read uses
+    /// this; the phone path resolves through `resolve` instead.
+    pub fn pending(&self) -> Vec<Ask> {
+        let mut asks = self.lock().asks.clone();
+        asks.sort_by(|left, right| {
+            right
+                .pushed
+                .cmp(&left.pushed)
+                .then_with(|| left.request.cmp(&right.request))
+        });
+        asks
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner
             .lock()

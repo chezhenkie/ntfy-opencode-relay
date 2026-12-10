@@ -84,12 +84,37 @@ pub async fn apply_form_reply(
         }
         Resolve::Found(form) => form,
     };
-    let message = if trim_js(text).is_empty() {
+    finish(forms, api, record, answer_message(text)).await
+}
+
+/// Cancel a form by its explicit session and form ids, the control line form.
+/// The caller took the ids from `stats`; no registry record is resolved, but
+/// a record for the form is removed on a settled reply.
+pub async fn apply_form_reply_to(
+    forms: &FormStore,
+    api: &dyn FormApi,
+    session_id: &str,
+    form_id: &str,
+    text: &str,
+) -> Result<FormOutcome, FormError> {
+    let record = FormRecord {
+        code: String::new(),
+        form: form_id.to_string(),
+        session: session_id.to_string(),
+        topic: String::new(),
+        title: String::new(),
+        pushed: 0,
+        fields: Vec::new(),
+    };
+    finish(forms, api, record, answer_message(text)).await
+}
+
+fn answer_message(text: &str) -> &str {
+    if trim_js(text).is_empty() {
         EMPTY_ANSWER
     } else {
         trim_js(text)
-    };
-    finish(forms, api, record, message).await
+    }
 }
 
 async fn finish(

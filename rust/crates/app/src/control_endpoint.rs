@@ -5,16 +5,19 @@
 //! discovery, config write, or shutdown to the main loop.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ntfy_relay_control::policy::{self, PolicyError};
 use ntfy_relay_control::runtime::{new_token, ControlFile};
 use ntfy_relay_control::server::{Handler, Request, Response, Server};
 use ntfy_relay_control::types::{
-    ErrorCode, Mode, ModePlanData, ModeRequest, PathRequest, TopicsData,
+    ErrorCode, Mode, ModePlanData, ModeRequest, PathRequest, PromptRequest, ReplyRequest,
+    TopicsData, WakeAckRequest, WakeData,
 };
+use ntfy_relay_core::adapter::PermissionDecision;
 use ntfy_relay_core::config::Config;
 use tokio::sync::mpsc as call_channel;
 
@@ -23,6 +26,10 @@ use crate::logger::Logger;
 
 /// How long a request waits for the main loop before answering `internal`.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+/// `sessions`, `prompt` and `reply` wait on the OpenCode API, whose own
+/// timeout is 30 s; the handler wait covers one call with margin. Every other
+/// route keeps `REPLY_TIMEOUT`.
+pub const OPENCODE_REPLY_TIMEOUT: Duration = Duration::from_secs(35);
 
 pub enum ControlCall {
     Topics(mpsc::Sender<Response>),
@@ -36,6 +43,29 @@ pub enum ControlCall {
     },
     Status(mpsc::Sender<Response>),
     Stop(mpsc::Sender<Response>),
+    Sessions(mpsc::Sender<Response>),
+    Prompt {
+        request: PromptRequest,
+        reply: mpsc::Sender<Response>,
+    },
+    ReplyPermission {
+        session: String,
+        permission: String,
+        decision: PermissionDecision,
+        reply: mpsc::Sender<Response>,
+    },
+    ReplyForm {
+        session: String,
+        form: String,
+        text: String,
+        reply: mpsc::Sender<Response>,
+    },
+    Stats(mpsc::Sender<Response>),
+    Wake(mpsc::Sender<Response>),
+    WakeAck {
+        id: String,
+        reply: mpsc::Sender<Response>,
+    },
 }
 
 pub struct AppHandler {
@@ -45,11 +75,19 @@ pub struct AppHandler {
 
 impl AppHandler {
     fn ask(&self, make: impl FnOnce(mpsc::Sender<Response>) -> ControlCall) -> Response {
+        self.ask_timeout(make, REPLY_TIMEOUT)
+    }
+
+    fn ask_timeout(
+        &self,
+        make: impl FnOnce(mpsc::Sender<Response>) -> ControlCall,
+        timeout: Duration,
+    ) -> Response {
         let (reply, answer) = mpsc::channel();
         if self.calls.blocking_send(make(reply)).is_err() {
             return Response::error(ErrorCode::Internal, "relay is stopping");
         }
-        match answer.recv_timeout(REPLY_TIMEOUT) {
+        match answer.recv_timeout(timeout) {
             Ok(response) => response,
             Err(RecvTimeoutError::Timeout) => {
                 Response::error(ErrorCode::Internal, "relay did not answer")
@@ -75,6 +113,123 @@ impl AppHandler {
             }
         })
     }
+
+    fn prompt(&self, body: &[u8]) -> Response {
+        let request: PromptRequest = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(_) => {
+                return Response::error(
+                    ErrorCode::Invalid,
+                    "body must be {\"project\":\"<path>\",\"text\":\"<text>\"}",
+                )
+            }
+        };
+        if request.project.trim().is_empty() {
+            return Response::error(ErrorCode::Invalid, "project is required");
+        }
+        if request
+            .session
+            .as_deref()
+            .is_some_and(|session| session.trim().is_empty())
+        {
+            return Response::error(ErrorCode::Invalid, "session must be an id or null");
+        }
+        if request.create && request.session.is_some() {
+            return Response::error(ErrorCode::Invalid, "create needs a null session");
+        }
+        if request.text.trim().is_empty() && request.files.is_empty() {
+            return Response::error(ErrorCode::Invalid, "text or at least one file is required");
+        }
+        for file in &request.files {
+            if !Path::new(file).is_file() {
+                return Response::error(ErrorCode::Invalid, &format!("file not found: {file}"));
+            }
+        }
+        self.ask_timeout(
+            move |reply| ControlCall::Prompt { request, reply },
+            OPENCODE_REPLY_TIMEOUT,
+        )
+    }
+
+    fn reply(&self, body: &[u8]) -> Response {
+        let request: ReplyRequest = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(_) => {
+                return Response::error(
+                    ErrorCode::Invalid,
+                    "body must name a session and a permission or form id",
+                )
+            }
+        };
+        let Some(session) = request.session.filter(|value| !value.trim().is_empty()) else {
+            return Response::error(ErrorCode::Invalid, "session is required");
+        };
+        let session = session.trim().to_string();
+        let permission = request.permission.filter(|value| !value.trim().is_empty());
+        let form = request.form.filter(|value| !value.trim().is_empty());
+        match (permission, form) {
+            (Some(_), Some(_)) => {
+                Response::error(ErrorCode::Invalid, "give permission or form, not both")
+            }
+            (None, None) => {
+                Response::error(ErrorCode::Invalid, "permission or form id is required")
+            }
+            (Some(permission), None) => {
+                let Some(decision) = request.decision.as_deref().and_then(parse_decision) else {
+                    return Response::error(
+                        ErrorCode::Invalid,
+                        "decision must be once, always, or reject",
+                    );
+                };
+                let permission = permission.trim().to_string();
+                self.ask_timeout(
+                    move |reply| ControlCall::ReplyPermission {
+                        session,
+                        permission,
+                        decision,
+                        reply,
+                    },
+                    OPENCODE_REPLY_TIMEOUT,
+                )
+            }
+            (None, Some(form)) => {
+                let form = form.trim().to_string();
+                let text = request.text.unwrap_or_default();
+                self.ask_timeout(
+                    move |reply| ControlCall::ReplyForm {
+                        session,
+                        form,
+                        text,
+                        reply,
+                    },
+                    OPENCODE_REPLY_TIMEOUT,
+                )
+            }
+        }
+    }
+
+    fn wake_ack(&self, body: &[u8]) -> Response {
+        let request: WakeAckRequest = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(_) => return Response::error(ErrorCode::Invalid, "body must be {\"id\":\"<id>\"}"),
+        };
+        if request.id.trim().is_empty() {
+            return Response::error(ErrorCode::Invalid, "body must be {\"id\":\"<id>\"}");
+        }
+        let id = request.id.trim().to_string();
+        self.ask(move |reply| ControlCall::WakeAck { id, reply })
+    }
+}
+
+/// The reply decisions the control line accepts: the OpenCode labels, plus
+/// the phone verbs `allow` and `deny` as aliases.
+fn parse_decision(value: &str) -> Option<PermissionDecision> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "once" | "allow" => Some(PermissionDecision::Once),
+        "always" => Some(PermissionDecision::Always),
+        "reject" | "deny" => Some(PermissionDecision::Reject),
+        _ => None,
+    }
 }
 
 impl Handler for AppHandler {
@@ -88,6 +243,12 @@ impl Handler for AppHandler {
                 | "/v1/status"
                 | "/v1/stop"
                 | "/v1/mode/plan"
+                | "/v1/sessions"
+                | "/v1/prompt"
+                | "/v1/reply"
+                | "/v1/stats"
+                | "/v1/wake"
+                | "/v1/wake/ack"
         );
         if !known {
             return Response::error(ErrorCode::NotFound, "unknown path");
@@ -99,8 +260,81 @@ impl Handler for AppHandler {
             ("GET", "/v1/status") => self.ask(ControlCall::Status),
             ("POST", "/v1/stop") => self.ask(ControlCall::Stop),
             ("POST", "/v1/mode/plan") => mode_plan(&request.body, &self.deploy),
+            ("GET", "/v1/sessions") => {
+                self.ask_timeout(ControlCall::Sessions, OPENCODE_REPLY_TIMEOUT)
+            }
+            ("POST", "/v1/prompt") => self.prompt(&request.body),
+            ("POST", "/v1/reply") => self.reply(&request.body),
+            ("GET", "/v1/stats") => self.ask(ControlCall::Stats),
+            ("GET", "/v1/wake") => self.ask(ControlCall::Wake),
+            ("POST", "/v1/wake/ack") => self.wake_ack(&request.body),
             _ => Response::fail(405, ErrorCode::Invalid, "method not allowed"),
         }
+    }
+}
+
+/// Pending bridge wakes for the control line. A relay event records a wake;
+/// a manager polls `pending` and clears one with `ack` after it starts the
+/// service. No relay event records a wake yet, so the list starts empty and
+/// stays empty until a producer is wired.
+#[allow(dead_code)]
+pub struct Wakes {
+    inner: Mutex<Vec<WakeData>>,
+    next: AtomicU64,
+}
+
+impl Wakes {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(Vec::new()),
+            next: AtomicU64::new(1),
+        }
+    }
+
+    /// Records one wake and returns it as polled. The id is unique per relay
+    /// process even for wakes recorded in the same millisecond.
+    #[allow(dead_code)]
+    pub fn record(
+        &self,
+        service: Option<String>,
+        topic: Option<String>,
+        session: Option<String>,
+        at: i64,
+    ) -> WakeData {
+        let sequence = self.next.fetch_add(1, Ordering::SeqCst);
+        let wake = WakeData {
+            id: format!("wake-{at}-{sequence}"),
+            service,
+            topic,
+            session,
+            at,
+        };
+        self.lock().push(wake.clone());
+        wake
+    }
+
+    pub fn pending(&self) -> Vec<WakeData> {
+        self.lock().clone()
+    }
+
+    /// Clears one wake by id. False means the id is not pending.
+    pub fn ack(&self, id: &str) -> bool {
+        let mut pending = self.lock();
+        let before = pending.len();
+        pending.retain(|wake| wake.id != id);
+        pending.len() != before
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<WakeData>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+}
+
+impl Default for Wakes {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -461,5 +695,127 @@ mod tests {
         .unwrap();
         assert_eq!(request_stop(&root), Ok(true));
         ControlFile::remove(&root);
+    }
+
+    #[tokio::test]
+    async fn invalid_prompt_bodies_are_refused_before_the_loop() {
+        let handler = plain();
+        for body in [
+            "{}".to_string(),
+            r#"{"project":"/srv/app"}"#.to_string(),
+            r#"{"project":"/srv/app","session":"ses_1","create":true,"text":"hi"}"#.to_string(),
+            r#"{"project":"/srv/app","session":"","text":"hi"}"#.to_string(),
+        ] {
+            let response = run(&handler, "POST", "/v1/prompt", body.as_bytes()).await;
+            assert_eq!(response.status, 400, "{body}: {}", response.body);
+        }
+        let missing = std::env::temp_dir().join("ntfy-control-endpoint-missing.txt");
+        let _ = fs::remove_file(&missing);
+        let body = serde_json::json!({
+            "project": "/srv/app",
+            "text": "hi",
+            "files": [missing.to_string_lossy()]
+        })
+        .to_string();
+        let response = run(&handler, "POST", "/v1/prompt", body.as_bytes()).await;
+        assert_eq!(response.status, 400);
+        assert!(
+            response.body.contains("file not found"),
+            "{}",
+            response.body
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_reply_and_wake_ack_bodies_are_refused() {
+        let handler = plain();
+        for body in [
+            "{}",
+            r#"{"session":"ses_1"}"#,
+            r#"{"session":"ses_1","permission":"per_1","form":"frm_1","decision":"once"}"#,
+            r#"{"session":"ses_1","permission":"per_1"}"#,
+            r#"{"session":"ses_1","permission":"per_1","decision":"maybe"}"#,
+            r#"{"permission":"per_1","decision":"once"}"#,
+        ] {
+            let response = run(&handler, "POST", "/v1/reply", body.as_bytes()).await;
+            assert_eq!(response.status, 400, "{body}: {}", response.body);
+        }
+        let response = run(&handler, "POST", "/v1/wake/ack", b"{}").await;
+        assert_eq!(response.status, 400);
+    }
+
+    #[tokio::test]
+    async fn wrong_methods_on_the_open_code_paths_are_405() {
+        let handler = plain();
+        for (method, path) in [
+            ("GET", "/v1/prompt"),
+            ("POST", "/v1/sessions"),
+            ("POST", "/v1/stats"),
+            ("POST", "/v1/wake"),
+            ("GET", "/v1/wake/ack"),
+        ] {
+            let response = run(&handler, method, path, b"").await;
+            assert_eq!(response.status, 405, "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_prompt_is_forwarded_and_its_answer_returned() {
+        use ntfy_relay_control::types::PromptData;
+
+        let (tx, mut rx) = call_channel::channel(4);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorded = seen.clone();
+        tokio::spawn(async move {
+            if let Some(ControlCall::Prompt { request, reply }) = rx.recv().await {
+                recorded.lock().unwrap().push((
+                    request.project.clone(),
+                    request.text.clone(),
+                    request.session.clone(),
+                ));
+                let _ = reply.send(Response::ok(PromptData {
+                    session: "ses_1".to_string(),
+                    topic: "app".to_string(),
+                    project: "/srv/app".to_string(),
+                    created: false,
+                }));
+            }
+        });
+        let handler = AppHandler {
+            calls: tx,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+        };
+        let response = run(
+            &handler,
+            "POST",
+            "/v1/prompt",
+            br#"{"project":"/srv/app","text":"fix it"}"#,
+        )
+        .await;
+        assert_eq!(response.status, 200);
+        let value: Value = serde_json::from_str(&response.body).expect("json");
+        assert_eq!(value["data"]["session"], "ses_1");
+        assert_eq!(
+            seen.lock().unwrap().as_slice(),
+            &[("/srv/app".to_string(), "fix it".to_string(), None)]
+        );
+    }
+
+    #[test]
+    fn wakes_record_poll_and_ack_by_id() {
+        let wakes = Wakes::new();
+        let first = wakes.record(
+            Some("svc-a".to_string()),
+            Some("proj".to_string()),
+            None,
+            100,
+        );
+        let second = wakes.record(None, None, Some("ses_1".to_string()), 100);
+        assert_ne!(first.id, second.id);
+        assert_eq!(wakes.pending().len(), 2);
+        assert_eq!(wakes.pending()[0].id, first.id);
+        assert!(wakes.ack(&first.id));
+        assert!(!wakes.ack(&first.id));
+        assert_eq!(wakes.pending(), vec![second]);
     }
 }

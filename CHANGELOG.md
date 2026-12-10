@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+* The control endpoint gained the bridge-mode OpenCode actions: `GET /v1/sessions`, `POST /v1/prompt`, `POST /v1/reply`, `GET /v1/stats`, `GET /v1/wake` and `POST /v1/wake/ack`, on the existing loopback listener and endpoint token. Prompts route, name or create a session through the same adapter and target selection as the phone path; replies carry explicit session and permission or form ids from `stats`; no wake producer is wired yet, so the wake list is empty until one is.
+
 ## 0.7.7
 
 ### Changes

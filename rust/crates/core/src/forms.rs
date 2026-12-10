@@ -346,6 +346,19 @@ impl FormStore {
         self.lock().forms.len()
     }
 
+    /// Every live record, newest pushed first. The control `stats` read uses
+    /// this; the phone path resolves through `resolve` instead.
+    pub fn pending(&self) -> Vec<FormRecord> {
+        let mut forms = self.lock().forms.clone();
+        forms.sort_by(|left, right| {
+            right
+                .pushed
+                .cmp(&left.pushed)
+                .then_with(|| left.form.cmp(&right.form))
+        });
+        forms
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner
             .lock()

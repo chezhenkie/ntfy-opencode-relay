@@ -79,6 +79,19 @@ impl StateStore {
         self.lock().target(topic).cloned().unwrap_or_default()
     }
 
+    /// Every routing hint, sorted by topic. The control `stats` read uses
+    /// this; the resolver still validates each hint before use.
+    pub fn targets(&self) -> Vec<(String, TargetState)> {
+        let state = self.lock();
+        let mut targets: Vec<(String, TargetState)> = state
+            .targets
+            .iter()
+            .map(|(topic, target)| (topic.clone(), target.clone()))
+            .collect();
+        targets.sort_by(|left, right| left.0.cmp(&right.0));
+        targets
+    }
+
     /// Session ids the relay remembers; the outbound backfill includes them.
     pub fn tracked_sessions(&self) -> Vec<String> {
         let state = self.lock();

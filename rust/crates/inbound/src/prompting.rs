@@ -5,7 +5,8 @@
 use std::fmt;
 
 use ntfy_relay_core::adapter::{
-    AdapterError, Delivery, ProjectEntry, PromptFile, PromptRequest, Session, SessionApi,
+    AdapterError, Delivery, ProjectEntry, PromptFile, PromptRequest, PromptSkill, Session,
+    SessionApi,
 };
 
 use crate::routing::{resolve, Hints, Resolved, Windows, ROUTE_SESSION_LIMIT};
@@ -14,6 +15,11 @@ use crate::session::session_title;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeliverError {
     NoSession,
+    /// An explicitly named session is not in the project snapshot.
+    NotFound,
+    /// An explicitly named session is a child session; a child never receives
+    /// a routed prompt, explicit or not.
+    ChildSession,
     Adapter(AdapterError),
 }
 
@@ -21,13 +27,15 @@ impl DeliverError {
     pub fn status(&self) -> Option<u16> {
         match self {
             Self::Adapter(error) => error.status(),
-            Self::NoSession => None,
+            Self::NoSession | Self::NotFound | Self::ChildSession => None,
         }
     }
 
     pub fn message(&self) -> String {
         match self {
             Self::NoSession => "no session in project; relay never creates one".to_string(),
+            Self::NotFound => "session not found in project".to_string(),
+            Self::ChildSession => "child session cannot receive a prompt".to_string(),
             Self::Adapter(error) => error.message().to_string(),
         }
     }
@@ -69,26 +77,79 @@ pub async fn deliver_prompt(
         request.now,
     )
     .await?;
-    let skills = if request.text.contains('@') {
-        let available = adapter
-            .skills(request.entry)
-            .await
-            .map_err(DeliverError::Adapter)?;
-        crate::mention::resolve_mentions(request.text, &available)
-    } else {
-        Vec::new()
+    prompt_session(
+        adapter,
+        request.entry,
+        &resolved.session.id,
+        request.text,
+        request.delivery,
+        request.files,
+    )
+    .await?;
+    Ok(resolved)
+}
+
+/// Send one prompt to a named session. The control line names the session
+/// explicitly; it must be in the project snapshot and not a child session.
+pub async fn deliver_prompt_to(
+    adapter: &dyn SessionApi,
+    entry: &ProjectEntry,
+    session_id: &str,
+    text: &str,
+    delivery: Delivery,
+    files: &[PromptFile],
+) -> Result<Session, DeliverError> {
+    let signals = adapter
+        .session_signals(entry, ROUTE_SESSION_LIMIT)
+        .await
+        .map_err(DeliverError::Adapter)?;
+    let Some(signal) = signals
+        .iter()
+        .find(|signal| signal.session.id == session_id)
+    else {
+        return Err(DeliverError::NotFound);
     };
+    if signal.parent_id.is_some() {
+        return Err(DeliverError::ChildSession);
+    }
+    prompt_session(adapter, entry, session_id, text, delivery, files).await?;
+    Ok(signal.session.clone())
+}
+
+/// Send one prompt to a session the caller already holds, with the same
+/// `@skill` resolution as a routed prompt. Used after a create, where the new
+/// session may not be in the next snapshot yet.
+pub async fn prompt_session(
+    adapter: &dyn SessionApi,
+    entry: &ProjectEntry,
+    session_id: &str,
+    text: &str,
+    delivery: Delivery,
+    files: &[PromptFile],
+) -> Result<(), DeliverError> {
+    let skills = resolve_prompt_skills(adapter, entry, text).await?;
     adapter
         .prompt(PromptRequest {
-            session_id: &resolved.session.id,
-            text: request.text,
-            delivery: request.delivery,
-            files: request.files,
+            session_id,
+            text,
+            delivery,
+            files,
             skills: &skills,
         })
         .await
-        .map_err(DeliverError::Adapter)?;
-    Ok(resolved)
+        .map_err(DeliverError::Adapter)
+}
+
+async fn resolve_prompt_skills(
+    adapter: &dyn SessionApi,
+    entry: &ProjectEntry,
+    text: &str,
+) -> Result<Vec<PromptSkill>, DeliverError> {
+    if !text.contains('@') {
+        return Ok(Vec::new());
+    }
+    let available = adapter.skills(entry).await.map_err(DeliverError::Adapter)?;
+    Ok(crate::mention::resolve_mentions(text, &available))
 }
 
 /// Queue a compaction on the resolved session. The server steers it before

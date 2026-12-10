@@ -38,6 +38,27 @@ impl ProjectMap {
             .find(|entry| entry.topic == topic && self.owners.owns(topic, &entry.canonical))
     }
 
+    /// Every live entry, in first-seen order.
+    pub fn entries(&self) -> &[ProjectEntry] {
+        &self.entries
+    }
+
+    /// The entry for a project path, matched on the canonical folder with the
+    /// platform case and separator rule. A topic name also resolves, so a
+    /// control client may send either form `sessions` returned.
+    pub fn find_project(&self, value: &str) -> Option<&ProjectEntry> {
+        let wanted = canonical_key(value.trim_end_matches(['\\', '/']));
+        self.entries
+            .iter()
+            .find(|entry| {
+                self.owners.owns(&entry.topic, &entry.canonical) && {
+                    let canonical = entry.canonical.to_string_lossy();
+                    canonical_key(&canonical) == wanted
+                }
+            })
+            .or_else(|| self.get(value))
+    }
+
     /// Drops every entry outside the new root list and rebuilds ownership from
     /// the kept entries. A removed root stops routing before the next
     /// discovery query answers, even when that query fails.

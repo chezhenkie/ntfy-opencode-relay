@@ -12,8 +12,13 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use ntfy_relay_control::server::Response;
-use ntfy_relay_control::types::{ErrorCode, StatusData};
-use ntfy_relay_core::adapter::{FormApi, PermissionApi, SessionApi};
+use ntfy_relay_control::types::{
+    AskData, ErrorCode, FormData, PromptData, PromptRequest, ReplyData, SessionData, SessionsData,
+    StatsData, StatusData, TargetData, WakeAckData, WakesData,
+};
+use ntfy_relay_core::adapter::{
+    AdapterError, Delivery, FormApi, NewSession, PermissionApi, PromptFile, SessionApi, TargetSink,
+};
 use ntfy_relay_core::asks::{prune_corrupt_backups as prune_ask_backups, AskStore, ASK_FILE};
 use ntfy_relay_core::clock::Clock;
 use ntfy_relay_core::config::{default_config_path, home_dir, install_root, load_config, Config};
@@ -25,8 +30,14 @@ use ntfy_relay_core::state::{
 use ntfy_relay_core::topic::{ProjectRoots, TopicOwners};
 use ntfy_relay_inbound::control::engine::{Control, Status};
 use ntfy_relay_inbound::control::load::{default_control_path, load_control};
+use ntfy_relay_inbound::form_reply::{apply_form_reply_to, FormError};
+use ntfy_relay_inbound::permission::{reply_to_permission_ids, PermissionError, PermissionOutcome};
+use ntfy_relay_inbound::prompting::{
+    deliver_prompt, deliver_prompt_to, prompt_session, DeliverError, DeliveryRequest,
+};
 use ntfy_relay_inbound::prune::{prune_inboxes, INBOX_PRUNE_INTERVAL_MS, INBOX_RETENTION_MS};
 use ntfy_relay_inbound::queue::MessageQueue;
+use ntfy_relay_inbound::routing::{Hints, Source, Windows, ROUTE_SESSION_LIMIT};
 use ntfy_relay_ntfy::http::{ReqwestTransport, Transport};
 use ntfy_relay_ntfy::publish::{NtfyServer, Publisher};
 use ntfy_relay_ntfy::stream::StreamTransport;
@@ -518,7 +529,12 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
     let ready_file = lock_file.clone();
     let ready_pid = std::process::id();
     let ready_logger = logger.clone();
+    // The control `stats` phase mirrors the lock phase: starting until the
+    // first accepted subscription marks the relay ready.
+    let relay_ready = Arc::new(AtomicBool::new(false));
+    let ready_flag = relay_ready.clone();
     let sse_ready: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        ready_flag.store(true, Ordering::Relaxed);
         if let Err(error) = crate::lock::set_phase(&ready_file, ready_pid, crate::lock::PHASE_READY)
         {
             ready_logger.warn(&format!("lock: cannot mark the relay ready: {error}"));
@@ -595,6 +611,16 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         logger.warn(&warning);
     }
 
+    // The control actions share the same adapter, stores and clocks as the
+    // phone path; the clones keep both owners alive for the main loop.
+    let control_adapter_api = adapter_api.clone();
+    let control_permissions = permissions.clone();
+    let control_form_api = form_api.clone();
+    let control_asks = asks.clone();
+    let control_forms = forms.clone();
+    let control_store = store.clone();
+    let wakes = Arc::new(control_endpoint::Wakes::new());
+
     let relay = Relay::new(
         config.clone(),
         logger.clone(),
@@ -610,6 +636,19 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         server,
         root.join("ntfy-deploy.json"),
     );
+
+    let control_actions = ControlActions {
+        adapter: control_adapter_api.as_ref(),
+        permissions: control_permissions.as_ref(),
+        form_api: control_form_api.as_ref(),
+        asks: control_asks.as_ref(),
+        forms: control_forms.as_ref(),
+        store: control_store.as_ref(),
+        wakes: wakes.as_ref(),
+        queue: &queue_len,
+        last_event: &last_event_at,
+        ready: &relay_ready,
+    };
 
     let mut discovery_tick = tokio::time::interval(Duration::from_secs(60));
     discovery_tick.tick().await;
@@ -650,6 +689,7 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
                             &mut warning_signature,
                             &mut detail_signature,
                             &started,
+                            &control_actions,
                         ).await;
                         if stop {
                             break;
@@ -799,8 +839,17 @@ async fn wait_for_token(
 
 fn refuse_not_ready(call: ControlCall) {
     let reply = match call {
-        ControlCall::Topics(reply) | ControlCall::Status(reply) => reply,
-        ControlCall::Add { reply, .. } | ControlCall::Remove { reply, .. } => reply,
+        ControlCall::Topics(reply)
+        | ControlCall::Status(reply)
+        | ControlCall::Sessions(reply)
+        | ControlCall::Stats(reply)
+        | ControlCall::Wake(reply) => reply,
+        ControlCall::Add { reply, .. }
+        | ControlCall::Remove { reply, .. }
+        | ControlCall::Prompt { reply, .. }
+        | ControlCall::ReplyPermission { reply, .. }
+        | ControlCall::ReplyForm { reply, .. }
+        | ControlCall::WakeAck { reply, .. } => reply,
         ControlCall::Stop(reply) => reply,
     };
     let _ = reply.send(Response::error(
@@ -940,6 +989,22 @@ fn apply_project_map(
     *map = next;
 }
 
+/// What the OpenCode control actions read and drive: the same adapter, ask
+/// and form registries, routing store and clocks as the phone path, plus the
+/// wake record and the ready flag behind `stats`.
+struct ControlActions<'a> {
+    adapter: &'a dyn SessionApi,
+    permissions: &'a dyn PermissionApi,
+    form_api: &'a dyn FormApi,
+    asks: &'a AskStore,
+    forms: &'a FormStore,
+    store: &'a StateStore,
+    wakes: &'a control_endpoint::Wakes,
+    queue: &'a AtomicUsize,
+    last_event: &'a AtomicI64,
+    ready: &'a AtomicBool,
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_control_call(
     call: ControlCall,
@@ -957,6 +1022,7 @@ async fn handle_control_call(
     warning_signature: &mut String,
     detail_signature: &mut String,
     started: &str,
+    actions: &ControlActions<'_>,
 ) -> bool {
     match call {
         ControlCall::Topics(reply) => {
@@ -1023,10 +1089,367 @@ async fn handle_control_call(
             .await;
             false
         }
+        ControlCall::Sessions(reply) => {
+            let mut sessions = Vec::new();
+            let mut failure: Option<Response> = None;
+            for entry in projects.entries() {
+                match actions
+                    .adapter
+                    .session_signals(entry, ROUTE_SESSION_LIMIT)
+                    .await
+                {
+                    Ok(signals) => sessions.extend(signals.into_iter().map(|signal| SessionData {
+                        id: signal.session.id,
+                        topic: entry.topic.clone(),
+                        project: entry.canonical.to_string_lossy().into_owned(),
+                        parent: signal.parent_id,
+                        title: signal.session.title,
+                        updated: signal.session.updated,
+                        viewed: signal.viewed,
+                        running: signal.session.running,
+                    })),
+                    Err(error) => {
+                        failure = Some(adapter_response(&error));
+                        break;
+                    }
+                }
+            }
+            let _ = reply.send(failure.unwrap_or_else(|| Response::ok(SessionsData { sessions })));
+            false
+        }
+        ControlCall::Prompt { request, reply } => {
+            let response = control_prompt(
+                &request,
+                projects,
+                actions,
+                config.routing.delivery,
+                config.routing.prefer_running,
+                logger,
+            )
+            .await;
+            let _ = reply.send(response);
+            false
+        }
+        ControlCall::ReplyPermission {
+            session,
+            permission,
+            decision,
+            reply,
+        } => {
+            let response = match reply_to_permission_ids(
+                actions.permissions,
+                actions.asks,
+                &session,
+                &permission,
+                decision,
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    logger.info(&format!(
+                        "control permission reply session={session} decision={}",
+                        decision.as_str()
+                    ));
+                    Response::ok(ReplyData {
+                        kind: "permission".to_string(),
+                        session: session.clone(),
+                        id: permission.clone(),
+                        decision: Some(decision.as_str().to_string()),
+                        already_answered: matches!(
+                            outcome,
+                            PermissionOutcome::AlreadyAnswered { .. }
+                        ),
+                    })
+                }
+                Err(error) => permission_response(&error),
+            };
+            let _ = reply.send(response);
+            false
+        }
+        ControlCall::ReplyForm {
+            session,
+            form,
+            text,
+            reply,
+        } => {
+            let response =
+                match apply_form_reply_to(actions.forms, actions.form_api, &session, &form, &text)
+                    .await
+                {
+                    Ok(_) => {
+                        logger.info(&format!("control form reply session={session}"));
+                        Response::ok(ReplyData {
+                            kind: "form".to_string(),
+                            session: session.clone(),
+                            id: form.clone(),
+                            decision: None,
+                            already_answered: false,
+                        })
+                    }
+                    Err(FormError::AlreadyAnswered { .. }) => Response::ok(ReplyData {
+                        kind: "form".to_string(),
+                        session: session.clone(),
+                        id: form.clone(),
+                        decision: None,
+                        already_answered: true,
+                    }),
+                    Err(error) => form_response(&error),
+                };
+            let _ = reply.send(response);
+            false
+        }
+        ControlCall::Stats(reply) => {
+            let last = actions.last_event.load(Ordering::Relaxed);
+            let age = if last > 0 {
+                (now_ms() - last) / 1000
+            } else {
+                -1
+            };
+            let data = StatsData {
+                pid: std::process::id(),
+                started: started.to_string(),
+                phase: if actions.ready.load(Ordering::Relaxed) {
+                    "ready".to_string()
+                } else {
+                    "starting".to_string()
+                },
+                queue: actions.queue.load(Ordering::Relaxed),
+                last_event_age: age,
+                topics: projects.topics(),
+                targets: actions
+                    .store
+                    .targets()
+                    .into_iter()
+                    .map(|(topic, target)| TargetData {
+                        topic,
+                        session: target.last,
+                        pending: target.pending,
+                    })
+                    .collect(),
+                asks: actions
+                    .asks
+                    .pending()
+                    .into_iter()
+                    .map(|ask| AskData {
+                        session: ask.session,
+                        permission: ask.request,
+                        code: ask.code,
+                        topic: ask.topic,
+                        title: ask.title,
+                        pushed: ask.pushed,
+                    })
+                    .collect(),
+                forms: actions
+                    .forms
+                    .pending()
+                    .into_iter()
+                    .map(|form| FormData {
+                        session: form.session,
+                        form: form.form,
+                        topic: form.topic,
+                        title: form.title,
+                        pushed: form.pushed,
+                    })
+                    .collect(),
+                wakes: actions.wakes.pending(),
+            };
+            let _ = reply.send(Response::ok(data));
+            false
+        }
+        ControlCall::Wake(reply) => {
+            let _ = reply.send(Response::ok(WakesData {
+                wakes: actions.wakes.pending(),
+            }));
+            false
+        }
+        ControlCall::WakeAck { id, reply } => {
+            if actions.wakes.ack(&id) {
+                logger.info(&format!("control wake ack id={id}"));
+                let _ = reply.send(Response::ok(WakeAckData { id, acked: true }));
+            } else {
+                let _ = reply.send(Response::error(ErrorCode::NotFound, "unknown wake id"));
+            }
+            false
+        }
         ControlCall::Stop(reply) => {
             let _ = reply.send(stop_response());
             true
         }
+    }
+}
+
+/// One `POST /v1/prompt` execution: resolve the project in the live map, then
+/// create, name, or route the session exactly as the phone path does. The
+/// prompt text is message content and is never logged.
+async fn control_prompt(
+    request: &PromptRequest,
+    projects: &ProjectMap,
+    actions: &ControlActions<'_>,
+    delivery: Delivery,
+    prefer_running: bool,
+    logger: &Logger,
+) -> Response {
+    let Some(entry) = projects.find_project(&request.project) else {
+        return Response::error(ErrorCode::NotFound, "unknown project");
+    };
+    let entry = entry.clone();
+    let files: Vec<PromptFile> = request
+        .files
+        .iter()
+        .map(|file| PromptFile {
+            path: PathBuf::from(file),
+            name: Path::new(file)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| file.clone()),
+        })
+        .collect();
+    let mut created = false;
+    let mut clear_pending = false;
+    let result: Result<String, Response> = match (&request.session, request.create) {
+        (None, true) => {
+            match actions
+                .adapter
+                .create_session(NewSession {
+                    entry: &entry,
+                    title: None,
+                })
+                .await
+            {
+                Ok(session) => {
+                    created = true;
+                    let session_id = session.id;
+                    match prompt_session(
+                        actions.adapter,
+                        &entry,
+                        &session_id,
+                        &request.text,
+                        delivery,
+                        &files,
+                    )
+                    .await
+                    {
+                        Ok(()) => Ok(session_id),
+                        Err(error) => Err(deliver_response(&error)),
+                    }
+                }
+                Err(error) => Err(adapter_response(&error)),
+            }
+        }
+        (Some(session_id), _) => {
+            match deliver_prompt_to(
+                actions.adapter,
+                &entry,
+                session_id,
+                &request.text,
+                delivery,
+                &files,
+            )
+            .await
+            {
+                Ok(_) => Ok(session_id.clone()),
+                Err(error) => Err(deliver_response(&error)),
+            }
+        }
+        (None, false) => {
+            let target = actions.store.target(&entry.topic);
+            let hints = Hints {
+                last: target.last.as_deref(),
+                last_at: target.last_at,
+                pending: target.pending.as_deref(),
+                pending_at: target.pending_at,
+            };
+            match deliver_prompt(
+                actions.adapter,
+                DeliveryRequest {
+                    entry: &entry,
+                    hints,
+                    prefer_running,
+                    windows: Windows::default(),
+                    now: now_ms(),
+                    text: &request.text,
+                    delivery,
+                    files: &files,
+                },
+            )
+            .await
+            {
+                Ok(resolved) => {
+                    clear_pending = resolved.source == Source::Pending;
+                    Ok(resolved.session.id)
+                }
+                Err(error) => Err(deliver_response(&error)),
+            }
+        }
+    };
+    match result {
+        Ok(session) => {
+            let at = now_ms();
+            actions.store.set_last(&entry.topic, &session, at);
+            if clear_pending {
+                actions.store.set_pending(&entry.topic, None, at);
+            }
+            logger.info(&format!(
+                "control prompt session={session} topic={} created={created} files={}",
+                entry.topic,
+                files.len()
+            ));
+            Response::ok(PromptData {
+                session,
+                topic: entry.topic.clone(),
+                project: entry.canonical.to_string_lossy().into_owned(),
+                created,
+            })
+        }
+        Err(response) => response,
+    }
+}
+
+fn code_for_status(status: u16) -> ErrorCode {
+    match status {
+        404 => ErrorCode::NotFound,
+        400..=499 => ErrorCode::Invalid,
+        _ => ErrorCode::Internal,
+    }
+}
+
+fn adapter_response(error: &AdapterError) -> Response {
+    let code = match error.status() {
+        Some(status @ 400..=499) if status != 401 => code_for_status(status),
+        _ => ErrorCode::Internal,
+    };
+    Response::error(code, error.message())
+}
+
+fn deliver_response(error: &DeliverError) -> Response {
+    match error {
+        DeliverError::Adapter(adapter) => adapter_response(adapter),
+        DeliverError::NoSession | DeliverError::NotFound => {
+            Response::error(ErrorCode::NotFound, &error.message())
+        }
+        DeliverError::ChildSession => Response::error(ErrorCode::Invalid, &error.message()),
+    }
+}
+
+fn permission_response(error: &PermissionError) -> Response {
+    match error {
+        PermissionError::Server { status, message } => {
+            Response::error(code_for_status(*status), message)
+        }
+        PermissionError::Adapter(adapter) => adapter_response(adapter),
+        PermissionError::NoAsk | PermissionError::UnknownCode { .. } => {
+            Response::error(ErrorCode::NotFound, &error.message())
+        }
+        PermissionError::Ambiguous { .. } => Response::error(ErrorCode::Conflict, &error.message()),
+    }
+}
+
+fn form_response(error: &FormError) -> Response {
+    match error {
+        FormError::Server { status, message } => Response::error(code_for_status(*status), message),
+        FormError::Adapter(adapter) => adapter_response(adapter),
+        FormError::NoForm => Response::error(ErrorCode::NotFound, &error.message()),
+        FormError::AlreadyAnswered { .. } => Response::error(ErrorCode::Conflict, &error.message()),
     }
 }
 
@@ -1311,6 +1734,608 @@ mod tests {
         fs::write(&path, "token-123456\n").unwrap();
         tokio::time::advance(Duration::from_secs(2)).await;
         assert_eq!(task.await.unwrap(), Ok(Some("token-123456".to_string())));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn open_code_routes_are_refused_until_the_token_appears() {
+        let dir = temp("refused-open-code");
+        let path = dir.join("ntfy-token.txt");
+        let log = logger(&dir);
+        let (tx, mut rx) = calls();
+        let task_path = path.clone();
+        let task = tokio::spawn(async move { wait_for_token(&task_path, &log, &mut rx).await });
+
+        let (reply, answer) = std::sync::mpsc::channel();
+        tx.send(ControlCall::Sessions(reply)).await.unwrap();
+        settle().await;
+
+        let response = answer.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(response.status, 500);
+        assert!(
+            response.body.contains("waiting for its token file"),
+            "{}",
+            response.body
+        );
+        assert!(!task.is_finished());
+
+        fs::write(&path, "token-123456\n").unwrap();
+        tokio::time::advance(Duration::from_secs(2)).await;
+        assert_eq!(task.await.unwrap(), Ok(Some("token-123456".to_string())));
+    }
+
+    use ntfy_relay_core::adapter::{
+        Capability, Permission, PermissionDecision, PromptRequest, Session, SessionSignal,
+    };
+    use ntfy_relay_core::config::load_config_from_text;
+    use ntfy_relay_opencode::api::{ProjectInfo, ProjectTime};
+    use serde_json::Value;
+    use std::sync::Mutex as StdMutex;
+
+    #[derive(Default)]
+    struct ControlFake {
+        signals: Vec<SessionSignal>,
+        prompts: StdMutex<Vec<(String, String)>>,
+        replies: StdMutex<Vec<(String, String, PermissionDecision)>>,
+        cancels: StdMutex<Vec<(String, String, String)>>,
+        reply_fail: StdMutex<Option<u16>>,
+    }
+
+    #[async_trait::async_trait]
+    impl SessionApi for ControlFake {
+        fn capabilities(&self) -> &[Capability] {
+            static CAPABILITIES: [Capability; 5] = [
+                Capability::SessionCreate,
+                Capability::SessionList,
+                Capability::SessionPin,
+                Capability::SessionAuto,
+                Capability::Prompt,
+            ];
+            &CAPABILITIES
+        }
+
+        async fn create_session(&self, request: NewSession<'_>) -> Result<Session, AdapterError> {
+            Ok(Session {
+                id: "ses_new".to_string(),
+                title: request.title.map(str::to_string),
+                running: false,
+                updated: 300,
+                project_id: request.entry.project_ids.first().cloned(),
+            })
+        }
+
+        async fn list_sessions(
+            &self,
+            _entry: &ntfy_relay_core::adapter::ProjectEntry,
+            limit: usize,
+        ) -> Result<Vec<Session>, AdapterError> {
+            Ok(self
+                .signals
+                .iter()
+                .take(limit)
+                .map(|signal| signal.session.clone())
+                .collect())
+        }
+
+        async fn session_signals(
+            &self,
+            _entry: &ntfy_relay_core::adapter::ProjectEntry,
+            _limit: usize,
+        ) -> Result<Vec<SessionSignal>, AdapterError> {
+            Ok(self.signals.clone())
+        }
+
+        async fn prompt(&self, request: PromptRequest<'_>) -> Result<(), AdapterError> {
+            self.prompts
+                .lock()
+                .unwrap()
+                .push((request.session_id.to_string(), request.text.to_string()));
+            Ok(())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl PermissionApi for ControlFake {
+        async fn list_permissions(
+            &self,
+            _session_id: &str,
+        ) -> Result<Vec<Permission>, AdapterError> {
+            Ok(Vec::new())
+        }
+
+        async fn reply_permission(
+            &self,
+            session_id: &str,
+            permission_id: &str,
+            decision: PermissionDecision,
+        ) -> Result<(), AdapterError> {
+            if let Some(status) = *self.reply_fail.lock().unwrap() {
+                return Err(AdapterError::with_status(status, "fake refusal"));
+            }
+            self.replies.lock().unwrap().push((
+                session_id.to_string(),
+                permission_id.to_string(),
+                decision,
+            ));
+            Ok(())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl FormApi for ControlFake {
+        async fn cancel_form(
+            &self,
+            session_id: &str,
+            form_id: &str,
+            message: &str,
+        ) -> Result<(), AdapterError> {
+            self.cancels.lock().unwrap().push((
+                session_id.to_string(),
+                form_id.to_string(),
+                message.to_string(),
+            ));
+            Ok(())
+        }
+    }
+
+    fn signal(id: &str, title: &str, updated: i64, parent: Option<&str>) -> SessionSignal {
+        SessionSignal {
+            session: Session {
+                id: id.to_string(),
+                title: Some(title.to_string()),
+                running: false,
+                updated,
+                project_id: Some("p1".to_string()),
+            },
+            viewed: updated,
+            parent_id: parent.map(str::to_string),
+        }
+    }
+
+    struct ControlFixture {
+        root: PathBuf,
+        config: Config,
+        projects: ProjectMap,
+        adapter: Arc<ControlFake>,
+        adapter_api: Arc<dyn SessionApi>,
+        permissions: Arc<dyn PermissionApi>,
+        form_api: Arc<dyn FormApi>,
+        asks: Arc<AskStore>,
+        forms: Arc<FormStore>,
+        store: Arc<StateStore>,
+        wakes: Arc<control_endpoint::Wakes>,
+        queue: AtomicUsize,
+        last_event: AtomicI64,
+        ready: AtomicBool,
+        _dir: ntfy_relay_core::test_support::Scratch,
+    }
+
+    impl ControlFixture {
+        fn new(tag: &str) -> Self {
+            let dir =
+                ntfy_relay_core::test_support::Scratch::new(&format!("app-runner-control-{tag}"));
+            let root = dir.path().to_path_buf();
+            let config = load_config_from_text(
+                &serde_json::json!({
+                    "ntfy": { "server": "https://ntfy.test", "tokenFile": "token.txt" },
+                    "projectRoots": [root.to_string_lossy()],
+                    "logging": { "file": root.join("relay.log").to_string_lossy() },
+                    "stateFile": root.join("state.json").to_string_lossy()
+                })
+                .to_string(),
+                Some(&root.join("ntfy-relay.json")),
+                &root,
+            )
+            .unwrap();
+            let projects = build_project_map(
+                &[ProjectInfo {
+                    id: "p1".to_string(),
+                    canonical: Some(root.join("proj").to_string_lossy().into_owned()),
+                    time: ProjectTime { active: 1 },
+                }],
+                std::slice::from_ref(&root),
+            );
+            let adapter = Arc::new(ControlFake {
+                signals: vec![
+                    signal("ses_1", "Fix links", 100, None),
+                    signal("ses_child", "Child", 200, Some("ses_1")),
+                ],
+                ..ControlFake::default()
+            });
+            let (asks, _) = AskStore::open(root.join(ASK_FILE), 0);
+            let (forms, _) = FormStore::open(root.join(FORM_FILE), 0);
+            let store = Arc::new(StateStore::new(
+                root.join("state.json"),
+                State::new(),
+                Logger::new(None, LogLevel::Info, false, 1024),
+            ));
+            Self {
+                root,
+                config,
+                projects,
+                adapter: adapter.clone(),
+                adapter_api: adapter.clone(),
+                permissions: adapter.clone(),
+                form_api: adapter,
+                asks: Arc::new(asks),
+                forms: Arc::new(forms),
+                store,
+                wakes: Arc::new(control_endpoint::Wakes::new()),
+                queue: AtomicUsize::new(0),
+                last_event: AtomicI64::new(0),
+                ready: AtomicBool::new(false),
+                _dir: dir,
+            }
+        }
+
+        fn project_path(&self) -> String {
+            self.root.join("proj").to_string_lossy().into_owned()
+        }
+
+        async fn dispatch(
+            &mut self,
+            make: impl FnOnce(std::sync::mpsc::Sender<Response>) -> ControlCall,
+        ) -> Response {
+            let (reply, answer) = std::sync::mpsc::channel();
+            // Built from field paths so the mutable config and project map
+            // borrows below stay disjoint from these shared ones.
+            let actions = ControlActions {
+                adapter: self.adapter_api.as_ref(),
+                permissions: self.permissions.as_ref(),
+                form_api: self.form_api.as_ref(),
+                asks: self.asks.as_ref(),
+                forms: self.forms.as_ref(),
+                store: self.store.as_ref(),
+                wakes: self.wakes.as_ref(),
+                queue: &self.queue,
+                last_event: &self.last_event,
+                ready: &self.ready,
+            };
+            let owners: Arc<RwLock<TopicOwners>> = Arc::new(RwLock::new(TopicOwners::new()));
+            let live_roots: Arc<RwLock<ProjectRoots>> =
+                Arc::new(RwLock::new(ProjectRoots::new(vec![self.root.clone()])));
+            let (topics_tx, _topics_rx) = watch::channel(Vec::new());
+            let topics_count = AtomicUsize::new(0);
+            let mut previous_keys = Vec::new();
+            let mut warning_signature = String::new();
+            let mut detail_signature = String::new();
+            let log = Logger::new(None, LogLevel::Info, false, 1024);
+            let config_path = self.root.join("ntfy-relay.json");
+            let stop = handle_control_call(
+                make(reply),
+                &FailingApi,
+                &mut self.config,
+                &config_path,
+                &self.root.clone(),
+                &log,
+                &mut self.projects,
+                &owners,
+                &live_roots,
+                &topics_tx,
+                &topics_count,
+                &mut previous_keys,
+                &mut warning_signature,
+                &mut detail_signature,
+                "started",
+                &actions,
+            )
+            .await;
+            assert!(!stop);
+            answer.recv_timeout(Duration::from_secs(5)).unwrap()
+        }
+    }
+
+    fn data_of(response: &Response) -> Value {
+        serde_json::from_str(&response.body).expect("json")
+    }
+
+    fn prompt_request(
+        project: &str,
+        session: Option<&str>,
+        create: bool,
+    ) -> ntfy_relay_control::types::PromptRequest {
+        ntfy_relay_control::types::PromptRequest {
+            project: project.to_string(),
+            session: session.map(str::to_string),
+            text: "fix it".to_string(),
+            files: Vec::new(),
+            create,
+        }
+    }
+
+    #[tokio::test]
+    async fn sessions_are_listed_per_project() {
+        let mut fixture = ControlFixture::new("sessions");
+        let response = fixture.dispatch(ControlCall::Sessions).await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        let value = data_of(&response);
+        let sessions = value["data"]["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(sessions[0]["id"], "ses_1");
+        assert_eq!(sessions[0]["topic"], "proj");
+        assert!(sessions[0]["project"].as_str().unwrap().ends_with("proj"));
+        assert!(sessions[0]["parent"].is_null());
+        assert_eq!(sessions[0]["title"], "Fix links");
+        assert_eq!(sessions[0]["updated"], 100);
+        assert_eq!(sessions[0]["viewed"], 100);
+        assert_eq!(sessions[1]["parent"], "ses_1");
+    }
+
+    #[tokio::test]
+    async fn a_routed_prompt_uses_the_phone_target_rules() {
+        let mut fixture = ControlFixture::new("routed");
+        // The topic form resolves too; the child session is never routed to.
+        let response = fixture
+            .dispatch(|reply| ControlCall::Prompt {
+                request: prompt_request("proj", None, false),
+                reply,
+            })
+            .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        let value = data_of(&response);
+        assert_eq!(value["data"]["session"], "ses_1");
+        assert_eq!(value["data"]["created"], false);
+        assert_eq!(
+            fixture.adapter.prompts.lock().unwrap().as_slice(),
+            &[("ses_1".to_string(), "fix it".to_string())]
+        );
+        assert_eq!(fixture.store.target("proj").last.as_deref(), Some("ses_1"));
+    }
+
+    #[tokio::test]
+    async fn an_explicit_prompt_names_its_session() {
+        let mut fixture = ControlFixture::new("explicit");
+        let project = fixture.project_path();
+        let response = fixture
+            .dispatch(|reply| ControlCall::Prompt {
+                request: prompt_request(&project, Some("ses_1"), false),
+                reply,
+            })
+            .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        assert_eq!(data_of(&response)["data"]["session"], "ses_1");
+        assert_eq!(fixture.store.target("proj").last.as_deref(), Some("ses_1"));
+    }
+
+    #[tokio::test]
+    async fn explicit_child_and_unknown_sessions_are_refused() {
+        let mut fixture = ControlFixture::new("explicit-refused");
+        let project = fixture.project_path();
+        let child = fixture
+            .dispatch(|reply| ControlCall::Prompt {
+                request: prompt_request(&project, Some("ses_child"), false),
+                reply,
+            })
+            .await;
+        assert_eq!(child.status, 400, "{}", child.body);
+        assert_eq!(data_of(&child)["error"]["code"], "invalid");
+        let unknown = fixture
+            .dispatch(|reply| ControlCall::Prompt {
+                request: prompt_request(&project, Some("ses_nope"), false),
+                reply,
+            })
+            .await;
+        assert_eq!(unknown.status, 404, "{}", unknown.body);
+        assert_eq!(data_of(&unknown)["error"]["code"], "not-found");
+        assert!(fixture.adapter.prompts.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn prompt_create_makes_and_prompts_a_session() {
+        let mut fixture = ControlFixture::new("create");
+        let project = fixture.project_path();
+        let response = fixture
+            .dispatch(|reply| ControlCall::Prompt {
+                request: prompt_request(&project, None, true),
+                reply,
+            })
+            .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        let value = data_of(&response);
+        assert_eq!(value["data"]["session"], "ses_new");
+        assert_eq!(value["data"]["created"], true);
+        assert_eq!(
+            fixture.adapter.prompts.lock().unwrap().as_slice(),
+            &[("ses_new".to_string(), "fix it".to_string())]
+        );
+        assert_eq!(
+            fixture.store.target("proj").last.as_deref(),
+            Some("ses_new")
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_to_an_unknown_project_is_not_found() {
+        let mut fixture = ControlFixture::new("unknown-project");
+        let response = fixture
+            .dispatch(|reply| ControlCall::Prompt {
+                request: prompt_request("/no/such/project", None, false),
+                reply,
+            })
+            .await;
+        assert_eq!(response.status, 404, "{}", response.body);
+        assert_eq!(data_of(&response)["error"]["code"], "not-found");
+    }
+
+    #[tokio::test]
+    async fn a_permission_reply_by_ids_removes_the_ask() {
+        let mut fixture = ControlFixture::new("reply-permission");
+        fixture
+            .asks
+            .register("per_1", "ses_1", "proj", "Fix links", 100)
+            .unwrap();
+        let response = fixture
+            .dispatch(|reply| ControlCall::ReplyPermission {
+                session: "ses_1".to_string(),
+                permission: "per_1".to_string(),
+                decision: PermissionDecision::Once,
+                reply,
+            })
+            .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        let value = data_of(&response);
+        assert_eq!(value["data"]["kind"], "permission");
+        assert_eq!(value["data"]["id"], "per_1");
+        assert_eq!(value["data"]["decision"], "once");
+        assert_eq!(value["data"]["alreadyAnswered"], false);
+        assert_eq!(
+            fixture.adapter.replies.lock().unwrap().as_slice(),
+            &[(
+                "ses_1".to_string(),
+                "per_1".to_string(),
+                PermissionDecision::Once
+            )]
+        );
+        assert_eq!(fixture.asks.count(), 0);
+
+        *fixture.adapter.reply_fail.lock().unwrap() = Some(404);
+        fixture
+            .asks
+            .register("per_2", "ses_1", "proj", "Fix links", 200)
+            .unwrap();
+        let settled = fixture
+            .dispatch(|reply| ControlCall::ReplyPermission {
+                session: "ses_1".to_string(),
+                permission: "per_2".to_string(),
+                decision: PermissionDecision::Reject,
+                reply,
+            })
+            .await;
+        assert_eq!(settled.status, 200, "{}", settled.body);
+        assert_eq!(data_of(&settled)["data"]["alreadyAnswered"], true);
+        assert_eq!(fixture.asks.count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_form_reply_by_ids_cancels_with_the_text() {
+        let mut fixture = ControlFixture::new("reply-form");
+        let register = |form: &str, pushed: i64| ntfy_relay_core::forms::FormRecord {
+            code: String::new(),
+            form: form.to_string(),
+            session: "ses_1".to_string(),
+            topic: "proj".to_string(),
+            title: "Questions".to_string(),
+            pushed,
+            fields: Vec::new(),
+        };
+        fixture.forms.register(register("frm_1", 1)).unwrap();
+        let response = fixture
+            .dispatch(|reply| ControlCall::ReplyForm {
+                session: "ses_1".to_string(),
+                form: "frm_1".to_string(),
+                text: "keep both".to_string(),
+                reply,
+            })
+            .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        assert_eq!(data_of(&response)["data"]["kind"], "form");
+        assert_eq!(fixture.forms.count(), 0);
+
+        fixture.forms.register(register("frm_2", 2)).unwrap();
+        let empty = fixture
+            .dispatch(|reply| ControlCall::ReplyForm {
+                session: "ses_1".to_string(),
+                form: "frm_2".to_string(),
+                text: String::new(),
+                reply,
+            })
+            .await;
+        assert_eq!(empty.status, 200, "{}", empty.body);
+        assert_eq!(
+            fixture.adapter.cancels.lock().unwrap().as_slice(),
+            &[
+                (
+                    "ses_1".to_string(),
+                    "frm_1".to_string(),
+                    "keep both".to_string()
+                ),
+                (
+                    "ses_1".to_string(),
+                    "frm_2".to_string(),
+                    ntfy_relay_inbound::form_reply::EMPTY_ANSWER.to_string()
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn stats_carries_asks_forms_wakes_targets_and_phase() {
+        let mut fixture = ControlFixture::new("stats");
+        let registered = fixture
+            .asks
+            .register("per_1", "ses_1", "proj", "Fix links", 100)
+            .unwrap();
+        fixture
+            .forms
+            .register(ntfy_relay_core::forms::FormRecord {
+                code: String::new(),
+                form: "frm_1".to_string(),
+                session: "ses_1".to_string(),
+                topic: "proj".to_string(),
+                title: "Questions".to_string(),
+                pushed: 100,
+                fields: Vec::new(),
+            })
+            .unwrap();
+        let wake = fixture.wakes.record(
+            Some("svc-a".to_string()),
+            Some("proj".to_string()),
+            None,
+            1234,
+        );
+        fixture.store.set_last("proj", "ses_1", 111);
+        fixture.queue.store(3, Ordering::Relaxed);
+        fixture.last_event.store(now_ms() - 5000, Ordering::Relaxed);
+        fixture.ready.store(true, Ordering::Relaxed);
+
+        let response = fixture.dispatch(ControlCall::Stats).await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        let value = data_of(&response);
+        assert_eq!(value["data"]["phase"], "ready");
+        assert_eq!(value["data"]["queue"], 3);
+        let age = value["data"]["lastEventAge"].as_i64().unwrap();
+        assert!((4..=6).contains(&age), "lastEventAge={age}");
+        assert_eq!(value["data"]["topics"][0], "proj");
+        assert_eq!(value["data"]["targets"][0]["topic"], "proj");
+        assert_eq!(value["data"]["targets"][0]["session"], "ses_1");
+        assert_eq!(value["data"]["asks"][0]["permission"], "per_1");
+        assert_eq!(value["data"]["asks"][0]["code"], registered.code);
+        assert_eq!(value["data"]["asks"][0]["session"], "ses_1");
+        assert_eq!(value["data"]["forms"][0]["form"], "frm_1");
+        assert_eq!(value["data"]["forms"][0]["title"], "Questions");
+        assert_eq!(value["data"]["wakes"][0]["id"], wake.id);
+        assert_eq!(value["data"]["wakes"][0]["service"], "svc-a");
+    }
+
+    #[tokio::test]
+    async fn wake_poll_and_ack_round_trip() {
+        let mut fixture = ControlFixture::new("wake");
+        let wake = fixture.wakes.record(
+            Some("svc-a".to_string()),
+            None,
+            Some("ses_1".to_string()),
+            100,
+        );
+        let listed = fixture.dispatch(ControlCall::Wake).await;
+        assert_eq!(listed.status, 200, "{}", listed.body);
+        assert_eq!(data_of(&listed)["data"]["wakes"][0]["id"], wake.id);
+
+        let unknown = fixture
+            .dispatch(|reply| ControlCall::WakeAck {
+                id: "wake-nope".to_string(),
+                reply,
+            })
+            .await;
+        assert_eq!(unknown.status, 404, "{}", unknown.body);
+
+        let acked = fixture
+            .dispatch(|reply| ControlCall::WakeAck {
+                id: wake.id.clone(),
+                reply,
+            })
+            .await;
+        assert_eq!(acked.status, 200, "{}", acked.body);
+        assert_eq!(data_of(&acked)["data"]["acked"], true);
+        assert!(fixture.wakes.pending().is_empty());
     }
 
     struct FailingApi;

@@ -91,7 +91,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 - A topic is the project folder name. A project is served when it is under a `projectRoots` entry. Discovery runs every 60 seconds and after `ntfy-admin add|remove`, and keeps the newest 150 topics; a duplicate keeps the newest activity.
 - `add` takes an absolute root outside the served roots; a project inside one is `covered`. `conflict` and `covered` are 409. The relay rewrites the config through the control endpoint and resubscribes.
-- The control endpoint is loopback on an OS-assigned port with a per-process token in `ntfy-relay-endpoint.json`; one request per connection, 8 KiB head and 16 KiB body caps. The current actions are topics, status, stop and mode; the bridge-mode OpenCode actions are target (section 16).
+- The control endpoint is loopback on an OS-assigned port with a per-process token in `ntfy-relay-endpoint.json`; one request per connection, 8 KiB head and 16 KiB body caps. The actions are topics, status, stop and mode, plus the bridge-mode OpenCode actions `sessions`, `prompt`, `reply`, `stats` and `wake` (section 16); the manager client is target.
 - The relay config, the deploy record and the topic list are written by the commands, not edited by hand.
 
 ### 10. Auth and tokens
@@ -136,11 +136,11 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 16. Bridge mode and the relay control line
 
-- The relay is the command and control for the phone and for a bridge-mode manager. The manager starts and stops the relay, reads the observe surface, and calls the relay's existing loopback control endpoint for OpenCode actions. The design is in the bridge project's `10-relay-control-line.md`; it is target, not built.
-- The target actions are `sessions`, `prompt`, `reply`, `stats` and `wake`: JSON over HTTP, the existing envelope, caps and endpoint bearer. The manager reads the endpoint token for this line; the ntfy token stays closed. There is no second listener, second publisher, new MCP server or extra binary.
+- The relay is the command and control for the phone and for a bridge-mode manager. The manager starts and stops the relay, reads the observe surface, and calls the relay's existing loopback control endpoint for OpenCode actions. The design is in the bridge project's `10-relay-control-line.md`. The relay side is implemented; the bridge client is target, not built.
+- The relay actions are `sessions`, `prompt`, `reply`, `stats` and `wake` on the existing endpoint: JSON over HTTP, the existing envelope and endpoint bearer, with a 35 s wait on the three OpenCode routes. Spec 12 settles the shapes. The manager reads the endpoint token for this line; the ntfy token stays closed. There is no second listener, second publisher, new MCP server or extra binary.
 - The relay executes a bridge prompt through the same OpenCode adapter and target selection as the phone path. The relay is one client of the OpenCode server, not the only client; the desktop app is another.
-- The wake is a pending record on the control endpoint; the manager polls and acknowledges it. The bridge's own line protocol stays for its services and its peers.
-- The current endpoint carries topics, status, stop and mode only. The OpenCode actions and the bridge client are not built. Open work 10.21 is the separate phone command topic and stays deferred.
+- The wake is a pending in-memory record on the control endpoint; the manager polls and acknowledges it. No relay event records a wake yet, so the list is empty until a producer is wired. The bridge's own line protocol stays for its services and its peers.
+- The endpoint carries topics, status, stop, mode and the five OpenCode actions. The bridge client is not built. Open work 10.21 is the separate phone command topic and stays deferred.
 - The public repository carries no manager name, verb or definition. The manager is user-supplied software; the relay stays generic.
 
 ## Interface facts
@@ -177,7 +177,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ## Cross-project record
 
-- Bridge: `foton-api-bridge-proj`, split specsheet. `02-service-definitions.md` carries the relay definition, `05-relay.md` the relay contract and `10-relay-control-line.md` the bridge-mode control line. The bridge starts `run`, stops through `ntfy-admin stop`, and reads the observe surface. For the control line it calls the relay's loopback control endpoint and reads the endpoint token (section 16); it never opens the ntfy token, never publishes and never reads the marker. The control line is target, not built.
+- Bridge: `foton-api-bridge-proj`, split specsheet. `02-service-definitions.md` carries the relay definition, `05-relay.md` the relay contract and `10-relay-control-line.md` the bridge-mode control line. The bridge starts `run`, stops through `ntfy-admin stop`, and reads the observe surface. For the control line it calls the relay's loopback control endpoint and reads the endpoint token (section 16); it never opens the ntfy token, never publishes and never reads the marker. The relay side of the control line is implemented; the bridge client is target, not built.
 - The relay writes no definitions and no manager state. The bridge loader, definitions, control client and relay child path are not built, so installed definition files stay unread.
 - Web-container: `web-container-proj`, `AGENT-NOTES-WEBCONTAINER.md`. Same two shapes, same profile record and spec 13 network standard, same start and stop pattern, marker rules and readiness split. It has no relay dependency, no ntfy token and no topic.
 - Sibling projects share the root override, previous-copy swap, write-once config, plain-text status, token file and one logon entry.

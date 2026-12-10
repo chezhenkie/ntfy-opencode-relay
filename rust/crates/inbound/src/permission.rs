@@ -175,6 +175,36 @@ pub async fn reply_to_permission(
         Resolve::Found(ask) => ask,
     };
 
+    finish_permission(permissions, asks, ask, decision).await
+}
+
+/// Reply to a permission by its explicit session and request ids, the control
+/// line form. The caller took the ids from `stats`; no registry record is
+/// resolved, but a record for the request is removed on a settled reply.
+pub async fn reply_to_permission_ids(
+    permissions: &dyn PermissionApi,
+    asks: &AskStore,
+    session_id: &str,
+    permission_id: &str,
+    decision: PermissionDecision,
+) -> Result<PermissionOutcome, PermissionError> {
+    let ask = Ask {
+        code: String::new(),
+        request: permission_id.to_string(),
+        session: session_id.to_string(),
+        topic: String::new(),
+        title: String::new(),
+        pushed: 0,
+    };
+    finish_permission(permissions, asks, ask, decision).await
+}
+
+async fn finish_permission(
+    permissions: &dyn PermissionApi,
+    asks: &AskStore,
+    ask: Ask,
+    decision: PermissionDecision,
+) -> Result<PermissionOutcome, PermissionError> {
     match permissions
         .reply_permission(&ask.session, &ask.request, decision)
         .await
