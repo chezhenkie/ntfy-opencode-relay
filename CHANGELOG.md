@@ -6,6 +6,12 @@
 
 * The control endpoint gained the bridge lane: `POST /v1/bridge` (bridge-to-agent only, delivery through the prompt path), `POST /v1/bridge/reply` (agent-to-bridge only, queue only), `GET /v1/bridge/inbox` and `POST /v1/bridge/ack`, on the existing loopback listener and endpoint token, with a per-route 1 MiB body cap on the lane POST routes and 16 KiB unchanged elsewhere. Envelopes carry originator-generated 16-hex ids with `kind` and reply pointers validated by the relay and `action`/`args` passed unchanged; the inbox is in-memory until ack or relay restart. `stats` gained `frontAsleep`. The lane carries no hash fields in this build, and no wake producer is wired yet.
 
+### Gate
+
+* `v0.7.9` at `c66f1c8`, eight assets; `v0.7.8` and its remote tag removed. Release workflow run `48527877166` passed; an earlier dispatch was cancelled at the test step before any publish.
+* 897 workspace tests passed on Linux, one ignored; deploy 102; fmt and clippy pass. A scratch lane smoke against real OpenCode passed before the release.
+* Live install: the seven checksummed assets match `SHA256SUMS`, the four executables are hash-equal to the Windows archive and the relay is PE subsystem 2. `ntfy-deploy status` exits 0, health answers 200, the live lane checks pass (stats `frontAsleep`, queue, duplicate `409`, ack, refusals) with the inbox empty after, smoke passes 10/10 and front 2/2, each with cleanup left=0.
+
 ## 0.7.8
 
 ### Changes
