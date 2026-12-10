@@ -6,6 +6,12 @@
 
 * The control endpoint gained the bridge-mode OpenCode actions: `GET /v1/sessions`, `POST /v1/prompt`, `POST /v1/reply`, `GET /v1/stats`, `GET /v1/wake` and `POST /v1/wake/ack`, on the existing loopback listener and endpoint token. Prompts route, name or create a session through the same adapter and target selection as the phone path; replies carry explicit session and permission or form ids from `stats`; no wake producer is wired yet, so the wake list is empty until one is.
 
+### Gate
+
+* `v0.7.8` at `4e8009b`, eight assets; `v0.7.7` and its remote tag removed.
+* 892 workspace tests passed on Linux, one ignored; deploy 102; fmt and clippy pass; the release workflow test, build and publish steps passed.
+* The Windows archive matches `SHA256SUMS`; it carries the four executables, the pinned ntfy archive and its license, and `ntfy-relay.exe` is PE subsystem 2. The live root is not installed from this release in this step and still runs 0.7.7; installing 0.7.8 is a separate explicit step.
+
 ## 0.7.7
 
 ### Changes

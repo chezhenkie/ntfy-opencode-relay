@@ -115,7 +115,7 @@ The default deployment is VPN-only: the active VPN profile is the only inbound p
 
 ## *development*
 
-The source is a Rust workspace under `rust\`; the Linux suite passes 874 tests and ignores 1. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
+The source is a Rust workspace under `rust\`; the Linux suite passes 892 tests and ignores 1. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
 Build and test from `rust\`:
 

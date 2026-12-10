@@ -122,7 +122,7 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ### 14. Releases and the public surface
 
-- Version 0.7.5 is the published release and 0.7.6 is next. Patches only after 0.7.0. `release` bumps the patch by default and takes an optional version input; it refuses a ref other than `refs/heads/main`, runs `cargo test --locked`, builds three targets and the image, commits, tags, publishes one release and deletes the previous one. A change reaches the live path only by replacing the binary in the root.
+- Version 0.7.8 is the published release and the next cut is a patch. Patches only after 0.7.0. `release` bumps the patch by default and takes an optional version input; it refuses a ref other than `refs/heads/main`, runs `cargo test --locked`, builds three targets and the image, commits, tags, publishes one release and deletes the previous one. A change reaches the live path only by replacing the binary in the root; 0.7.8 is published and not yet installed live, so the live root still runs 0.7.7 until an explicit install step replaces it.
 - Actions are pinned to SHAs and `npm run pins` fails on an unpinned `uses:`. `tools/stage-release.sh <version> <ntfy>` builds the three archives plus the pin archive; `verify-release.sh` checks members and checksums. Each archive carries `native/<upstream archive>` and `native/LICENSE-ntfy`.
 - `npm run site` converts `docs/` and `docs/specsheet/` and keeps `docs/index.html`. Every tracked markdown is ASCII and every relative link resolves. `npm run links` and `npm run secrets` pass before a commit.
 - Workspace tests pass on Linux, deploy tests pass, fmt and clippy pass, and Windows debug builds of the four executables pass.
@@ -184,9 +184,9 @@ Two deployment shapes are permanent. Standalone starts the relay through `ensure
 
 ## Next steps
 
-1. After a reboot or VPN reconnect, confirm the logon task starts the relay and the edge rebinds: `ntfy-deploy status` exits 0, health answers 200 and one phone message arrives. The tight rule suppresses the prompt while the phone address and adapter match; if a prompt appears, do not approve or close it without spec 14, and update the rule's source if the address changed.
-2. Confirm the only relay rule is the user-owned tight rule, no prompt-created `ntfy-relay.exe` set remains, and the portproxy table is empty.
-3. Run `cargo test --workspace`, `npm run links`, `npm run secrets` and `npm run site` before a commit.
-4. Carry any code change as 0.7.6; the release workflow owns the version, tag and asset set.
-5. Scan tracked files for real addresses, host names, interface names, paths and tokens before every commit.
-6. The bridge-mode design and its bridge spec 10 are uncommitted with the ntfy docs; commit both repositories before the 0.7.6 release.
+1. Install 0.7.8 live only under an explicit instruction naming the exact root path and action: install the Windows archive, confirm the four executables are hash-equal to it and the relay is PE subsystem 2, then `ntfy-deploy status` exits 0, health answers 200, the smoke and front suites pass with cleanup left=0, and one phone message arrives. Until then the live root runs 0.7.7.
+2. After a reboot or VPN reconnect, confirm the logon task starts the relay and the edge rebinds: `ntfy-deploy status` exits 0, health answers 200 and one phone message arrives. The tight rule suppresses the prompt while the phone address and adapter match; if a prompt appears, do not approve or close it without spec 14, and update the rule's source if the address changed. Confirm the only relay rule is the user-owned tight rule, no prompt-created `ntfy-relay.exe` set remains, and the portproxy table is empty.
+3. Discuss the wake producer next, before any bridge client work builds on it: what relay event records a wake, in the shape spec 12 and section 16 settle. No producer is wired yet, so `GET /v1/wake` answers empty.
+4. Point the bridge project at spec 12 here when its client work starts: the relay shapes are settled (`sessions`, `prompt`, `reply`, `stats`, `wake`), the bridge spec 10 status on the relay side is stale, and the client, definition loader and relay child path remain to build in that project.
+5. Run `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, `npm run links`, `npm run secrets` and `npm run site` before a commit, and scan tracked files for real addresses, host names, interface names, paths and tokens.
+6. Deferred stays deferred: the phone command topic (10.21), message storage encryption (10.18) and Android app work.

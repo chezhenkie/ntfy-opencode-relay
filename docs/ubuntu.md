@@ -7,8 +7,8 @@ The Linux install is the native relay: one relay daemon, the pinned ntfy binary 
 Download the release archive for the architecture, unpack it, and run the installer from the folder that holds the four binaries:
 
 ```bash
-curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.5/ntfy-relay-0.7.5-x86_64-linux-gnu.tar.gz
-tar xzf ntfy-relay-0.7.5-x86_64-linux-gnu.tar.gz
+curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.8/ntfy-relay-0.7.8-x86_64-linux-gnu.tar.gz
+tar xzf ntfy-relay-0.7.8-x86_64-linux-gnu.tar.gz
 ./ntfy-deploy install
 ```
 

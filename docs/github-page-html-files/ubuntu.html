@@ -327,8 +327,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2><span class="num">1</span>3.1 Install the relay</h2>
 <div class="rule"></div>
 <p>Download the release archive for the architecture, unpack it, and run the installer from the folder that holds the four binaries:</p>
-<pre><code class="language-bash">curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.5/ntfy-relay-0.7.5-x86_64-linux-gnu.tar.gz
-tar xzf ntfy-relay-0.7.5-x86_64-linux-gnu.tar.gz
+<pre><code class="language-bash">curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.8/ntfy-relay-0.7.8-x86_64-linux-gnu.tar.gz
+tar xzf ntfy-relay-0.7.8-x86_64-linux-gnu.tar.gz
 ./ntfy-deploy install</code></pre>
 <p>The archive holds the four binaries at its root. The installer places them and the pinned ntfy under <code>~/.local/share/ntfy-relay</code>, writes <code>ntfy-relay.json</code> and <code>ntfy-auth.json</code> when absent, places <code>native/ntfy</code>, registers the user unit <code>ntfy-relay-startup.service</code>, and starts the relay. On a host without a live user manager it writes no unit and prints the skip; start the relay with <code>ensure</code>.</p>
 <p>The relay owns ntfy as a child on <code>127.0.0.1:8811</code> behind the front on <code>127.0.0.1:8810</code>. It stops ntfy after 35 idle minutes and starts it when a publish arrives.</p>
