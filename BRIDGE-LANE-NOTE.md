@@ -1,6 +1,6 @@
 # Bridge lane note: relay to bridge traffic
 
-Status: the relay bridge routes are implemented on the existing loopback control endpoint in source; the bridge client is target in the bridge project. Spec 12 in this repository is normative for the shapes. This note is for agents working in this repository. The bridge project is `..\foton-api-bridge-proj`. Keep bridge names, mail, Kanban, web, inference and toolchain semantics out of this repository.
+Status: the relay bridge routes are implemented and live in 0.7.9 on the existing loopback control endpoint; the bridge client is target in the bridge project. Spec 12 in this repository is normative for the shapes. This note is for agents working in this repository. The bridge project is `..\foton-api-bridge-proj`. Keep bridge names, mail, Kanban, web, inference and toolchain semantics out of this repository.
 
 ## Two lanes
 
