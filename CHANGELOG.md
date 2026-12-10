@@ -10,7 +10,7 @@
 
 * `v0.7.8` at `4e8009b`, eight assets; `v0.7.7` and its remote tag removed.
 * 892 workspace tests passed on Linux, one ignored; deploy 102; fmt and clippy pass; the release workflow test, build and publish steps passed.
-* Live install: the Windows archive matches `SHA256SUMS`, the four executables are hash-equal to it and the relay is PE subsystem 2. `ntfy-deploy status` exits 0, health 200, smoke 10/10 with cleanup left=0, and front 2/2 with cleanup left=0. A phone message was accepted and delivered.
+* Live install: the Windows archive matches `SHA256SUMS`, the four executables are hash-equal to it and the relay is PE subsystem 2. `ntfy-deploy status` exits 0, health 200, smoke 10/10 with cleanup left=0, and front 2/2 with cleanup left=0. Phone messages were accepted and delivered before and after a reboot; after the reboot the logon task ran with result 0 and the edge rebound on the VPN address.
 
 ## 0.7.7
 
