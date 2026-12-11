@@ -1,17 +1,17 @@
 # Rust relay merge plan
 
-Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the wire (`ntfy`) and OpenCode API (`opencode`) crates and the `app` composition root: 891 tests at 0.6.15. Service discovery reads `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` remains an override. Outbound is live (`outbound.enabled: true`); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an `/api/event` gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the config examples below record the earlier layout. See `10-deploy-mode.md`.
+Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the wire (`ntfy`) and OpenCode API (`opencode`) crates and the `app` composition root: 897 tests passed and 1 ignored on Linux at the 0.7.9 gate. Service discovery reads `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` remains an override. Outbound is live (`outbound.enabled: true`); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an `/api/event` gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the config examples below record the earlier layout. See `10-deploy-mode.md`.
 
 ## Phase status
 
 | Step | State | Evidence |
 | --- | --- | --- |
 | 1. Freeze and fixtures | done | seven fixtures under `rust\crates\opencode\tests\fixtures`; permission responses are not captured |
-| 2. Core | done | `rust\crates\core`, 121 tests |
-| Wire and API clients | done | `rust\crates\ntfy` 65 tests, `rust\crates\opencode` 59 tests |
-| 3. Inbound | done | `rust\crates\inbound`, 97 tests |
-| App composition | done | `rust\crates\app`, 140 tests; `run`, `mcp`, `status`, and the task supervisor |
-| 4. Outbound | done | `rust\crates\outbound`, 104 tests; question asks map from `form.created`; the MCP loop ships in `rust\crates\app` |
+| 2. Core | done | `rust\crates\core` |
+| Wire and API clients | done | `rust\crates\ntfy`, `rust\crates\opencode` |
+| 3. Inbound | done | `rust\crates\inbound` |
+| App composition | done | `rust\crates\app`; `run`, `mcp`, `status`, and the task supervisor |
+| 4. Outbound | done | `rust\crates\outbound`; question asks map from `form.created`; the MCP loop ships in `rust\crates\app` |
 | 5. Cutover | done | inbound live since 0.4.2; outbound, plugin removal, and MCP live since 0.5.0; restart dedupe and lock fix in 0.6.1; reconnect backfill in 0.7.4; gates in `docs\operations.md` 7.4 |
 | 6. Cleanup | done | plugin and verifier deleted in 0.7.0; forwarder and loopback ingest deleted in 0.7.4; the Node relay was deleted in 0.8.0 |
 
@@ -86,7 +86,7 @@ Mapping, carried over from patches 1 to 5:
 
 Turn text rules stay: 3400 UTF-8 bytes inline, longer text as a `.md` attachment with a 500-character summary, 10-minute buffer expiry, at most 256 tracked turn states, single push at the terminal, subagent suppression.
 
-Files stay: terminal scan of files whose birthtime falls inside the turn, allowlist and caps, `oc-out,oc-attach` tags, one PUT per file, never modified files, never source files. The terminal scan costs one project walk per turn, capped at 20000 entries. Eight auto-attach files publish as sequential PUTs and can hold the worker about 90 seconds; the 256-slot event channel drops and counts during that time.
+Files stay: terminal scan of files whose birthtime falls inside the turn, allowlist and caps, `oc-out,oc-attach` tags, one PUT per file, never modified files, never source files. The terminal scan costs one project walk per turn, capped at 20000 entries. Eight auto-attach files publish as sequential PUTs inside a lane task and can take about 90 seconds there; the outbound worker stays free and keeps answering live events.
 
 `ntfy_send_file` moved to the Rust app: `ntfy-relay mcp` serves one `send_file` tool over stdio with the same contract (project-confined path from the process working directory, 15 MB cap, `oc-out,oc-manual`, link-safe message, never throws; a refusal sets `isError`). The live registration is `mcp.servers.ntfy` with `codemode: false`; OpenCode renders the tool as `ntfy_send_file`. A live agent call returned the plugin's `Sent ...` text and one file push. The plugin fallback was not needed.
 
@@ -137,12 +137,12 @@ One file, one token, both directions. The implemented file keeps the Node shape 
 
 - Reader and publisher are separate tasks joined by a bounded channel. The reader never awaits ntfy.
 - Channel overflow on the outbound side drops queued pushes and logs once, then publishes a single `outbound overflow` notice. It never blocks the event stream.
-- On event-stream failure, reconnect with backoff. Both event streams close and reconnect after 90 seconds with no bytes, twice the ntfy 45-second keepalive. After the subscription is back, the daemon reads completed assistant messages for the open turns, the last text session, and the sessions the state file remembers, and publishes any unseen text. A cold start reads the newest 20 sessions per project root inside the 15-minute seen window, capped at 200 messages. A message id and a live text part share one dedupe key, so a part delivered live is not published again from backfill; permission asks and question forms remain uncovered and the log records the gap.
+- On event-stream failure, reconnect with backoff. Both event streams close and reconnect after 90 seconds with no bytes, twice the ntfy 45-second keepalive. After the subscription is back, the daemon reads completed assistant messages for the open turns, the last text session, and the sessions the state file remembers, and publishes any unseen text. A cold start reads the newest 20 sessions per project root inside the 15-minute seen window, capped at 200 messages. A message id and a live text part share one dedupe key, so a part delivered live is not published again from backfill; permission asks and question forms remain uncovered; the backfill completion log records only cold, gap, sessions, messages and published counts.
 - On ntfy SSE failure, keep the current replay-window and duplicate-ID recovery.
 - Task supervision: each task returns a reason, the supervisor restarts with capped backoff and writes one log line per restart.
 - Everything in memory is bounded: turn buffers, processed IDs, queue depth, attachment count.
 
-Current implementation: the app supervisor restarts a failed SSE or outbound task with 1 s to 60 s backoff and one log line per restart; a panicking outbound worker aborts its reader. The outbound worker tracks connection generations in `FeedState`; a new generation triggers one backfill inside the worker, so live frames wait in the 256-slot channel and can be dropped under a long backfill. `seen` holds event ids and assistant message ids in one 15-minute, 8192-id journal, and a message id is marked before its push and committed after it. Permission asks and question forms have no history endpoint and are not recovered. The forwarder and the loopback ingest were deleted in 0.7.4. See `07-reconnect-backfill.md`.
+Current implementation: the app supervisor restarts a failed SSE or outbound task with 1 s to 60 s backoff and one log line per restart; a panicking outbound worker aborts its reader. The outbound worker tracks connection generations in `FeedState`; a new generation triggers one backfill in a lane task, so the worker keeps answering live frames while the backfill runs. `seen` holds event ids and assistant message ids in one 15-minute, 8192-id journal, and a message id is marked before its push and committed after it. Permission asks and question forms have no history endpoint and are not recovered. The forwarder and the loopback ingest were deleted in 0.7.4. See `07-reconnect-backfill.md`.
 
 ## 9. Migration plan
 

@@ -67,7 +67,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 ## *requirements*
 
 - A host for the ntfy server: the pinned native binary (the install default) or a container under Podman or Docker. `ntfy-deploy install` places the native binary and starts the relay; the container shape keeps its own compose or `apply` step
-- A private VPN from phone to host; a peer-to-peer mesh is not required. A direct profile gives the host an interface address; a proxy profile adds TLS on 443 through the VPN client's forwarder. A direct profile serves plain HTTP on 8810 on an interface address inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
+- A private VPN from phone to host; a peer-to-peer mesh is not required. A direct profile gives the host an interface address; the tested Tailscale proxy profile adds TLS on 443 through the VPN client's forwarder, and a generic proxy profile accepts an http or https URL on its named or default port. A direct profile serves plain HTTP on 8810 on an interface address inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
 - The default network shape is VPN-only: the relay binds the active VPN profile and the local network is dropped for hardening. A LAN direct profile is off by default.
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
@@ -150,7 +150,7 @@ Repository layout:
 
 ```text
 rust\                             Rust workspace and the four binaries
-container\                        ntfy image: Dockerfile, server.yml, .dockerignore
+container\                        ntfy image: Dockerfile, server.yml, compose.yml, env.example, .dockerignore
 tools\                            image build, token rotation, doc and secret scans, docs site build
 docs\                             manual chapters, specsheet\, generated pages in github-page-html-files\
 .github\workflows\ci.yml          Node checks and Rust matrix

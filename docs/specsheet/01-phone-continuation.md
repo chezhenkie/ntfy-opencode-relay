@@ -144,7 +144,7 @@ Auto-attach:
 - Deduplicate by resolved path. Sort by modification time, then path.
 - Publish one message per file with a PUT, tags `oc-out,oc-attach`, priority low, title `<project> - <filename>`, message `<bytes> bytes`.
 - If files were skipped by caps, publish one summary line at min priority. Do not list every excluded source file.
-- In the Rust path, eight sequential PUTs can hold the outbound worker about 90 seconds; the bounded event channel drops and counts frames during that time.
+- In the Rust path, the scan and uploads run in a lane task, so eight sequential PUTs can take about 90 seconds there while the outbound worker stays free and keeps answering live events.
 - Never attach `.ntfy-inbox` content.
 
 Allowlist, configurable:
@@ -213,12 +213,12 @@ Change `ntfy.token` to `{file:~/.config/opencode/ntfy-token.txt}`.
 ### 6.1 Process
 
 - Process `ntfy-relay run`, built from `rust\crates\app`. The Node relay this section originally specified was deleted in 0.8.0.
-- Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with `open('wx')`. On `EEXIST` the relay reads the owner: a live PID exits with code 4 after `relay already running with pid <n>`, an unreadable lock fails closed, and only a readable lock with a dead PID is removed before one retry.
+- Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with `open('wx')`. On `EEXIST` the relay reads the owner: a live PID that runs the relay image exits with code 4 after `relay already running with pid <n>`, an unreadable lock fails closed, and a readable lock with a dead PID or a live PID that does not run the relay image is removed before one retry.
 - Signals abort the SSE stream, wait up to 5 s for each task to stop (a 6 s bound), log the number of dropped queued messages, then release the lock.
 - Writes its own log with timestamp, level, message. Default level `info`, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MB, keep one old file. `logging.echo` may be enabled for a manual console run.
 - Heartbeat every 5 minutes with `topics=`, `lastEventAge=`, and `queue=`. A large age is a warning, not a restart condition.
 - Config load failures and fatal errors exit non-zero with a clear log line.
-- A file that is unreadable, oversized, not UTF-8, invalid JSON, or another version is renamed to `.corrupt-<ms>` and the relay starts with empty state instead of crash-looping.
+- A state file that is oversized, not UTF-8, invalid JSON, or another version is renamed to `.corrupt-<ms>` and the relay starts with empty state instead of crash-looping; another read error fails the start instead.
 - Network errors never exit. Reconnect with exponential backoff, 1 second to 60 seconds, jitter. Reset the backoff only after a connection stayed up for 60 seconds, and time out the response headers after 30 seconds.
 
 ### 6.2 Configuration
@@ -331,7 +331,7 @@ Reject silently with a debug log line. Keep a bounded processed set of the last 
 - On restart, do not execute a message that is already in `lastIds` or older than `lastTime` minus 60 seconds.
 - Hints are advisory: `last` and `pending` are validated against the live snapshot on every message, and both expire. There is no pin. A 0.10.0 `pins` field is ignored and dropped on the first write.
 - Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512, and target rows are trimmed on write, so the map cannot grow past the cap between reads. A temporarily missing project must not replay its messages.
-- A file that is unreadable, oversized, not UTF-8, invalid JSON, or another version is quarantined as `<name>.corrupt-<ms>` (a second fault in the same millisecond adds `-<n>`) and the relay starts empty. Backups older than 7 days are removed at startup.
+- A state file that is oversized, not UTF-8, invalid JSON, or another version is quarantined as `<name>.corrupt-<ms>` (a second fault in the same millisecond adds `-<n>`) and the relay starts empty; another read error fails the start instead. Backups older than 7 days are removed at startup.
 
 ### 6.7 Session routing
 
@@ -363,7 +363,7 @@ The selected session title is used in acks and titles. Fall back to the first 8 
 - `@skill-id`: when the text contains `@`, list the project skills with `GET /api/skill?location[directory]=<entry canonical>`, then add `skills: [{"id": "<id>", "mention": {"start": <n>, "end": <n>, "text": "@<id>"}}]`. The id is matched exactly, the longest id wins, duplicates attach once, and neither the character before the mention nor the character after the id may be an id character (alphanumeric, `-` or `_`). Offsets are UTF-16 units into the text, the form the web composer stores; an unknown id stays text, and a failed list fails the delivery with the adapter status.
 - A file-only message carries `Attached file: <absolute path>` as its text.
 - Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.
-- Ack on success with min priority, title `<project> - queued`, body `queued to <session title>` or `steering <session title>`, tags `oc-out`. Ack bodies are capped at 3400 bytes.
+- Ack on success with min priority, title `<project> - queued` or `<project> - steering`, body `queued to <session title>` or `steering <session title>`, tags `oc-out`. Ack bodies are capped at 3400 bytes.
 - On failure, publish an error push with the HTTP status and a short message, and log the same detail; there is no subprocess on the OpenCode path.
 - A retry can repeat a prompt whose response was lost: the request may have reached OpenCode even though the relay saw a network error. There is no idempotency key, so prompt delivery is at-least-once in that case, not at-most-once.
 - Inbound handling stays at-most-once: the message is marked processed before delivery, every failure produces one error push and one log line with the message ID, and there is no outbox.
@@ -463,7 +463,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 
 ## 10. Testing
 
-Unit and integration tests run with `cargo test`. The workspace holds 891 tests at 0.6.15: 151 in `deploy`, 104 in `outbound`, 97 in `inbound`, 140 in `app`, 121 in `core`, 65 in `ntfy`, 59 in `opencode`, 50 in `native`, 35 in `control`, 47 in `auth`, and 22 in `admin`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
+Unit and integration tests run with `cargo test`. At the 0.7.9 gate the workspace ran 897 passed and 1 ignored on Linux, with 102 in `deploy`; per-crate counts drift as tests land, so the gate line in `CHANGELOG.md` carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
 
 - Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.
 - Filter: `oc-out`, stale, oversized, empty, attachment-only, duplicate ID.

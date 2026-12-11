@@ -1,6 +1,6 @@
 # Rust crate split
 
-Status: agreed process and crate split, implemented and live. `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, and `app` build `ntfy-relay run|mcp|ensure|status`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`. `control` is the shared library for the relay and the CLI (`12`): types, root policy, runtime file, pid liveness, listener, and client. The daemon owns both directions and the MCP stdio server shares the build. The design context is in `03-rust-relay-merge.md`; open questions stay in `04-rust-relay-decisions.md`; the porting pitfalls are in `05-js-to-rust-pitfalls.md`; deployment modes are in `10`; the auth bootstrap is in `11`.
+Status: agreed process and crate split, implemented and live. `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, `control`, and `app` build `ntfy-relay run|mcp|ensure|status`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`. `control` is the shared library for the relay and the CLI (`12`): types, root policy, runtime file, pid liveness, listener, and client. The daemon owns both directions and the MCP stdio server shares the build. The design context is in `03-rust-relay-merge.md`; open questions stay in `04-rust-relay-decisions.md`; the porting pitfalls are in `05-js-to-rust-pitfalls.md`; deployment modes are in `10`; the auth bootstrap is in `11`.
 
 The implementation has two layers: shipped entry points and internal crates, with the seams between them.
 

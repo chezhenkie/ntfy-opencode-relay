@@ -55,7 +55,7 @@ A native backend:
 - `user`: 1 to 64 characters of letters, digits, dash, or underscore. A wildcard user is rejected.
 - `topic`: 1 to 64 characters of letters, digits, dash, underscore, or `*`. `*` grants every topic, including one that does not exist yet.
 - `permission`: `rw`, `read`, or `write`. `deny` is rejected: bootstrap with deny is a mistake, not a policy.
-- `tokenLabel`: the label shown by `ntfy token list`, 1 to 64 characters.
+- `tokenLabel`: the label shown by `ntfy token list`, 1 to 64 characters of letters, digits, dot, dash, or underscore.
 - `tokenFile`: a bare file name in the install root. Path separators, `..`, and a drive prefix are rejected, so the file cannot leave the root.
 
 Default path: `NTFY_RELAY_HOME`, else the directory holding `ntfy-auth.exe`, plus `ntfy-auth.json`. No home-directory fallback.
@@ -111,7 +111,7 @@ Every native command runs the configured binary with `NTFY_CONFIG_FILE` set to t
 3. If the user is absent, `user add`; nothing else can run yet.
 4. `access <user>` and look for the exact permission and topic pair. If absent, `access <user> <topic> <permission>`.
 5. `token list <user>` and read the token file.
-6. Replace the token when the file is missing, empty, malformed, or holds a value the server does not list; an unreadable file fails the run with exit 4. Write the returned token to the file, 32 characters plus a newline, `0600` on Unix.
+6. Replace the token when the file is missing, empty, malformed, or holds a value the server does not list; an unreadable file fails the run with exit 4. Write the returned token plus a newline to the file, `0600` on Unix; the bootstrap accepts a `tk_` token with 8 to 64 alphanumerics and does not enforce a fixed length.
 7. A valid file token that the server lists is kept and no command writes.
 
 A wiped token file is restored by one run. A stale file is replaced by a new token; old tokens stay until `tools\rotate-token.ps1 -User phone -RevokeOld <prefix>` removes them. The tool never revokes.

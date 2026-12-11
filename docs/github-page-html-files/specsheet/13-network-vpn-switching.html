@@ -377,7 +377,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>kind</code> is <code>direct</code> or <code>proxy</code>.</li>
 <li><code>interface</code> is the operating system&#39;s interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.</li>
 <li><code>url</code> is the public URL for a proxy profile. A direct profile derives <code>http://&lt;interface-address&gt;:&lt;port&gt;</code> when it binds.</li>
-<li>The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders.</li>
+<li>The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders. A proxy <code>target</code> must equal the loopback front listener; the example shows the Linux form <code>127.0.0.1:8810</code>, and the Windows form is <code>[::1]:8810</code>.</li>
 </ul>
 <h2><span class="num">6</span>Exposure kinds</h2>
 <div class="rule"></div>

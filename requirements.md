@@ -15,7 +15,7 @@ The conditions a host, network and client must meet for the relay to run. Instal
 ## Network and TLS
 
 - A private path from the phone to the host: Tailscale, Nord Meshnet or the local network. No public exposure, no router forward and no inbound firewall rule; the private network ACL stays deny by default.
-- The proxy mode puts TLS on 443 in front of the front's loopback listener: `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux. The certificate must chain to a public root, because the relay validates with the rustls public store; a private CA is unsupported.
+- A proxy profile forwards to the front's loopback listener: `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux. The tested Tailscale profile puts TLS on 443 in front of it; a generic proxy profile accepts an `http://` or `https://` URL and uses port 80 or 443 unless the URL names a port. For an https profile the certificate must chain to a public root, because the relay validates with the rustls public store; a private CA is unsupported.
 - A base URL the phone can reach over the private network and, in proxy mode, a certificate that matches its host. ntfy builds message links and the WebSocket URL from that base.
 - vpn and lan mode serve plain HTTP on 8810 with a private literal in the base URL and no certificate.
 
@@ -50,4 +50,4 @@ The conditions a host, network and client must meet for the relay to run. Instal
 
 - Tracked markdown is ASCII, and every relative link resolves.
 - No token, tailnet name or real absolute path in a tracked file; `npm run secrets` enforces both.
-- Version 0.7.5, patch releases by default with explicit minors, and every action pinned to a commit SHA.
+- Version 0.7.9, patch releases by default with an optional explicit version, and every action pinned to a commit SHA.

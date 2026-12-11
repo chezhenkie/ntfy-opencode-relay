@@ -58,7 +58,7 @@ Rust daemon logs `opencode: registration ... points at pid ..., which is not run
 
 Startup and repair run the relay through `ntfy-relay ensure` and verify the process against the lock pid. Keep `ntfy-relay.exe` in the install root (`%LOCALAPPDATA%\ntfy-relay\`); the logon task matches that image name.
 
-Phone messages arrive in an old session: routing follows the desktop's most recent activity, which is the later of `time.viewed` and `time.updated`, so a chat that was typed in sets the next target; opening a chat alone does not update `time.viewed`. Type in the intended chat on the host before sending. A one-shot target from `/new` or `/to` expires after 10 minutes or one message; `/auto` drops it early.
+Phone messages arrive in an old session: routing follows the desktop's most recent activity, which is the later of `time.viewed` and `time.updated`, so opening or using a chat on the desktop sets the next target, because opening a chat updates `time.viewed`. Open or type in the intended chat on the host before sending. A one-shot target from `/new` or `/to` expires after 10 minutes or one message; `/auto` drops it early.
 
 Empty console window from the relay: the current start has no visible window, because the release binary is windowless and the logon task runs it directly. A visible window means a hand start from a console; close it or restart through `ntfy-relay ensure`.
 

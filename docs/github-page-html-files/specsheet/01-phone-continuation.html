@@ -446,7 +446,7 @@ podman exec ntfy ntfy token add --label=owner phone</code></pre>
 <li>Deduplicate by resolved path. Sort by modification time, then path.</li>
 <li>Publish one message per file with a PUT, tags <code>oc-out,oc-attach</code>, priority low, title <code>&lt;project&gt; - &lt;filename&gt;</code>, message <code>&lt;bytes&gt; bytes</code>.</li>
 <li>If files were skipped by caps, publish one summary line at min priority. Do not list every excluded source file.</li>
-<li>In the Rust path, eight sequential PUTs can hold the outbound worker about 90 seconds; the bounded event channel drops and counts frames during that time.</li>
+<li>In the Rust path, the scan and uploads run in a lane task, so eight sequential PUTs can take about 90 seconds there while the outbound worker stays free and keeps answering live events.</li>
 <li>Never attach <code>.ntfy-inbox</code> content.</li>
 </ul>
 <p>Allowlist, configurable:</p>
@@ -498,12 +498,12 @@ zip 7z tar gz</code></pre>
 <h3>6.1 Process</h3>
 <ul>
 <li>Process <code>ntfy-relay run</code>, built from <code>rust\crates\app</code>. The Node relay this section originally specified was deleted in 0.8.0.</li>
-<li>Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with <code>open(&#39;wx&#39;)</code>. On <code>EEXIST</code> the relay reads the owner: a live PID exits with code 4 after <code>relay already running with pid &lt;n&gt;</code>, an unreadable lock fails closed, and only a readable lock with a dead PID is removed before one retry.</li>
+<li>Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with <code>open(&#39;wx&#39;)</code>. On <code>EEXIST</code> the relay reads the owner: a live PID that runs the relay image exits with code 4 after <code>relay already running with pid &lt;n&gt;</code>, an unreadable lock fails closed, and a readable lock with a dead PID or a live PID that does not run the relay image is removed before one retry.</li>
 <li>Signals abort the SSE stream, wait up to 5 s for each task to stop (a 6 s bound), log the number of dropped queued messages, then release the lock.</li>
 <li>Writes its own log with timestamp, level, message. Default level <code>info</code>, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MB, keep one old file. <code>logging.echo</code> may be enabled for a manual console run.</li>
 <li>Heartbeat every 5 minutes with <code>topics=</code>, <code>lastEventAge=</code>, and <code>queue=</code>. A large age is a warning, not a restart condition.</li>
 <li>Config load failures and fatal errors exit non-zero with a clear log line.</li>
-<li>A file that is unreadable, oversized, not UTF-8, invalid JSON, or another version is renamed to <code>.corrupt-&lt;ms&gt;</code> and the relay starts with empty state instead of crash-looping.</li>
+<li>A state file that is oversized, not UTF-8, invalid JSON, or another version is renamed to <code>.corrupt-&lt;ms&gt;</code> and the relay starts with empty state instead of crash-looping; another read error fails the start instead.</li>
 <li>Network errors never exit. Reconnect with exponential backoff, 1 second to 60 seconds, jitter. Reset the backoff only after a connection stayed up for 60 seconds, and time out the response headers after 30 seconds.</li>
 </ul>
 <h3>6.2 Configuration</h3>
@@ -602,7 +602,7 @@ zip 7z tar gz</code></pre>
 <li>On restart, do not execute a message that is already in <code>lastIds</code> or older than <code>lastTime</code> minus 60 seconds.</li>
 <li>Hints are advisory: <code>last</code> and <code>pending</code> are validated against the live snapshot on every message, and both expire. There is no pin. A 0.10.0 <code>pins</code> field is ignored and dropped on the first write.</li>
 <li>Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512, and target rows are trimmed on write, so the map cannot grow past the cap between reads. A temporarily missing project must not replay its messages.</li>
-<li>A file that is unreadable, oversized, not UTF-8, invalid JSON, or another version is quarantined as <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> (a second fault in the same millisecond adds <code>-&lt;n&gt;</code>) and the relay starts empty. Backups older than 7 days are removed at startup.</li>
+<li>A state file that is oversized, not UTF-8, invalid JSON, or another version is quarantined as <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> (a second fault in the same millisecond adds <code>-&lt;n&gt;</code>) and the relay starts empty; another read error fails the start instead. Backups older than 7 days are removed at startup.</li>
 </ul>
 <h3>6.7 Session routing</h3>
 <p>For each message:</p>
@@ -629,7 +629,7 @@ zip 7z tar gz</code></pre>
 <li><code>@skill-id</code>: when the text contains <code>@</code>, list the project skills with <code>GET /api/skill?location[directory]=&lt;entry canonical&gt;</code>, then add <code>skills: [{&quot;id&quot;: &quot;&lt;id&gt;&quot;, &quot;mention&quot;: {&quot;start&quot;: &lt;n&gt;, &quot;end&quot;: &lt;n&gt;, &quot;text&quot;: &quot;@&lt;id&gt;&quot;}}]</code>. The id is matched exactly, the longest id wins, duplicates attach once, and neither the character before the mention nor the character after the id may be an id character (alphanumeric, <code>-</code> or <code>_</code>). Offsets are UTF-16 units into the text, the form the web composer stores; an unknown id stays text, and a failed list fails the delivery with the adapter status.</li>
 <li>A file-only message carries <code>Attached file: &lt;absolute path&gt;</code> as its text.</li>
 <li>Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.</li>
-<li>Ack on success with min priority, title <code>&lt;project&gt; - queued</code>, body <code>queued to &lt;session title&gt;</code> or <code>steering &lt;session title&gt;</code>, tags <code>oc-out</code>. Ack bodies are capped at 3400 bytes.</li>
+<li>Ack on success with min priority, title <code>&lt;project&gt; - queued</code> or <code>&lt;project&gt; - steering</code>, body <code>queued to &lt;session title&gt;</code> or <code>steering &lt;session title&gt;</code>, tags <code>oc-out</code>. Ack bodies are capped at 3400 bytes.</li>
 <li>On failure, publish an error push with the HTTP status and a short message, and log the same detail; there is no subprocess on the OpenCode path.</li>
 <li>A retry can repeat a prompt whose response was lost: the request may have reached OpenCode even though the relay saw a network error. There is no idempotency key, so prompt delivery is at-least-once in that case, not at-most-once.</li>
 <li>Inbound handling stays at-most-once: the message is marked processed before delivery, every failure produces one error push and one log line with the message ID, and there is no outbox.</li>
@@ -722,7 +722,7 @@ zip 7z tar gz</code></pre>
 </ul>
 <h2><span class="num">10</span>10. Testing</h2>
 <div class="rule"></div>
-<p>Unit and integration tests run with <code>cargo test</code>. The workspace holds 891 tests at 0.6.15: 151 in <code>deploy</code>, 104 in <code>outbound</code>, 97 in <code>inbound</code>, 140 in <code>app</code>, 121 in <code>core</code>, 65 in <code>ntfy</code>, 59 in <code>opencode</code>, 50 in <code>native</code>, 35 in <code>control</code>, 47 in <code>auth</code>, and 22 in <code>admin</code>. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
+<p>Unit and integration tests run with <code>cargo test</code>. At the 0.7.9 gate the workspace ran 897 passed and 1 ignored on Linux, with 102 in <code>deploy</code>; per-crate counts drift as tests land, so the gate line in <code>CHANGELOG.md</code> carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
 <ul>
 <li>Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.</li>
 <li>Filter: <code>oc-out</code>, stale, oversized, empty, attachment-only, duplicate ID.</li>

@@ -59,7 +59,7 @@ One file, owned by the framework:
 - `kind` is `direct` or `proxy`.
 - `interface` is the operating system's interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.
 - `url` is the public URL for a proxy profile. A direct profile derives `http://<interface-address>:<port>` when it binds.
-- The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders.
+- The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders. A proxy `target` must equal the loopback front listener; the example shows the Linux form `127.0.0.1:8810`, and the Windows form is `[::1]:8810`.
 
 ## Exposure kinds
 

@@ -6,6 +6,7 @@ ntfy-proj\
   CHANGELOG.md                    change list, versioned
   requirements.md                 host, network and client requirements
   AGENT-NOTES-NTFY.md             accepted decision record: standalone and managed shapes
+  BRIDGE-LANE-NOTE.md             bridge lane on the loopback control endpoint
   LICENSE                         MIT
   package.json                    type module, Node >= 20, tlds/links/secrets scripts
   rust\                           Rust workspace root
@@ -75,6 +76,7 @@ ntfy-proj\
         src\edge.rs                                   interface-bound edge listener, follows the record
         src\mcp.rs                                    stdio MCP server and send_file tool
         tests\mcp.rs                                  spawned stdio handshake, tool contract, fake publish
+        tests\main.rs                                 CLI contract: usage text and exit codes
         src\api_client.rs                             rediscovering OpenCode client
         src\sse.rs, discovery.rs                      subscription loop, project map
         src\store.rs, lock.rs, logger.rs, status.rs, status_checks.rs   state writer, lock, rotating log, status rows
@@ -91,6 +93,7 @@ ntfy-proj\
         src\mode.rs                                   init, profile menu, switch, profile edits
         src\platform.rs                               Windows and Linux target names
         src\install.rs                                release placement, config defaults, tasks, units
+        src\backend.rs                                native or container shape of the install root
       auth\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
@@ -129,6 +132,7 @@ ntfy-proj\
     startup.md              check, start, stop and restart the relay, child and container
     troubleshooting.md      symptom, cause, fix
     open-work.md            remaining work and deferred items
+    firewall.md             host firewall boundary and the tight rule
     tree.md                 this file
     specsheet\
       00-overview.md              system overview and part index
@@ -145,6 +149,7 @@ ntfy-proj\
       11-auth-bootstrap.md            one principal, wildcard row, token file
       12-control-path.md              loopback endpoint, topic edits, stop, ntfy-admin
       13-network-vpn-switching.md     no-entanglement standard: profiles, direct and proxy, no elevation
+      14-security-firewall.md         host firewall and security boundary
   container\
     Dockerfile                    alpine 3.24.4, non-root, baked server.yml, fetch stage for ntfy
     server.yml                    container config; base-url and behind-proxy come from ntfy-deploy

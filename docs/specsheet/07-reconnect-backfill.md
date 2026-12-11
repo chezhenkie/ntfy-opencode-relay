@@ -108,6 +108,6 @@ Result 2026-11-12: the plugin was moved out and `opencode reload` ran; the relay
 - `.opencode\` is deleted from the repository.
 - No loopback ingest, registration file, or ingest token remains.
 - Live and backfilled text never double-publish.
-- Permission and question gaps are logged as uncovered, not silently ignored.
+- Permission and question gaps are not recovered; the backfill completion log records cold, gap, sessions, messages and published counts only.
 
 Acceptance, 2026-11-12: all items hold. `cargo test --workspace` 295 on Linux and 296 on Windows, the 94-case JS suite (since deleted with the Node relay), `npm run tlds` 1285, `npm run links` over every tracked markdown file.

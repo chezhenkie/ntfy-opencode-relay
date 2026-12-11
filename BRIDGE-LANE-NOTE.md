@@ -17,7 +17,7 @@ The ntfy child may stay stopped for the whole bridge lane. Bridge traffic must n
 4. The relay decides nothing for mail, Kanban, web, inference or toolchains. It passes the request and response; the bridge decides allow or deny and may ask the user through a separate phone-lane notification.
 5. The relay's loopback control endpoint is the bridge lane. It starts before the ntfy child and must work while the child is stopped. The endpoint file and its token are the local credential. No new listener, binary, tag or channel is added.
 6. The bridge polls the relay; the relay does not call the bridge. This keeps the relay passive and avoids a second bridge client.
-7. The relay's bridge handlers must not touch the publisher, the front, the subscription, the ntfy token or the routing-state lease.
+7. The relay's bridge handlers must not touch the publisher, the front, the subscription or the ntfy token. Bridge delivery goes through the prompt path and updates routing hints as a prompt does; the queue, inbox and ack handlers only record or clear lane entries.
 
 ## Shape
 

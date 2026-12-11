@@ -8,7 +8,7 @@
 
 ## Boundary
 
-The application never writes, requests or depends on a host firewall rule. It binds one unprivileged socket on the active direct interface address and keeps the front on loopback; a proxy profile opens no interface listener. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project's standard is no rule.
+The application never writes, requests or depends on a host firewall rule. It binds one unprivileged listener per current address of the active direct interface and keeps the front on loopback; a proxy profile opens no interface listener. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project's standard is no rule.
 
 The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter `docs/firewall.md` carries the commands; this spec fixes the shape and the boundary.
 

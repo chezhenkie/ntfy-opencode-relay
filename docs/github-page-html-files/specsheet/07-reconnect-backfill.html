@@ -425,7 +425,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>.opencode\</code> is deleted from the repository.</li>
 <li>No loopback ingest, registration file, or ingest token remains.</li>
 <li>Live and backfilled text never double-publish.</li>
-<li>Permission and question gaps are logged as uncovered, not silently ignored.</li>
+<li>Permission and question gaps are not recovered; the backfill completion log records cold, gap, sessions, messages and published counts only.</li>
 </ul>
 <p>Acceptance, 2026-11-12: all items hold. <code>cargo test --workspace</code> 295 on Linux and 296 on Windows, the 94-case JS suite (since deleted with the Node relay), <code>npm run tlds</code> 1285, <code>npm run links</code> over every tracked markdown file.</p>
   </main>
