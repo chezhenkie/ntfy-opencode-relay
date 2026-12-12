@@ -342,7 +342,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>loopback front</td><td><code>Get-NetTCPConnection -LocalPort 8810 -State Listen</code></td><td><code>::1</code> on Windows, <code>127.0.0.1</code> on Linux</td></tr>
 <tr><td>Podman machine</td><td><code>podman machine list --format &#39;{{.Name}} running={{.Running}}&#39;</code></td><td><code>running=true</code> on a container root</td></tr>
 <tr><td>container</td><td><code>podman ps -a --filter &#39;name=^ntfy$&#39; --format &#39;{{.Names}} {{.Status}}&#39;</code></td><td><code>Up ... (healthy)</code></td></tr>
-<tr><td>relay</td><td><code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-relay.exe&quot; status</code></td><td><code>lock ... alive</code>, a log line within 12 minutes, and the platform rows</td></tr>
+<tr><td>relay</td><td><code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-relay.exe&quot; status</code></td><td><code>lock ... alive</code>, a heartbeat log line within 12 minutes (the heartbeat runs every 5 minutes by default), and the platform rows</td></tr>
 <tr><td>relay endpoint</td><td><code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-admin.exe&quot; status</code></td><td><code>pid:</code>, <code>started:</code>, the roots, and the live topics</td></tr>
 <tr><td>logon start</td><td><code>Get-ScheduledTask -TaskName ntfy-relay-startup</code></td><td><code>Ready</code></td></tr>
 </tbody></table>

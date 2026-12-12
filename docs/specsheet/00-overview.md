@@ -49,7 +49,7 @@ Each product owns its files. The relay root holds the relay config, tokens, depl
 - One path only. The move to the relay root has no fallback read, no dual config, and no compatibility shim.
 - The old paths are deleted in the same change that introduces the root.
 - No new cross-product file dependency is allowed for convenience. A design that needs one is rejected before code.
-- The deploy helper in `10` reads no OpenCode file and never edits the relay config.
+- The deploy helper in `10` reads no OpenCode file and never edits an existing relay config outside `install`, which writes a default when the file is missing and migrates the native shape once.
 
 ## Process supervision
 
@@ -61,7 +61,7 @@ The relay is one process among several. Two deployment shapes are accepted. Stan
 - `status` prints the config, lock, state and log tail, then twelve read-only rows with PASS, FAIL, or SKIP; it starts nothing and exits 0 when the config loads, regardless of the row verdicts; a missing or invalid config exits 1. Its own start tolerates a missing or stale OpenCode registration: one WARN, a degraded start, and a reload when OpenCode appears.
 - Stop order: relay, then OpenCode, then the container. The manager runs `ntfy-admin stop` with a 15-second grace and then ends the group; the container is the manager's to stop in a managed container root, with `podman stop` last. Standalone, the relay project owns it through `ntfy-deploy` and the Podman restart policy. A native root stops ntfy with the relay; there is no separate container step.
 - Boundary: the manager owns process lifecycle and cross-environment routing; the relay owns ntfy semantics, meaning the token, the subscription, the control verbs, and the outbound mapping.
-- The division is fixed; the interface may grow. The observe surface is `ntfy-relay status`, the lock file, the state file, the log, and the config. No definition files are written by this repository. OpenCode's `service.json` is read for the start order and belongs to OpenCode.
+- The division is fixed; the interface may grow. The observe surface is `ntfy-relay status`, the lock file, the state file, the log, and the config. No manager definition files are written by this repository. OpenCode's `service.json` is read for the start order and belongs to OpenCode.
 
 ## Standalone entity and comms seam
 

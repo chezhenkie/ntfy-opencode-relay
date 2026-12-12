@@ -32,7 +32,7 @@ Expected output names the active profile and URL, then the platform and backend;
 | loopback front | `Get-NetTCPConnection -LocalPort 8810 -State Listen` | `::1` on Windows, `127.0.0.1` on Linux |
 | Podman machine | `podman machine list --format '{{.Name}} running={{.Running}}'` | `running=true` on a container root |
 | container | `podman ps -a --filter 'name=^ntfy$' --format '{{.Names}} {{.Status}}'` | `Up ... (healthy)` |
-| relay | `& "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status` | `lock ... alive`, a log line within 12 minutes, and the platform rows |
+| relay | `& "$env:NTFY_RELAY_HOME\ntfy-relay.exe" status` | `lock ... alive`, a heartbeat log line within 12 minutes (the heartbeat runs every 5 minutes by default), and the platform rows |
 | relay endpoint | `& "$env:NTFY_RELAY_HOME\ntfy-admin.exe" status` | `pid:`, `started:`, the roots, and the live topics |
 | logon start | `Get-ScheduledTask -TaskName ntfy-relay-startup` | `Ready` |
 

@@ -343,7 +343,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The same failure occurs with one session when the pin is stale, and with any ask raised by an API session, a subagent, or a background run while the pinned session is idle.</p>
 <h2><span class="num">3</span>2. Root cause</h2>
 <div class="rule"></div>
-<p><code>reply_to_permission</code> in <code>rust/crates/inbound/src/permission.rs</code>:</p>
+<p><code>reply_to_permission</code> in <code>rust/crates/inbound/src/permission.rs</code> at the time of the report (the pre-fix flow):</p>
 <ol>
 <li>calls <code>resolve_session(adapter, entry, pin, prefer_running)</code>,</li>
 <li>lists pending permissions only for that resolved session,</li>
@@ -361,7 +361,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>R1 Bind at publish: an ask enters the registry immediately before its push is published, with session id, request id, title, and push time.</li>
 <li>R2 Reply by record: <code>/allow</code>, <code>/always</code>, <code>/deny</code> resolve a registry record, never a routed session.</li>
-<li>R3 Default target: with no argument, the only live record on the topic; several live records answer with their codes and titles and approve nothing. With an argument, the record whose short code matches.</li>
+<li>R3 Default target: with no argument, the only live record on the topic; several live records answer with their codes and titles and approve nothing. With an argument, the record whose short code matches. With no live record but a tombstone, the reply acks already answered instead (section 8).</li>
 <li>R4 Short codes: 4 hex characters, extended to 5, 6, or 7 only on collision; displayed in the push; accepted with or without <code>#</code>.</li>
 <li>R5 Ack from the record: the ack names the record&#39;s session title and counts remaining records across the registry.</li>
 <li>R6 Desktop answer: <code>permission.replied</code> removes the record, so a later phone reply cannot target a dead ask.</li>
@@ -392,7 +392,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Post the decision to the record&#39;s session and request id.</li>
 <li>Remove the record on success.</li>
 <li>Ack: <code>approved once in &lt;title&gt; (&lt;code&gt;), N more pending</code>, <code>approved always ...</code>, or <code>rejected ...</code>; <code>N</code> counts all remaining records, and the suffix is dropped when <code>N</code> is 0.</li>
-<li>Empty registry: <code>no pending permission ask</code>. The message must not name a session.</li>
+<li>Empty registry with no tombstone: <code>no pending permission ask</code>, naming no session. A tombstone alone acks <code>already answered in &lt;title&gt; (&lt;code&gt;)</code> (section 8).</li>
 </ol>
 <p>Server outcomes on reply:</p>
 <table><thead><tr><th>outcome</th><th>action</th></tr></thead><tbody>

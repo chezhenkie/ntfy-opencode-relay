@@ -54,7 +54,7 @@ Contents:
 
 - `active` names one profile. A switch changes only this field.
 - A `direct` profile stores the operating system's interface name and the port; never an address and never an IP.
-- A `proxy` profile stores the public URL and the loopback target the VPN client forwards to. The target must be loopback and must match the front listener.
+- A `proxy` profile stores the public URL and the loopback target the VPN client forwards to. The target must be loopback; on a native root it must match the front listener, and on a container root it must be the platform loopback address (`[::1]` on Windows, `127.0.0.1` on Linux) on the target's own port.
 - `profile add|remove|list` edits the list. The active profile and the last profile cannot be removed.
 - The record holds no secrets.
 
@@ -75,7 +75,7 @@ The network record is the source of the host port and the phone URL. The contain
 The runtime shape comes from `ntfy-relay.json` in the install root, read once per run:
 
 - `ntfy.native` present means the relay owns the ntfy child and the loopback front. The relay edge binds the active direct profile's interface address; a proxy profile leaves the public path to the client forwarder. There is no container.
-- No `ntfy.native` keeps the container shape. A container root is proxy-only: the container publishes a loopback binding, and `apply` recreates it with the active proxy URL. A direct profile on a container root exits 2.
+- No `ntfy.native` keeps the container shape. A container root is proxy-only: the container publishes `{port}:8080` on Windows and `127.0.0.1:{port}:8080` on Linux, and `apply` recreates it with the active proxy URL. A direct profile on a container root exits 2.
 - The file is never written by deploy. `install` writes it, `--migrate-native` rewrites it, and the relay reads it.
 
 ## Relay contract
@@ -124,7 +124,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 - Writes the record once. `tailscale` writes a `proxy` profile with the HTTPS URL and the front's loopback target; `nord` and `lan` find the interface that owns the base URL address and write a `direct` profile with the interface name and port.
 - Refuses with exit 2 when a valid record exists; creation uses an exclusive open.
-- A file in the 0.7.4 shape (`mode`, `baseUrl`) is migrated once: the container block is kept, the direct interface is found from the current address, and the record replaces the old shape.
+- A file in the 0.7.4 shape (`mode`, `baseUrl`) is migrated once: the container block is kept, for `nord`/`lan` the direct interface is found from the current address (a `tailscale` migration builds the proxy profile), and the record replaces the old shape.
 - Prints `config written: <path>` or `config migrated: <path>` and `next: ntfy-deploy apply`. It never touches the relay or the container.
 
 `ntfy-deploy mode [<profile|tailscale|nord|lan>] [--config <path>] [--dry-run]`
@@ -145,10 +145,10 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 `ntfy-deploy status [--config <path>]`
 
 - Prints the profile, kind, URL, platform, backend, interface and current addresses (direct) or target and forwarder (proxy), listener lines, health and `status: ok|unhealthy`.
-- A direct profile is ok when at least one current address answers a health body and the edge listener is present.
+- A direct profile is ok when the edge listener is present and the first answering address reports healthy or asleep; an earlier non-healthy answer keeps the profile unhealthy even if a later address answers healthy.
 - A proxy profile is ok when the loopback target answers and the public name accepts a TCP connection.
 - A container root is ok when the container runs, the loopback target answers, and the proxy forwarder is reachable.
-- Exit codes: `0` ok, `2` invalid config, `3` unhealthy, `4` a platform command failed.
+- Exit codes: `0` ok, `2` invalid config, `3` unhealthy, `4` a platform command could not be run.
 
 `ntfy-deploy profile list|add|remove`
 
@@ -216,7 +216,7 @@ Windows and Linux run the same edge:
 - Native status: direct listener lines, proxy forwarder state, absent interface, no netsh.
 - Container apply: loopback publish, proxy env, reuse, image drift, recreate, direct refusal.
 - Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, the bootstrap server config, task and unit text, legacy watchdog task and unit cleanup, variable handling, remove list, dry-run.
-- Grep test: no `\.config\opencode` or `.local/state/opencode` path in the crate or deploy record.
+- Grep test: no `\.config\opencode` or `.local/state/opencode` path anywhere in the deploy crate (the test walks the crate directory).
 
 ## Non-goals
 
@@ -228,7 +228,7 @@ Windows and Linux run the same edge:
 
 ## Migration
 
-A 0.7.4 root has `mode`, `baseUrl`, `behindProxy`, `port` and `vpn.ip`. With the network connected, `ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url>` migrates the file once: it keeps the container block, resolves the direct address to an interface name, and writes the record. The old Windows portproxy rows are deleted once, elevated, before the new relay binds the interface address. The new tool never runs `netsh`.
+A 0.7.4 root has `mode`, `baseUrl`, `behindProxy`, `port` and `vpn.ip`. With the network connected, `ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url>` migrates the file once: it keeps the container block, resolves the direct address to an interface name for `nord`/`lan` (a `tailscale` migration writes the proxy profile), and writes the record. The old Windows portproxy rows are deleted once, elevated, before the new relay binds the interface address. The new tool never runs `netsh`.
 
 ## Acceptance
 

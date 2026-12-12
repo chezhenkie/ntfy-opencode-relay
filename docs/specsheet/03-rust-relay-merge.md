@@ -63,7 +63,7 @@ rust/
     app/        binary: config load, supervision, logging, lock file
 ```
 
-- `core` has no async task of its own. It owns the topic rule, `linkSafe`, the config schema, the state file, and the text budgets. The wire client is `ntfy`; the OpenCode client is `opencode`.
+- `core` has no async task of its own. It owns the topic rule, `link_safe`, the config schema, the state file, and the text budgets. The wire client is `ntfy`; the OpenCode client is `opencode`.
 - `inbound` ports the current relay semantics one to one. The Node inbound suite in `ntfy-opencode-incoming-relay\tests\` was the porting gate and was deleted in 0.8.0; the Rust suites in `rust\crates\inbound` and `rust\crates\app` are the acceptance gate.
 - `outbound` replaces the plugin. It needs no location gate because one subscriber sees every location; the topic comes from the session's project canonical.
 - `app` is the composition root. It starts the inbound task with one token, one config, one log, and the outbound task. It also serves the MCP stdio server. The supervisor restarts a failed task in place since 0.6.0.
@@ -136,7 +136,7 @@ One file, one token, both directions. The implemented file keeps the Node shape 
 ## 8. Failure model
 
 - Reader and publisher are separate tasks joined by a bounded channel. The reader never awaits ntfy.
-- Channel overflow on the outbound side drops queued pushes and logs once, then publishes a single `outbound overflow` notice. It never blocks the event stream.
+- Channel overflow on the outbound side drops queued non-control events; the drop warning and the `outbound overflow` notice repeat at most once per 60 s while drops continue. Control events (asks, forms, errors) await a free slot instead of dropping, so they can wait for the worker.
 - On event-stream failure, reconnect with backoff. Both event streams close and reconnect after 90 seconds with no bytes, twice the ntfy 45-second keepalive. After the subscription is back, the daemon reads completed assistant messages for the open turns, the last text session, and the sessions the state file remembers, and publishes any unseen text. A cold start reads the newest 20 sessions per project root inside the 15-minute seen window, capped at 200 messages. A message id and a live text part share one dedupe key, so a part delivered live is not published again from backfill; permission asks and question forms remain uncovered; the backfill completion log records only cold, gap, sessions, messages and published counts.
 - On ntfy SSE failure, keep the current replay-window and duplicate-ID recovery.
 - Task supervision: each task returns a reason, the supervisor restarts with capped backoff and writes one log line per restart.
@@ -147,7 +147,7 @@ Current implementation: the app supervisor restarts a failed SSE or outbound tas
 ## 9. Migration plan
 
 1. Freeze. No new plugin patches beyond link safety. Record real `/api/event` captures for fixtures.
-2. `core` and `ntfy`. Config, topic, `linkSafe` (port the existing allowlist and tests), wire client with text, file, tags, priority, auth. Parity test: publish from Rust, compare wire bytes with the current client.
+2. `core` and `ntfy`. Config, topic, `link_safe` (port the existing allowlist and tests), wire client with text, file, tags, priority, auth. Parity test: publish from Rust, compare wire bytes with the current client.
 3. `inbound` and `opencode`. Port the relay with the inbound test suite; the OpenCode client talks HTTP directly. Run it beside the Node relay only in offline tests. Live gate: one scripted session on `ntfy-proj` during a quiet window, same commands and acks.
 4. `outbound`. Replay the recorded fixtures through the new assembler and compare pushes field by field with the plugin output. Live gate: one turn, one long turn, one file set, one permission ask, one question.
 5. Cutover. Remove the plugin from `opencode.jsonc`, stop the Node relay, start the Rust binary, verify turn text, files, permissions, and phone replies. Keep the Node relay in the last known good commit as rollback at the time; it was deleted in 0.8.0.

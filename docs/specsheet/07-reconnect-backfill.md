@@ -40,8 +40,8 @@ Residual: `permission.asked` and `form.created` are transient and have no histor
 
 ### Session scope
 
-- Reconnect: backfill sessions with an open turn and the session that published the last text.
-- Cold start: backfill the newest 20 non-archived sessions per project root, using the existing discovery list. The sessions the state file remembers are always included.
+- Reconnect: backfill the remembered sessions from the state file (`last` and `pending` per topic) first, then sessions with an open turn and the session that published the last text.
+- Cold start: backfill the newest 20 non-archived sessions per project root, queried fresh from the API (`/api/project`, then the session list per project) and capped per root. The sessions the state file remembers are always included first.
 - Cap: 200 messages per backfill pass, reconnect or cold start; stop paginating when a page is older than `backfill_from` or the cap is hit.
 - Endpoint calls use a 5 s backfill timeout and the rediscovering client.
 

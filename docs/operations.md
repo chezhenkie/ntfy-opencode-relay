@@ -204,7 +204,7 @@ Configuration lives outside the repository, in the install root (`%LOCALAPPDATA%
 
 - `%LOCALAPPDATA%\ntfy-relay\ntfy-relay.json`: `outbound.enabled: true` plus the event switches, subagent suppression, permission delay, turn text, and auto-attach values.
 - `~/.config/opencode/opencode.jsonc`: `mcp.servers.ntfy` (`type: local`, `command` = the relay binary plus `mcp`, `cwd: "."`, `codemode: false`) and the permission allow for `ntfy_send_file`.
-- `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt`: the only token, 32 characters, read at daemon start and on every MCP tool call; the app keeps its copy. When the file is absent the daemon waits for it with one WARN and attaches it within a second, so a fresh root, `ntfy-deploy install`, and a logon start do not depend on the auth step having run first.
+- `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt`: the only token, read at daemon start and on every MCP tool call; the app keeps its copy. When the file is absent the daemon waits for it with one WARN and attaches it within a second, so a fresh root, `ntfy-deploy install`, and a logon start do not depend on the auth step having run first.
 
 Verified 2026-11-11: the daemon logged `event stream subscribed`; one turn produced one `oc-out` text push; a long turn produced a 11361-byte `turn-*.md` attachment; a three-file turn produced three `oc-attach` pushes; a permission ask produced one `lock,oc-out` push 15 s after the ask; a question form produced one `question,oc-out` push; a child session produced none. An agent call to `ntfy_send_file` returned the plugin text and one `oc-out,oc-manual` push. Gap gate: see the 0.7.4 result above.
 

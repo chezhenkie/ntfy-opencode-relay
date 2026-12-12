@@ -5,6 +5,7 @@
 ### Changes
 
 * Wording correction: normative docs now name the OpenCode agent as the poster to `/v1/bridge/reply`, use the relay control client module name for the bridge caller, name the open hash wire fields, call bridge-lane inbox entries by that name, and replace `shape` with fields, structure or format where those meanings were meant. Historical entries below are unchanged. No code changed.
+* Docs scan correction: all 38 tracked markdown files checked against `rust\`, `container\` and `tools\`. Wrong-now claims corrected where source contradicts the doc: deploy status health verdict order, control-endpoint 405/503 code exceptions, the `partial` push tag, `ntfy-admin --json` surfaces, lock `started` handling, bridge envelope `v` validation, token length claims, bridge-lane log lines, the fourth flow diagram, install-time relay config writes, direct profiles on container roots, outbound overflow behaviour, the project-map comparison, `ensure` starting state, backfill session scope and cold-start source, spec 05 mitigations that the port did not keep, and tree omissions. External and live-evidence claims left alone. No code changed.
 
 ## 0.7.9
 

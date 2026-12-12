@@ -8,7 +8,9 @@ ntfy-proj\
   AGENT-NOTES-NTFY.md             accepted decision record: standalone and managed shapes
   BRIDGE-LANE-NOTE.md             bridge lane on the loopback control endpoint
   LICENSE                         MIT
-  package.json                    type module, Node >= 20, tlds/links/secrets scripts
+  package.json                    type module, Node >= 20, pins, tlds, links, secrets and site scripts
+  .gitignore                      ignored local files and build output
+  .gitattributes                  line-ending rules
   rust\                           Rust workspace root
     Cargo.toml                    Rust workspace, resolver 2
     Cargo.lock                    pinned Rust dependency graph
@@ -21,7 +23,7 @@ ntfy-proj\
     crates\
       core\
         Cargo.toml
-        src\lib.rs, topic.rs, clock.rs, adapter.rs     topic rule, clock, SessionApi and PermissionApi
+        src\lib.rs, topic.rs, clock.rs, adapter.rs, test_support.rs     topic rule, clock, SessionApi and PermissionApi
         src\fsutil.rs                                  temp-sibling write and rename helpers
         src\config.rs, net.rs                         defaults, validation, path resolution, transport rule
         src\state.rs, asks.rs, forms.rs, text.rs       state file, ask and form registries, byte budgets
@@ -29,7 +31,8 @@ ntfy-proj\
         tests\state.rs, asks.rs                        atomic write, quarantine, cursor window, ask codes
       inbound\
         Cargo.toml
-        src\control\                                  table, parse, load, engine
+        src\control\                                  mod.rs, table, parse, load, engine
+        src\lib.rs                                      crate root
         src\rate.rs                                   prompt rate cap per topic
         src\filter.rs, queue.rs, routing.rs           acceptance, bounded queue, target choice
         src\prompting.rs, mention.rs                  prompt delivery, skill mentions
@@ -47,6 +50,7 @@ ntfy-proj\
         tests\fixtures\                               captured project, session, event, question form, and message data
       outbound\
         Cargo.toml
+        src\lib.rs                                      crate root
         src\runner.rs                                 event subscription, bounded channel, backfill, push worker
         src\turn.rs, files.rs, topic.rs               turn buffering and recovery, auto-attach and send_file, session topic
         src\format.rs, permission.rs, publish.rs, lane.rs  push text, grace scheduling, wire selection, background backfill and auto-attach tasks
@@ -54,6 +58,7 @@ ntfy-proj\
         src\seen.rs                                   durable event-id and message-id window across restarts
       control\
         Cargo.toml
+        src\lib.rs                                      crate root
         src\types.rs                                  envelope, error codes, mode names, reply bodies
         src\policy.rs                                 root add, remove, containment, platform case rule
         src\runtime.rs                                endpoint file with pid, port, per-process token
@@ -63,7 +68,8 @@ ntfy-proj\
         src\test_support.rs                           temp root for tests
       native\
         Cargo.toml
-        src\pin.rs, archive.rs, fetch.rs              ntfy pin, archive verify and extract
+        ntfy-pin.json                               pinned ntfy version and archive checksums
+        src\lib.rs, pin.rs, archive.rs, fetch.rs              ntfy pin, archive verify and extract
         src\server_config.rs                          server.yml renderer, base URL, attachment dir
         src\child.rs, front.rs, network.rs            child supervisor, front listener, idle clock,
                                                       profile record and interface resolution
@@ -87,6 +93,8 @@ ntfy-proj\
       deploy\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
+        src\lib.rs                                      crate root
+        src\test_support.rs                           fake runners and temp root for tests
         src\main.rs                                   ntfy-deploy apply|status|mode|profile|init|install|remove CLI
         src\config.rs                                 profile record plus container block
         src\deploy.rs, status.rs, runner.rs           apply, health wait, profile status, command seam
@@ -97,6 +105,7 @@ ntfy-proj\
       auth\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
+        src\lib.rs                                      crate root
         src\main.rs                                   ntfy-auth apply|status CLI
         src\config.rs, auth.rs, runner.rs             config rules, bootstrap sequence, command seam
         src\server.rs                                 native binary, server config, one-shot start
@@ -104,16 +113,19 @@ ntfy-proj\
       admin\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
+        src\lib.rs                                      crate root
         src\main.rs, cli.rs                           ntfy-admin topics|add|remove|status|stop|mode
         src\endpoint.rs, run.rs                       live client seam, dispatch, one line per item
   .github\
-    workflows\ci.yml              Node checks on windows; Rust matrix on ubuntu and windows
+    workflows\ci.yml              Node checks on windows; Rust matrix on ubuntu and windows; audit, container and weekly secret-history jobs
     workflows\release.yml         patch bump, three targets, image, release, cleanup
     workflows\release-check.yml   stage and verify the archives without publishing
   release\
+    .gitignore                  downloaded archives and generated release files stay untracked
     README-RELEASE.md.in          release notes template: changes, assets, install, phone, checks
   docs\
     index.md                manual contents and scope
+    .nojekyll                 disables Jekyll processing on Pages
     index.html              site front page: diagram cards and a document table
     managed-root.md         standalone start and the external manager marker
     github-page-html-files\

@@ -106,7 +106,7 @@ Every native command runs the configured binary with `NTFY_CONFIG_FILE` set to t
 
 ## Apply sequence
 
-1. Native with no `auth-file`: start `ntfy serve --config <config>` once, wait up to 15 seconds for the server to create the file, and stop the child after the run. ntfy creates `auth.db` on its first start and its CLI refuses every command until the file exists. An existing file starts nothing; a server this call started is stopped when `apply` returns, including after a failed command.
+1. Native whose `auth.db` does not exist yet (the config names `auth-file`; the file is absent): start `ntfy serve --config <config>` once, wait up to 15 seconds for the server to create the file, and stop the child after the run. ntfy creates `auth.db` on its first start and its CLI refuses every command until the file exists. An existing file starts nothing; a server this call started is stopped when `apply` returns, including after a failed command.
 2. `user list` and match the configured user exactly. `*` in that table is the anonymous principal, not a user.
 3. If the user is absent, `user add`; nothing else can run yet.
 4. `access <user>` and look for the exact permission and topic pair. If absent, `access <user> <topic> <permission>`.
@@ -118,11 +118,11 @@ A wiped token file is restored by one run. A stale file is replaced by a new tok
 
 ## Status
 
-`status` prints the backend, the user, the access pair, and the token state, then `result: ok` or `result: incomplete`. The token state is `listed`, `file token not listed`, or `file missing`. Incomplete exits 3 and writes nothing. Native without an `auth-file` reports the user and access as missing and the token file as missing or not listed, without starting the server.
+`status` prints the backend, the user, the access pair, and the token state, then `result: ok` or `result: incomplete`. The token state is `listed`, `file token not listed`, or `file missing`. Incomplete exits 3 and writes nothing. Native whose `auth.db` is absent reports the user and access as missing and the token file as missing or not listed, without starting the server.
 
 ## Dry run
 
-A native dry run with no `auth-file` starts nothing and reports the plan against an empty database. It prints the binary calls with the `NTFY_CONFIG_FILE` value and never writes the token file.
+A native dry run whose `auth.db` is absent starts nothing and reports the plan against an empty database. It prints the binary calls with the `NTFY_CONFIG_FILE` value and never writes the token file.
 
 ## Boundaries
 
@@ -130,7 +130,7 @@ A native dry run with no `auth-file` starts nothing and reports the plan against
 - The native start uses the relay's own server config and data folder; the tool writes no server config and no cache file.
 - The tool reads no relay config, deploy config, or OpenCode file, and never restarts the relay. The relay does not run this tool either: it waits for the token file and attaches it on its own.
 - It does not create a user with a password that anything uses, and it does not print a secret.
-- Rotation, expiry, and revocation stay in `tools\rotate-token.ps1`, which is phone-only since 0.14.0. It reads `container` or `native` from `ntfy-auth.json`: a container runs the CLI through `podman exec`, a native root runs the pinned binary with `NTFY_CONFIG_FILE`. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so `server.yml` and `auth.db` exist.
+- Rotation, expiry, and revocation stay in `tools\rotate-token.ps1`, which rotates the configured user (phone in the shipped config) since 0.14.0. It reads `container` or `native` from `ntfy-auth.json`: a container runs the CLI through `podman exec`, a native root runs the pinned binary with `NTFY_CONFIG_FILE`. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so `server.yml` and `auth.db` exist.
 - The relay stays the only publisher; this tool writes auth state and the token file, nothing else.
 
 ## Tests

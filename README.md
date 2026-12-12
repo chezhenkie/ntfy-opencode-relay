@@ -10,7 +10,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 - Commands: `/new`, `/to`, `/sessions`, `/status` and `/auto` run on the host from the phone.
 - Permission asks: a `lock` push carries a short code, four characters unless a collision extends it; `/allow`, `/always` or `/deny` decides it.
 - Questions: a `question` push shows the agent's question; `/answer` followed by any text closes the newest form, and the assistant reads that text.
-- Tags: the relay stamps each push (`oc-out`, `oc-attach`, `oc-manual`, `lock`, `question`, `warning`, `hourglass_done`). A phone message carries no `oc-out`, so it becomes a prompt; the relay ignores the pushes it wrote itself. The tag decides the direction, which is how command and control stays inside the relay.
+- Tags: the relay stamps each push (`oc-out`, `oc-attach`, `oc-manual`, `lock`, `question`, `warning`, `hourglass_done`, `partial`). A phone message carries no `oc-out`, so it becomes a prompt; the relay ignores the pushes it wrote itself. The tag decides the direction, which is how command and control stays inside the relay.
 - Boundary: the relay holds the only ntfy token and is the only publisher; OpenCode has no token and opens no connection to the server. The relay also drives OpenCode through the local API: create a session, target one, prompt it and reply to a permission.
 - Footprint: the daemon and the MCP server are one Rust binary, so nothing needs Python, Node, JavaScript or TypeScript. There is no Google telemetry: the phone app is the F-Droid client, with no Firebase and no Play services, and the whole stack stays on the private network.
 
@@ -37,7 +37,7 @@ Four binaries ship for each platform. Only `ntfy-relay` stays running; the other
 |---|---|
 | `ntfy-deploy` | installs the stack into its root, places the pinned ntfy binary, writes the configs, owns the network profile record, and switches the active profile; it creates or updates a container, or on a native root the relay edge binds the active direct interface |
 | `ntfy-auth` | creates the `phone` user, the wildcard row and the token file |
-| `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and plans a profile switch |
+| `ntfy-admin` | lists and changes project roots, reports the running relay, stops it, and runs a profile switch through the deploy path |
 
 
 ## *isolation*
@@ -83,7 +83,7 @@ After the install, check the path:
 curl.exe -sS https://ntfy.example.ts.net/v1/health
 ```
 
-The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, named by `NTFY_RELAY_HOME`. A release folder is installed with one command, which places the four binaries, writes the missing configs, and registers the logon entry: one scheduled task on Windows, one systemd user unit on Linux, or a reported skip when there is no systemd. `install` sets `NTFY_RELAY_HOME` with `setx`, which does not update the current shell; open a new shell, or use the full path, before the next command uses the variable.
+The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, named by `NTFY_RELAY_HOME`. A release folder is installed with one command, which places the four binaries, writes the missing configs, and registers the logon entry: one scheduled task on Windows, one systemd user unit on Linux, or a reported skip when there is no systemd. On Windows, `install` sets `NTFY_RELAY_HOME` with `setx`, which does not update the current shell; open a new shell, or use the full path, before the next command uses the variable.
 
 ```powershell
 & .\ntfy-deploy.exe install
@@ -144,7 +144,7 @@ Protocols:
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
 | MCP | `ntfy-relay mcp` on stdio, one tool `send_file` | OpenCode calls the relay |
 
-REST plus SSE is the data and control plane; MCP is a single-tool interface over the same publish path. The OpenCode side is that server's own local HTTP API, not the plugin or the TUI: the relay subscribes to `GET /api/event` and posts prompts and permission replies to `/api/session/...`, using the URL and password from the shared registration at `~/.local/state/opencode/service.json`, unless `opencode.baseUrl` overrides it. See [specsheet 00](docs/specsheet/00-overview.md), [specsheet 02](docs/specsheet/02-message-routes.md) and [specsheet 08](docs/specsheet/08-comms-and-mcp.md).
+REST plus SSE is the data and control plane; MCP is a single-tool interface over the same publish path. The OpenCode side is that server's own local HTTP API, not the plugin or the TUI: the relay subscribes to `GET /api/event` and posts prompts and permission replies to `/api/session/...`, using the URL and password from the shared registration at `~/.local/state/opencode/service.json`; with `opencode.baseUrl` set, the URL comes from the config and the password from `~/.config/opencode/service.json`. See [specsheet 00](docs/specsheet/00-overview.md), [specsheet 02](docs/specsheet/02-message-routes.md) and [specsheet 08](docs/specsheet/08-comms-and-mcp.md).
 
 Repository layout:
 
@@ -153,7 +153,7 @@ rust\                             Rust workspace and the four binaries
 container\                        ntfy image: Dockerfile, server.yml, compose.yml, env.example, .dockerignore
 tools\                            image build, token rotation, doc and secret scans, docs site build
 docs\                             manual chapters, specsheet\, generated pages in github-page-html-files\
-.github\workflows\ci.yml          Node checks and Rust matrix
+.github\workflows\                ci.yml, release.yml, release-check.yml: checks, release, archive verification
 resources\, logs\, temp\          local only, gitignored
 ```
 

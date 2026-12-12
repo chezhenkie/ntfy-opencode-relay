@@ -11,7 +11,9 @@
 | Surface | Where | Direction |
 |---|---|---|
 | REST | ntfy server: `POST /<topic>` to publish, `PUT` for files, `GET /v1/health` | relay to ntfy |
-| REST | OpenCode server: `POST /api/session` to create, `/api/session/<id>/prompt`, `/api/session/<id>/message`, `/api/session/<id>/permission`, `/api/session/<id>/permission/<pid>/reply`, `DELETE /api/session/<id>/form/<fid>`, `/api/session/<id>/compact`, `/api/skill` | relay to OpenCode |
+| REST | OpenCode server: `POST /api/session` to create, `/api/session/<id>/prompt`, `/api/session/<id>/permission`, `/api/session/<id>/permission/<pid>/reply`, `DELETE /api/session/<id>/form/<fid>`, `/api/session/<id>/compact`, `/api/skill` | relay to OpenCode |
+| REST | OpenCode server reads: `GET /api/project`, `GET /api/session?project=...`, `GET /api/session/<id>`, `GET /api/session/active`, `GET /api/session/<id>/message` | relay to OpenCode |
+| Loopback control endpoint | `127.0.0.1:<port>` `/v1/...` (16 paths, spec 12) with the endpoint bearer | manager to relay |
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
 | MCP | `ntfy-relay mcp` on stdio, one tool `send_file` | OpenCode calls the relay |
 

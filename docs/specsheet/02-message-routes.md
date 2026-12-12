@@ -55,7 +55,7 @@ INBOUND
 
 Walk through it:
 
-1. In proxy mode the app publishes over HTTPS with the `phone` token, and the request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container. In vpn and lan mode the app posts over plain HTTP on 8810 inside the private network to the relay edge on the interface address, or to the container's published port.
+1. In proxy mode the app publishes over HTTPS with the `phone` token, and the request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container. In vpn and lan mode the app posts over plain HTTP on 8810 inside the private network to the relay edge on the interface address (native root; a container root refuses a direct profile and uses a proxy profile).
 2. The ntfy server stores the message in the topic and fans it out to every subscriber of that topic.
 3. The relay is one of those subscribers. It holds a single subscription for all its project topics, skips messages tagged `oc-out`, skips messages outside the replay window, and skips ids it has already handled.
 4. An attachment is written to `<project>\.ntfy-inbox\<unix>-<name>` and passed to the session as a `file:///` URI.
@@ -70,7 +70,7 @@ The relay also executes a declared command set from the phone and controls the l
 Rules:
 
 - The parser is a module, not a handler: `rust\crates\inbound\src\control` in the live path. It owns prefix stripping, verb matching and argument checking only; effects are injected handlers. The Rust relay loads no Node runtime.
-- Handlers call a harness adapter, never a harness API directly. The adapter interface is `createSession`, `listSessions`, `sessionSignals`, `prompt`, plus a capability list. OpenCode is the only adapter implemented now; the interface stays capability-based so pi and omp can be added later without touching the parser or the schema. The control module names no harness; the config still requires `adapter.name: opencode` today.
+- Handlers call a harness adapter, never a harness API directly. The adapter interface is the `SessionApi` trait: `capabilities`, `create_session`, `list_sessions`, `session_signals`, `skills`, `prompt`, `compact`. OpenCode is the only adapter implemented now; the interface stays capability-based so pi and omp can be added later without touching the parser or the schema. The control module names no harness; the config still requires `adapter.name: opencode` today.
 - A message is a command when its first token after a configured prefix is a configured verb, and the action is enabled. Default prefixes are `/` and `hey relay`, case-insensitive.
 - Any other text stays a prompt, including unknown slash text. This keeps the verified `/usr/bin/env is missing` case working. `@` is never a prefix; it stays prompt text and the agent resolves it.
 - A message that starts with `hey relay` but matches no verb gets one `unknown action` ack and is not prompted. The phrase is an explicit call to the relay.

@@ -90,7 +90,7 @@ A profile whose interface is absent, or whose client forwarder is not configured
 
 ## Health and failure
 
-`ntfy-deploy status` reports the active profile: interface present, current address, listener state for a direct profile, forwarder state for a proxy profile, and application health. The mode menu lists every profile. Exit 0 when the active profile is healthy, 2 for an invalid record, 3 when it is not healthy, 4 when a platform command fails. A failure names the cause and does not repair it with admin rights. A failed profile never falls back to another profile.
+`ntfy-deploy status` reports the active profile: interface present, current address, listener state for a direct profile, forwarder state for a proxy profile, and application health. The mode menu lists every profile. Exit 0 when the active profile is healthy, 2 for an invalid record, 3 when it is not healthy, 4 when a platform command cannot be run. A failure names the cause and does not repair it with admin rights. A failed profile never falls back to another profile.
 
 ## Tailscale - proxy example
 

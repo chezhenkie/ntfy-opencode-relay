@@ -374,7 +374,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li><code>active</code> names one profile. A switch changes only this field.</li>
 <li>A <code>direct</code> profile stores the operating system&#39;s interface name and the port; never an address and never an IP.</li>
-<li>A <code>proxy</code> profile stores the public URL and the loopback target the VPN client forwards to. The target must be loopback and must match the front listener.</li>
+<li>A <code>proxy</code> profile stores the public URL and the loopback target the VPN client forwards to. The target must be loopback; on a native root it must match the front listener, and on a container root it must be the platform loopback address (<code>[::1]</code> on Windows, <code>127.0.0.1</code> on Linux) on the target&#39;s own port.</li>
 <li><code>profile add|remove|list</code> edits the list. The active profile and the last profile cannot be removed.</li>
 <li>The record holds no secrets.</li>
 </ul>
@@ -390,7 +390,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The runtime shape comes from <code>ntfy-relay.json</code> in the install root, read once per run:</p>
 <ul>
 <li><code>ntfy.native</code> present means the relay owns the ntfy child and the loopback front. The relay edge binds the active direct profile&#39;s interface address; a proxy profile leaves the public path to the client forwarder. There is no container.</li>
-<li>No <code>ntfy.native</code> keeps the container shape. A container root is proxy-only: the container publishes a loopback binding, and <code>apply</code> recreates it with the active proxy URL. A direct profile on a container root exits 2.</li>
+<li>No <code>ntfy.native</code> keeps the container shape. A container root is proxy-only: the container publishes <code>{port}:8080</code> on Windows and <code>127.0.0.1:{port}:8080</code> on Linux, and <code>apply</code> recreates it with the active proxy URL. A direct profile on a container root exits 2.</li>
 <li>The file is never written by deploy. <code>install</code> writes it, <code>--migrate-native</code> rewrites it, and the relay reads it.</li>
 </ul>
 <h2><span class="num">6</span>Relay contract</h2>
@@ -437,7 +437,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>Writes the record once. <code>tailscale</code> writes a <code>proxy</code> profile with the HTTPS URL and the front&#39;s loopback target; <code>nord</code> and <code>lan</code> find the interface that owns the base URL address and write a <code>direct</code> profile with the interface name and port.</li>
 <li>Refuses with exit 2 when a valid record exists; creation uses an exclusive open.</li>
-<li>A file in the 0.7.4 shape (<code>mode</code>, <code>baseUrl</code>) is migrated once: the container block is kept, the direct interface is found from the current address, and the record replaces the old shape.</li>
+<li>A file in the 0.7.4 shape (<code>mode</code>, <code>baseUrl</code>) is migrated once: the container block is kept, for <code>nord</code>/<code>lan</code> the direct interface is found from the current address (a <code>tailscale</code> migration builds the proxy profile), and the record replaces the old shape.</li>
 <li>Prints <code>config written: &lt;path&gt;</code> or <code>config migrated: &lt;path&gt;</code> and <code>next: ntfy-deploy apply</code>. It never touches the relay or the container.</li>
 </ul>
 <p><code>ntfy-deploy mode [&lt;profile|tailscale|nord|lan&gt;] [--config &lt;path&gt;] [--dry-run]</code></p>
@@ -458,10 +458,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p><code>ntfy-deploy status [--config &lt;path&gt;]</code></p>
 <ul>
 <li>Prints the profile, kind, URL, platform, backend, interface and current addresses (direct) or target and forwarder (proxy), listener lines, health and <code>status: ok|unhealthy</code>.</li>
-<li>A direct profile is ok when at least one current address answers a health body and the edge listener is present.</li>
+<li>A direct profile is ok when the edge listener is present and the first answering address reports healthy or asleep; an earlier non-healthy answer keeps the profile unhealthy even if a later address answers healthy.</li>
 <li>A proxy profile is ok when the loopback target answers and the public name accepts a TCP connection.</li>
 <li>A container root is ok when the container runs, the loopback target answers, and the proxy forwarder is reachable.</li>
-<li>Exit codes: <code>0</code> ok, <code>2</code> invalid config, <code>3</code> unhealthy, <code>4</code> a platform command failed.</li>
+<li>Exit codes: <code>0</code> ok, <code>2</code> invalid config, <code>3</code> unhealthy, <code>4</code> a platform command could not be run.</li>
 </ul>
 <p><code>ntfy-deploy profile list|add|remove</code></p>
 <ul>
@@ -521,7 +521,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Native status: direct listener lines, proxy forwarder state, absent interface, no netsh.</li>
 <li>Container apply: loopback publish, proxy env, reuse, image drift, recreate, direct refusal.</li>
 <li>Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, the bootstrap server config, task and unit text, legacy watchdog task and unit cleanup, variable handling, remove list, dry-run.</li>
-<li>Grep test: no <code>\.config\opencode</code> or <code>.local/state/opencode</code> path in the crate or deploy record.</li>
+<li>Grep test: no <code>\.config\opencode</code> or <code>.local/state/opencode</code> path anywhere in the deploy crate (the test walks the crate directory).</li>
 </ul>
 <h2><span class="num">15</span>Non-goals</h2>
 <div class="rule"></div>
@@ -534,7 +534,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">16</span>Migration</h2>
 <div class="rule"></div>
-<p>A 0.7.4 root has <code>mode</code>, <code>baseUrl</code>, <code>behindProxy</code>, <code>port</code> and <code>vpn.ip</code>. With the network connected, <code>ntfy-deploy init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;</code> migrates the file once: it keeps the container block, resolves the direct address to an interface name, and writes the record. The old Windows portproxy rows are deleted once, elevated, before the new relay binds the interface address. The new tool never runs <code>netsh</code>.</p>
+<p>A 0.7.4 root has <code>mode</code>, <code>baseUrl</code>, <code>behindProxy</code>, <code>port</code> and <code>vpn.ip</code>. With the network connected, <code>ntfy-deploy init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;</code> migrates the file once: it keeps the container block, resolves the direct address to an interface name for <code>nord</code>/<code>lan</code> (a <code>tailscale</code> migration writes the proxy profile), and writes the record. The old Windows portproxy rows are deleted once, elevated, before the new relay binds the interface address. The new tool never runs <code>netsh</code>.</p>
 <h2><span class="num">17</span>Acceptance</h2>
 <div class="rule"></div>
 <ul>

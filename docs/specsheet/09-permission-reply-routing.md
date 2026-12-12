@@ -21,7 +21,7 @@ The same failure occurs with one session when the pin is stale, and with any ask
 
 ## 2. Root cause
 
-`reply_to_permission` in `rust/crates/inbound/src/permission.rs`:
+`reply_to_permission` in `rust/crates/inbound/src/permission.rs` at the time of the report (the pre-fix flow):
 
 1. calls `resolve_session(adapter, entry, pin, prefer_running)`,
 2. lists pending permissions only for that resolved session,
@@ -42,7 +42,7 @@ The routing hint keeps its meaning for text prompts only. Since 0.11.0 it is a o
 
 - R1 Bind at publish: an ask enters the registry immediately before its push is published, with session id, request id, title, and push time.
 - R2 Reply by record: `/allow`, `/always`, `/deny` resolve a registry record, never a routed session.
-- R3 Default target: with no argument, the only live record on the topic; several live records answer with their codes and titles and approve nothing. With an argument, the record whose short code matches.
+- R3 Default target: with no argument, the only live record on the topic; several live records answer with their codes and titles and approve nothing. With an argument, the record whose short code matches. With no live record but a tombstone, the reply acks already answered instead (section 8).
 - R4 Short codes: 4 hex characters, extended to 5, 6, or 7 only on collision; displayed in the push; accepted with or without `#`.
 - R5 Ack from the record: the ack names the record's session title and counts remaining records across the registry.
 - R6 Desktop answer: `permission.replied` removes the record, so a later phone reply cannot target a dead ask.
@@ -82,7 +82,7 @@ Grammar: the existing native verbs plus one optional token, case-insensitive: `/
 3. Post the decision to the record's session and request id.
 4. Remove the record on success.
 5. Ack: `approved once in <title> (<code>), N more pending`, `approved always ...`, or `rejected ...`; `N` counts all remaining records, and the suffix is dropped when `N` is 0.
-6. Empty registry: `no pending permission ask`. The message must not name a session.
+6. Empty registry with no tombstone: `no pending permission ask`, naming no session. A tombstone alone acks `already answered in <title> (<code>)` (section 8).
 
 Server outcomes on reply:
 

@@ -384,7 +384,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 podman exec ntfy ntfy access phone &quot;*&quot; rw
 podman exec ntfy ntfy token add --label=owner phone</code></pre>
 <p>The token is written to <code>%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt</code> on Windows, or the install directory on Linux, in the <code>tk_</code> form ntfy returns, never in git. The bootstrap password is random and discarded, so no stored password exists; the web UI is out of scope. Tokens inherit user access, and the wildcard row covers every topic.</p>
-<p><code>ntfy-auth</code> checks that the new token appears in <code>ntfy token list</code> and does not inspect expiry; a token from <code>ntfy token add</code> has none. Expiry is only for a temporary token: a test device, a demo, or a one-off client. <code>tools\rotate-token.ps1 -Expires</code> issues it, writes no consumer file, and refuses a relay restart or the consumer path. Remove a temporary token by prefix when it is no longer needed; an expired token stays listed and returns <code>401</code>.</p>
+<p><code>ntfy-auth</code> keeps an existing file token only when the server lists it; a missing, empty, malformed or unlisted file token is replaced from the <code>ntfy token add</code> output, with no post-add list check, and it does not inspect expiry; a token from <code>ntfy token add</code> has none. Expiry is only for a temporary token: a test device, a demo, or a one-off client. <code>tools\rotate-token.ps1 -Expires</code> issues it, writes no consumer file, and refuses a relay restart or the consumer path. Remove a temporary token by prefix when it is no longer needed; an expired token stays listed and returns <code>401</code>.</p>
 <p>A destructive handler needs its own user, token, topic, and local activation. Nothing on a project topic can destroy state with the phone token alone, and the control registry stays closed.</p>
 <p>Verification:</p>
 <ul>
@@ -416,7 +416,7 @@ podman exec ntfy ntfy token add --label=owner phone</code></pre>
 <p>Rules:</p>
 <ul>
 <li>Debounce terminal events per session for 3 seconds so <code>session.idle</code> plus <code>session.execution.succeeded</code> cannot publish twice.</li>
-<li>Clear the buffer after publish or after 10 minutes without a terminal event.</li>
+<li>Publish and clear the buffer at the terminal event; after 10 minutes without one, flush the buffered text as a partial and clear it.</li>
 <li>Suppress subagent sessions.</li>
 <li>Cap the buffered text per turn at 2 MB of UTF-8. Once the cap is reached, drop later parts and log one line per turn.</li>
 </ul>
@@ -435,7 +435,7 @@ podman exec ntfy ntfy token add --label=owner phone</code></pre>
 <p>Auto-attach:</p>
 <ul>
 <li>Subscribe to <code>filesystem.changed</code> events.</li>
-<li>Collect events with <code>event: add</code> inside the current turn window for the session location.</li>
+<li>Collect events with <code>event: add</code> inside the current turn window for the session location, and extend the set at terminal with the birthtime scan of the project folder.</li>
 <li>At terminal, filter:</li>
 <li>File exists and is a regular file.</li>
 <li>Resolved path is inside the project canonical.</li>
@@ -498,7 +498,7 @@ zip 7z tar gz</code></pre>
 <h3>6.1 Process</h3>
 <ul>
 <li>Process <code>ntfy-relay run</code>, built from <code>rust\crates\app</code>. The Node relay this section originally specified was deleted in 0.8.0.</li>
-<li>Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with <code>open(&#39;wx&#39;)</code>. On <code>EEXIST</code> the relay reads the owner: a live PID that runs the relay image exits with code 4 after <code>relay already running with pid &lt;n&gt;</code>, an unreadable lock fails closed, and a readable lock with a dead PID or a live PID that does not run the relay image is removed before one retry.</li>
+<li>Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with <code>create_new(true)</code>. On <code>EEXIST</code> the relay reads the owner: a live PID that runs the relay image exits with code 4 after <code>relay already running with pid &lt;n&gt;</code>, an unreadable lock fails closed, and a readable lock with a dead PID or a live PID that does not run the relay image is removed before one retry.</li>
 <li>Signals abort the SSE stream, wait up to 5 s for each task to stop (a 6 s bound), log the number of dropped queued messages, then release the lock.</li>
 <li>Writes its own log with timestamp, level, message. Default level <code>info</code>, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MB, keep one old file. <code>logging.echo</code> may be enabled for a manual console run.</li>
 <li>Heartbeat every 5 minutes with <code>topics=</code>, <code>lastEventAge=</code>, and <code>queue=</code>. A large age is a warning, not a restart condition.</li>
@@ -563,7 +563,7 @@ zip 7z tar gz</code></pre>
 <li>Build a map topic -&gt; <code>{canonical, projectIDs, lastActivity}</code>.</li>
 <li>Skip a project whose folder name is not a valid ntfy topic, with a warning.</li>
 <li>On duplicate folder name, log <code>WARN duplicate topic</code> with both canonicals and keep the project with the newest <code>time.active</code>. Re-evaluate the winner on every refresh.</li>
-<li>Compare the full map on every refresh, including project IDs and <code>lastActivity</code>, and update it in place.</li>
+<li>Compare topic, canonical and sorted project IDs on every refresh for the change log; replace the project map wholesale with the new snapshot.</li>
 <li>Close and reopen the subscription only when the subscribed topic set changes.</li>
 <li>Keep at most 150 topics: above that, subscribe to the 150 with the newest <code>lastActivity</code> and log each skipped topic.</li>
 </ul>
@@ -631,7 +631,7 @@ zip 7z tar gz</code></pre>
 <li>Timeout 30 seconds per attempt. Retry a connection failure and a 429 twice, 1 second then 2 seconds; any other status is terminal.</li>
 <li>Ack on success with min priority, title <code>&lt;project&gt; - queued</code> or <code>&lt;project&gt; - steering</code>, body <code>queued to &lt;session title&gt;</code> or <code>steering &lt;session title&gt;</code>, tags <code>oc-out</code>. Ack bodies are capped at 3400 bytes.</li>
 <li>On failure, publish an error push with the HTTP status and a short message, and log the same detail; there is no subprocess on the OpenCode path.</li>
-<li>A retry can repeat a prompt whose response was lost: the request may have reached OpenCode even though the relay saw a network error. There is no idempotency key, so prompt delivery is at-least-once in that case, not at-most-once.</li>
+<li>A retry cannot repeat a delivered prompt: retries run only on a connect failure (which never reached the server) or a 429. A timeout, a reset or a 5xx is not retried, so prompt delivery is at-most-once per phone message; there is no idempotency key.</li>
 <li>Inbound handling stays at-most-once: the message is marked processed before delivery, every failure produces one error push and one log line with the message ID, and there is no outbox.</li>
 <li>The Rust path limits prompts to 30 per minute per topic with a burst of 10; <code>/steer</code> counts. Above that it publishes one <code>rate limited</code> error push and sends no prompt.</li>
 <li>Every relay publish call (ack, error) has a 10 s request timeout (<code>PUBLISH_TIMEOUT</code>). A stalled POST must not block the serial drain.</li>
@@ -688,6 +688,9 @@ zip 7z tar gz</code></pre>
 <table><thead><tr><th>Source</th><th>Tag</th><th>Priority</th><th>Title</th><th>Body</th></tr></thead><tbody>
 <tr><td>Turn text</td><td><code>oc-out</code></td><td>default</td><td><code>&lt;project&gt;</code></td><td>assistant text</td></tr>
 <tr><td>Long text</td><td><code>oc-out</code></td><td>default</td><td><code>&lt;project&gt;</code></td><td>summary plus <code>.md</code></td></tr>
+<tr><td>Partial turn text</td><td><code>oc-out,partial</code></td><td>default</td><td><code>&lt;project&gt;</code></td><td>buffered text flushed after 10 minutes</td></tr>
+<tr><td>Session idle</td><td><code>hourglass_done,oc-out</code></td><td>default</td><td><code>&lt;project&gt; - session idle</code></td><td>finished run, waiting for the next instruction</td></tr>
+<tr><td>Question</td><td><code>question,oc-out</code></td><td>default</td><td><code>&lt;project&gt; - question</code></td><td>question fields and the <code>/answer</code> reply line</td></tr>
 <tr><td>Auto file</td><td><code>oc-out,oc-attach</code></td><td>low</td><td><code>&lt;project&gt; - &lt;filename&gt;</code></td><td><code>&lt;bytes&gt; bytes</code></td></tr>
 <tr><td>Manual file</td><td><code>oc-out,oc-manual</code></td><td>default</td><td><code>&lt;project&gt; - &lt;filename&gt;</code></td><td>optional message</td></tr>
 <tr><td>Permission ask</td><td><code>lock,oc-out</code></td><td>default</td><td><code>&lt;project&gt; - permission requested</code></td><td>action, patterns, and reply line</td></tr>
@@ -715,7 +718,7 @@ zip 7z tar gz</code></pre>
 <ul>
 <li>Relay log line per decision: accepted, filtered, routed, prompted, failed.</li>
 <li>Never log the token, full headers, or prompt text. Decision lines carry the message ID and byte count. A short failure reason is capped at 200 characters.</li>
-<li>API failures produce one error push, not a retry storm. Subprocess stderr is logged in full to the rotating file.</li>
+<li>API failures produce one error push, not a retry storm. There is no subprocess on this path; status-probe stderr goes into the report detail, not the relay log.</li>
 <li>Bound every in-memory structure: 500 processed IDs per topic, 20 sessions per query, and <code>autoAttach.maxFiles</code> attachments per turn (default 8, accepted 1 to 16).</li>
 <li>Attachment expiry is 72 hours, capped by cache duration.</li>
 <li>The phone must have the VPN client connected. The host must be awake. The relay cannot resume a sleeping host.</li>
