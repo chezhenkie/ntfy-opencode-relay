@@ -361,7 +361,7 @@ ping &lt;host-private-ip&gt;</code></pre>
 <pre><code>phone -&gt; https://&lt;name&gt; (443)
       -&gt; VPN client forwarder
       -&gt; [::1]:8810 (relay front) -&gt; 127.0.0.1:8811 (ntfy)</code></pre>
-<p>On Linux the forwarder targets <code>127.0.0.1:8810</code>. The forwarder configuration lives in the VPN client and persists with it; <code>ntfy-deploy status</code> checks that its target accepts a connection and that the public name accepts a TCP connection. The framework does not configure the forwarder and does not elevate.</p>
+<p>On Linux the forwarder targets <code>127.0.0.1:8810</code>. The forwarder configuration lives in the VPN client and persists with it; <code>ntfy-deploy status</code> checks that its target accepts a connection and that the public name accepts a TCP connection. <code>ntfy-deploy</code> does not configure the forwarder and does not elevate.</p>
 <p>A local TLS terminator can target the loopback front directly:</p>
 <pre><code>terminator :443 -&gt; http://[::1]:8810        # Windows
 terminator :443 -&gt; http://127.0.0.1:8810    # Linux</code></pre>
@@ -371,7 +371,7 @@ terminator :443 -&gt; http://127.0.0.1:8810    # Linux</code></pre>
 <p>The edge binds the active direct profile&#39;s interface address on the profile port. The loopback front stays bound. No host firewall rule is added:</p>
 <pre><code class="language-bash">ip -4 -o addr show
 ss -ltnp | grep 8810</code></pre>
-<p>If a host firewall blocks the profile interface, the framework reports the listener and health and adds no rule. Connect the network the profile names; the client&#39;s allowance is the inbound path.</p>
+<p>If a host firewall blocks the profile interface, <code>ntfy-deploy status</code> reports the listener and health and adds no rule. Connect the network the profile names; the client&#39;s allowance is the inbound path.</p>
 <p>Test from another node on the private network:</p>
 <pre><code class="language-bash">curl http://&lt;host-private-address&gt;:8810/v1/health</code></pre>
 <h2><span class="num">6</span>4.6 base-url matrix</h2>

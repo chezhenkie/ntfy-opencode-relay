@@ -36,7 +36,7 @@ Residual: `permission.asked` and `form.created` are transient and have no histor
 - The outbound runner records `gap_start_ms` as the wall time when a stream ends; it does not track the last event time.
 - On stream end, it records `gap_start_ms` as the current wall time. On reconnect or start, it backfills only messages with `time.completed >= backfill_from`.
 - `backfill_from` is `gap_start_ms - 60 s` for a reconnect. On a cold start it is `now - 15 min`, matching the seen journal window.
-- The backfill query runs in a spawned lane task after the subscription is established; the worker keeps handling live frames while the query runs, so a long query does not fill or drop the 256-slot channel. Results return to the worker, which owns dedupe and publishing.
+- The backfill query runs in a spawned task in the `outbound` lane module after the subscription is established; the worker keeps handling live frames while the query runs, so a long query does not fill or drop the 256-slot channel. Results return to the worker, which owns dedupe and publishing.
 
 ### Session scope
 

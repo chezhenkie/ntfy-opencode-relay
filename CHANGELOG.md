@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+* Wording correction: normative docs now name the OpenCode agent as the poster to `/v1/bridge/reply`, use the relay control client module name for the bridge caller, name the open hash wire fields, call bridge-lane inbox entries by that name, and replace `shape` with fields, structure or format where those meanings were meant. Historical entries below are unchanged. No code changed.
+
 ## 0.7.9
 
 ### Changes

@@ -66,7 +66,7 @@ phone -> https://<name> (443)
       -> [::1]:8810 (relay front) -> 127.0.0.1:8811 (ntfy)
 ```
 
-On Linux the forwarder targets `127.0.0.1:8810`. The forwarder configuration lives in the VPN client and persists with it; `ntfy-deploy status` checks that its target accepts a connection and that the public name accepts a TCP connection. The framework does not configure the forwarder and does not elevate.
+On Linux the forwarder targets `127.0.0.1:8810`. The forwarder configuration lives in the VPN client and persists with it; `ntfy-deploy status` checks that its target accepts a connection and that the public name accepts a TCP connection. `ntfy-deploy` does not configure the forwarder and does not elevate.
 
 A local TLS terminator can target the loopback front directly:
 
@@ -86,7 +86,7 @@ ip -4 -o addr show
 ss -ltnp | grep 8810
 ```
 
-If a host firewall blocks the profile interface, the framework reports the listener and health and adds no rule. Connect the network the profile names; the client's allowance is the inbound path.
+If a host firewall blocks the profile interface, `ntfy-deploy status` reports the listener and health and adds no rule. Connect the network the profile names; the client's allowance is the inbound path.
 
 Test from another node on the private network:
 

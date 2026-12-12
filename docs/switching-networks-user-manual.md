@@ -194,7 +194,7 @@ Rolling back is the same command with the other profile. The relay process, the 
 | `config: cannot read ...ntfy-deploy.json` | no record on this root | run `ntfy-deploy init --mode ... --base-url ...` |
 | `profile: <interface> has no current address` | the VPN is down or the adapter is disconnected | connect it; the edge binds when the address appears |
 | `edge: bind <address>: ...` in the relay log | an old portproxy row or another process holds the port | remove the old row once, or stop the process |
-| `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; the framework does not configure it |
+| `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; `ntfy-deploy` does not configure it |
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
 | Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | leave it unanswered, or delete either set; closing it writes a Block rule that cuts the phone path (section 7, [Firewall and the relay](firewall.md)) |
 | `health: 503 (asleep)` | the relay stopped the ntfy child after its idle window; the relay and front stay up | send one phone message or publish; an authenticated write wakes the child |

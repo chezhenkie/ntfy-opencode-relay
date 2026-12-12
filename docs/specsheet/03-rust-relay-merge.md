@@ -142,7 +142,7 @@ One file, one token, both directions. The implemented file keeps the Node shape 
 - Task supervision: each task returns a reason, the supervisor restarts with capped backoff and writes one log line per restart.
 - Everything in memory is bounded: turn buffers, processed IDs, queue depth, attachment count.
 
-Current implementation: the app supervisor restarts a failed SSE or outbound task with 1 s to 60 s backoff and one log line per restart; a panicking outbound worker aborts its reader. The outbound worker tracks connection generations in `FeedState`; a new generation triggers one backfill in a lane task, so the worker keeps answering live frames while the backfill runs. `seen` holds event ids and assistant message ids in one 15-minute, 8192-id journal, and a message id is marked before its push and committed after it. Permission asks and question forms have no history endpoint and are not recovered. The forwarder and the loopback ingest were deleted in 0.7.4. See `07-reconnect-backfill.md`.
+Current implementation: the app supervisor restarts a failed SSE or outbound task with 1 s to 60 s backoff and one log line per restart; a panicking outbound worker aborts its reader. The outbound worker tracks connection generations in `FeedState`; a new generation triggers one backfill in a spawned task in the `outbound` lane module, so the worker keeps answering live frames while the backfill runs. `seen` holds event ids and assistant message ids in one 15-minute, 8192-id journal, and a message id is marked before its push and committed after it. Permission asks and question forms have no history endpoint and are not recovered. The forwarder and the loopback ingest were deleted in 0.7.4. See `07-reconnect-backfill.md`.
 
 ## 9. Migration plan
 
