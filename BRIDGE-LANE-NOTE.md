@@ -4,7 +4,7 @@ Status: the relay bridge routes are implemented and live in 0.7.9 on the existin
 
 ## Two lanes
 
-- Phone lane: phone to ntfy server to relay. Topics, tags, notifications, commands and the ntfy message caps live here.
+- Phone lane: phone to ntfy server to relay. Topics, tags, notifications, commands and the ntfy message caps live here. Today this lane ends at OpenCode through the relay's own phone path; it does not carry traffic to the bridge or to another addressed construct. Open work 10.21 (relay command topic) is deferred and not built, so no such phone-lane path exists.
 - Bridge lane: bridge to the relay's local control endpoint to the OpenCode agent and back. No ntfy server, no topic, no tag, no publish, no broadcast, no phone copy.
 
 The ntfy child may stay stopped for the whole bridge lane. Bridge traffic must never start it, wake it, publish to it or read it.
@@ -14,7 +14,7 @@ The ntfy child may stay stopped for the whole bridge lane. Bridge traffic must n
 1. Bridge traffic is point-to-point. The relay delivers only to the named agent or session and returns only to the bridge. It never fans out and never sends a bridge payload to the phone.
 2. The relay knows only the `bridge` prefix. The caller appends `bridge:mail`, `bridge:kanban`, `bridge:web` or any other suffix. The suffix is opaque; the bridge interprets it. There is no fixed subject list in the relay and no relay change when a suffix is added.
 3. Bridge payloads are never ntfy messages. Do not publish them, store them in ntfy, log their content or put them in the ntfy cache. The 16 KiB inbound and 4 KiB outbound ntfy caps do not apply. The local bridge routes have their own 1 MiB per-route body limit on the lane POST routes, set independently; every other control route keeps the 16 KiB cap.
-4. The relay decides nothing for mail, Kanban, web, inference or toolchains. It passes the request and response; the bridge decides allow or deny and may ask the user through a separate phone-lane notification.
+4. Toward the bridge and any other addressed construct, the relay is transport only: it carries, queues, delivers and publishes, checks envelope form, resolves the delivery target and refuses a target it cannot deliver to, and nothing more. Form checks and target resolution are delivery work, not interpretation. The relay never interprets the suffix, `action`, `args` or payload meaning and never decides allow, deny, gate or policy for mail, Kanban, web, inference or toolchains; the addressed construct interprets and decides, and the bridge may ask the user through a separate phone-lane notification. The relay's own phone-to-OpenCode path is unchanged.
 5. The relay's loopback control endpoint is the bridge lane. It starts before the ntfy child and must work while the child is stopped. The endpoint file and its token are the local credential. No new listener, binary, tag or channel is added.
 6. The bridge polls the relay; the relay does not call the bridge. This keeps the relay passive and avoids a client in the relay that calls the bridge.
 7. The relay's bridge handlers must not touch the publisher, the front, the subscription or the ntfy token. Bridge delivery goes through the prompt path and updates routing hints as a prompt does; the queue, inbox and ack handlers only record or clear lane entries.

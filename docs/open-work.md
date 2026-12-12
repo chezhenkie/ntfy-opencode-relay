@@ -159,6 +159,8 @@ A reserved topic carries commands for the relay and for a user-supplied external
 
 The relay repository stays generic. No manager name, verb or definition is compiled in, and a user must be able to add user-supplied software that answers commands and manages the relay the way the managed root already allows. Open: how a command is handed to that software, how its reply gets back to the relay, and how a long-running command is bounded. The relay has no call into the manager today and the manager does not push, so the reply path is part of this item.
 
+If this path is built, toward the addressed construct the relay is transport only: it carries and publishes, checks form, resolves the delivery target and refuses an undeliverable target, and nothing more. It does not interpret that construct's commands or payload and makes no allow, deny, gate or policy decision for it; the addressed construct interprets and decides. Until it is built, no phone-lane path to the bridge or another addressed construct exists, and the phone lane ends at OpenCode through the relay's existing phone path, which is unchanged.
+
 Status 2026-12-09: deferred. Done when a phone command reaches user-supplied software and its reply arrives on the topic, with no external manager name or verb in this repository.
 
 ## 10.22 Fresh native install bootstrap
