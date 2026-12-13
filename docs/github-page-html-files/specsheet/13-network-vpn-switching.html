@@ -335,17 +335,18 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>This standard applies to any application that runs on a host whose network changes between VPNs and the local network. Windows and Linux are equal targets. The design uses the operating system&#39;s interface table and an unprivileged socket; it has no platform-specific host route. It defines what the workload, the proxy or edge, and the framework must do, and what they must never do, so a network change stays a data change and never becomes a system operation.</p>
 <h2><span class="num">3</span>The one rule</h2>
 <div class="rule"></div>
-<p>The application never owns the host network. It does not write routes, portproxy rows, firewall rules, scheduled tasks, services, registry entries, DNS records or network scripts, and it never requires elevation (Administrator or sudo) to switch networks. The VPN client owns reachability. The project owns its profile record and its own sockets, nothing else.</p>
+<p>The application never owns the host network. A switch or apply writes no routes, portproxy rows, firewall rules, DNS records or network scripts, and never requires elevation (Administrator or sudo) to switch networks. Install is the one exception for install state only: the installer writes the one startup entry and, on Windows, the root variable (spec 10, Installer); it writes no network state. The VPN client owns reachability. The project owns its profile record and its own sockets, nothing else.</p>
 <p>The old pattern is retired on every platform: no portproxy row, no <code>netsh</code> or <code>iptables</code> call, no host firewall rule, no repair task and no elevated apply. There is no fallback to it.</p>
 <h2><span class="num">4</span>Layers</h2>
 <div class="rule"></div>
 <ul>
-<li>Application or service: the workload. It binds loopback only. It does not read VPN state, does not know VPN brands and does not restart for a network change.</li>
+<li>Application or service: the workload. On a native-shaped root it binds loopback only, and the relay and front do not restart for a network change (the ntfy child restarts only when its base URL changes). On a container root it binds inside the container only; see the container branch below. It does not read VPN state and does not know VPN brands.</li>
 <li>Proxy or edge: the only network-facing component. For a direct profile it binds the active interface address and forwards to the application loopback. For a proxy profile it opens no public listener; the VPN client forwards to the loopback. It reads the interface table and binds an unprivileged socket, nothing else.</li>
 <li>Framework or control: owns the profile record, selects the active profile, reports health and prints the URL. It does not touch the OS network.</li>
 <li>VPN client: owns the interface, the address, the firewall allowance and any forwarder. The project does not configure or repair it.</li>
 </ul>
 <p>The application can be replaced without changing the record; the framework can change profiles without changing the application. That separation is the point.</p>
+<p>Container-root branch: the workload is a container listening inside the container (ntfy on 8080 in this repository). No relay front or edge process exists on a container root, and no relay socket binds the host. The Docker publish is the host listener: Linux publishes <code>127.0.0.1:&lt;port&gt;:8080</code> literally; Windows publishes <code>&lt;port&gt;:8080</code> with no host IP and the host reaches it at <code>[::1]:&lt;port&gt;</code>. A proxy profile&#39;s forwarder or terminator in front of the container targets that published port. A direct profile cannot work there because no edge process exists to bind the interface; deploy refuses it with exit 2 and offers no fallback process to add.</p>
 <h2><span class="num">5</span>Profile record</h2>
 <div class="rule"></div>
 <p>One file, owned by the framework:</p>
@@ -377,7 +378,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>kind</code> is <code>direct</code> or <code>proxy</code>.</li>
 <li><code>interface</code> is the operating system&#39;s interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.</li>
 <li><code>url</code> is the public URL for a proxy profile. A direct profile derives <code>http://&lt;interface-address&gt;:&lt;port&gt;</code> when it binds.</li>
-<li>The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders. A proxy <code>target</code> must equal the loopback front listener; the example shows the Linux form <code>127.0.0.1:8810</code>, and the Windows form is <code>[::1]:8810</code>.</li>
+<li>The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders. A proxy <code>target</code> names the loopback listener the forwarder reaches. On a native root it must equal the configured front listener exactly; the configured front may be either loopback family, and <code>[::1]:8810</code> on Windows and <code>127.0.0.1:8810</code> on Linux are the shipped defaults. On a container root it must be the platform loopback address (<code>[::1]</code> on Windows, <code>127.0.0.1</code> on Linux) on the target&#39;s own port, naming the Docker publish.</li>
 </ul>
 <h2><span class="num">6</span>Exposure kinds</h2>
 <div class="rule"></div>
@@ -392,7 +393,7 @@ if no listener: bind address</code></pre>
 <p>The VPN client terminates the public connection and forwards to the front&#39;s loopback listener: <code>[::1]:&lt;port&gt;</code> on Windows, <code>127.0.0.1:&lt;port&gt;</code> on Linux. The edge opens no public listener. The framework checks the client&#39;s forwarder state; it does not configure it and does not elevate. This is the preferred kind when the client offers a stable name and TLS.</p>
 <h2><span class="num">7</span>Switching</h2>
 <div class="rule"></div>
-<p>A switch writes the active profile in the record; the edge reads it and rebinds. The relay process and the front do not restart; the ntfy child restarts when the base URL changes.</p>
+<p>A switch writes the active profile in the record; the edge reads it and rebinds. The relay process and the front do not restart. On a native root the ntfy child restarts when the base URL changes. On a container root there is no child and no edge: <code>mode</code> writes <code>active</code> then applies, and apply recreates the container with the new env values when they differ.</p>
 <p>A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; a switch writes the profile, and the edge binds the active profile&#39;s interface when it is direct. If more than one interface is up, the active profile still decides. There is no guessing and no silent fallback.</p>
 <p>A profile whose interface is absent, or whose client forwarder is not configured, is unhealthy. The framework reports it and stops there. No switch writes host state: no elevation, no startup task, no watchdog, no repair script.</p>
 <h2><span class="num">8</span>Health and failure</h2>
@@ -414,14 +415,14 @@ if no listener: bind address</code></pre>
 <div class="rule"></div>
 <ul>
 <li>Host route or firewall tools: <code>netsh interface portproxy</code>, <code>New-NetFirewallRule</code>, <code>iptables</code>, <code>nft</code>, <code>ufw</code>, <code>firewall-cmd</code>, route or DNS writes.</li>
-<li>Scheduled tasks, systemd units or cron jobs, services, watchdogs, VBS or shell launchers and repair scripts for the network.</li>
+<li>Scheduled tasks, systemd units or cron jobs, services, watchdogs, VBS or shell launchers and repair scripts for the network. The installer&#39;s one startup entry at install time is install state, not a network switch (see The one rule).</li>
 <li>Elevation (Administrator or sudo) for a switch or a repair.</li>
 <li>VPN brand detection in the application, the core or the proxy.</li>
 <li>Storing IP addresses instead of interface names.</li>
-<li>Writing the VPN address into the application config.</li>
-<li>Binding <code>0.0.0.0</code> or a wildcard interface.</li>
+<li>Writing the VPN address as a stored address into the record. The record stores the interface name; the generated native <code>server.yml</code> <code>base-url</code> holding the current address is required and is rewritten by the relay, not stored in the record.</li>
+<li>Binding <code>0.0.0.0</code> or a wildcard interface from a relay socket. The one exception is the container publish form in Layers: Windows publishes with no host IP because Docker Desktop presents it that way, and loopback reachability there rests on Docker Desktop.</li>
 <li>Silent fallback, dual config or a second path.</li>
-<li>Restarting the application for a network change.</li>
+<li>Restarting the relay or front for a network change. The ntfy child restarts on a native root, and the container is recreated on a container root, only when the base URL changes.</li>
 </ul>
 <h2><span class="num">14</span>Review checklist</h2>
 <div class="rule"></div>

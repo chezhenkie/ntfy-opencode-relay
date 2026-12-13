@@ -196,7 +196,7 @@ docker ps --format '{{.Names}} {{.Status}} {{.Ports}}'
 ntfy Up Less than a second (healthy) 0.0.0.0:8810->8080/tcp
 ```
 
-The named volume `ntfy-cache` survives container replacement. `--read-only` is safe because the process writes only under `/var/cache/ntfy`; `/tmp` is a tmpfs. The process listens on 8080, so `--cap-drop=ALL` removes no needed capability.
+The named volume `ntfy-cache` survives container replacement. `--read-only` is safe because the process writes only under `/var/cache/ntfy`; `/tmp` is a tmpfs. The process listens on 8080, so `--cap-drop=ALL` removes no needed capability. The `-p 8810:8080` form above is the Windows publish form `ntfy-deploy` uses: no host IP is written, Docker Desktop presents the publish, and the host and a terminator in front reach it at `[::1]:8810`. On Linux deploy publishes `127.0.0.1:8810:8080` literally (section 3.2 of the Ubuntu chapter).
 
 ## 2.6 Verify locally
 

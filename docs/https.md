@@ -1,6 +1,6 @@
 # 5. TLS front listener and firewall rules
 
-The walkthrough applies a TLS terminator on the host that proxies to the relay front on loopback. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. On a native root the terminator reaches the relay front; on a container root it reaches the published loopback binding through IPv6 loopback on Windows or plain loopback on Linux.
+The walkthrough applies an external TLS terminator on the host. Any terminator that presents a certificate the phone trusts applies; the project does no TLS termination. On a native root the terminator proxies to the relay front on loopback. On a container root there is no front: the terminator reaches the Docker publish, at `[::1]:<port>` on Windows (deploy publishes `<port>:8080` with no host IP under Docker Desktop) or `127.0.0.1:<port>` on Linux.
 
 ## 5.1 What the switch changes
 
@@ -16,7 +16,7 @@ After, on a proxy profile:
 ```
 client -> https://<name> (443)
        -> VPN client forwarder or TLS terminator
-       -> http://127.0.0.1:8810 (relay front) -> 127.0.0.1:8811
+       -> http://[::1]:8810 on Windows, http://127.0.0.1:8810 on Linux (relay front) -> 127.0.0.1:8811
 ```
 
 Consequences:
@@ -98,11 +98,12 @@ The record's network part becomes:
 }
 ```
 
-The target is the actual loopback front: `[::1]:8810` on a Windows native root, `127.0.0.1:8810` on Linux, and `[::1]:8810` on a Windows container root. The record must match the listener; on a native root `init` reads it from `ntfy-relay.json`, and a container root uses the platform loopback default.
+The target is the actual loopback listener: on a native root, the configured front (shipped defaults `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux; `init` reads it from `ntfy-relay.json`); on a container root, the Docker publish at the platform loopback address, `[::1]:<port>` on Windows and `127.0.0.1:<port>` on Linux. The record must match that listener.
 
-The auth keys from [operations 7.2](operations.md#72-auth-and-tokens) stay unchanged. The terminator ends TLS, so the proxy `url` is the HTTPS name. On a container root `behind-proxy` makes ntfy read the `X-Forwarded-For` header the terminator sets; without it, rate limiting and logs see the forwarder's address. A native root keeps `behind-proxy: false`: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front's loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
+The auth keys from [operations 7.2](operations.md#72-auth-and-tokens) stay unchanged. The terminator ends TLS, so the proxy `url` is the HTTPS name. On a container root deploy forces `NTFY_BEHIND_PROXY=true` at creation, and `behind-proxy` makes ntfy read the `X-Forwarded-For` header the terminator sets; without that header, rate limiting and logs see the forwarder's address. The forced `true` is therefore correct only when the forwarder sets the header. A native root keeps `behind-proxy: false`: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front's loopback address.
+The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.
 
-`ntfy.server` may carry a reverse-proxy path prefix, for example `https://host/notify/`. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use `/<topic>` under the same prefix, which must be preserved.
+`ntfy.server` in `ntfy-relay.json` may carry a reverse-proxy path prefix, for example `https://host/notify/`. That is relay configuration only: a profile `url` and a container `NTFY_BASE_URL` name a host and no path, and deploy rejects a path there. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use `/<topic>` under the same prefix, which must be preserved.
 
 A container root is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. A native root rewrites `native/data/server.yml` with the base URL, keeps `behind-proxy: false`, and restarts only the ntfy child; the relay keeps running.
 
@@ -136,7 +137,7 @@ Get-NetTCPConnection -LocalPort 443 -State Listen
 Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory
 ```
 
-Expected: a loopback listener on 8810, a 443 listener on the private address only, and the private interface in the Private profile. If the interface flips to Public, the client's allowance can stop matching; set it back to Private.
+Expected on a native root: a loopback listener on 8810. On a container root: the Docker publish on the profile port (Linux `127.0.0.1:8810->8080`; Windows shows the no-host-IP publish form and the host reaches it at `[::1]:8810`). In both shapes: a 443 listener on the private address only, and the private interface in the Private profile. If the interface flips to Public, the client's allowance can stop matching; set it back to Private.
 
 ## 5.7 Verification checklist
 
@@ -158,7 +159,7 @@ Phone: change the server URL to `https://<name>`, no port. The app reconnects wi
 
 ## 5.8 Rollback
 
-Switch back to the direct profile:
+On a native root, switch back to the direct profile:
 
 ```powershell
 ntfy-deploy mode nord
@@ -170,7 +171,7 @@ Or switch to the local network:
 ntfy-deploy mode lan
 ```
 
-The record's `active` changes; the edge closes the loopback-only path and binds the direct interface address. The relay pid and the token do not change. There is no portproxy to restore and no elevated step.
+The record's `active` changes; the edge closes the loopback-only path and binds the direct interface address. The relay pid and the token do not change. There is no portproxy to restore and no elevated step. A container root has no direct profile to roll back to: selecting one is refused by deploy with exit 2 after `mode` has already written `active`, so select a proxy profile again to recover.
 
 ## 5.9 Expected end state
 

@@ -127,13 +127,13 @@ The Android client stores the server URL in every subscription, and the default 
 
 Message bodies are stored in clear text: the native ntfy cache <root>/native/data/cache.db (SQLite, with its -wal and -shm siblings), attachments under <root>/native/data/attachments/, and the phone's local database. The relay's own stores hold ids, routing state and reply text, not the message archive. Explore encryption options before deciding anything: an encrypted volume or container for the native data directory (BitLocker, LUKS, VeraCrypt, a WSL-mounted encrypted image), since ntfy needs plaintext at runtime and has no at-rest encryption or SQLCipher support; a server-side wrapper would break ntfy's cache, attachment serving and search; client-side encryption (an encrypted message body plus a separate app) moves the problem to every client and to search. Compare key custody (a key on the same host only protects a stolen disk), unlock at boot versus on first use, the sleeper front waiting for an unlock, attachment streaming, and the phone side. Also cover the log: ntfy.log and the relay log must not print bodies. Done when the chosen option is recorded here with its threat model, or the clear-text choice is recorded as accepted.
 
-## 10.19 Windows LAN route
+## 10.19 Windows LAN route (retired)
 
 `lan` mode on Windows creates only the loopback portproxy row, so a phone on the same LAN reaches nothing: the native front binds `[::1]:8810` and a container publishes inside the WSL VM. Add the `baseUrl` host as a second listener row for LAN, include it in `managed_addresses` so a mode switch removes it, and cover the row in the mode table, the tests and the switching manual. Decided 2026-12-05 to do this after the native route and mode work.
 
 Status 2026-12-05: done in 0.7.2. `expected_portproxy` adds the base URL host as a LAN row when it is a private IPv4 address, `managed_addresses` owns that address, and `mode` hands the previous config to the apply so a switch deletes the row the old mode owned. A host name, IPv6 host, or loopback base URL adds no row. `mode` detection skips VPN and virtual interfaces before it takes the first gateway interface, so a connected VPN does not hide the LAN path. `ntfy-relay status` reads the deploy mode beside the relay config and prints `SKIP tailscale-serve <mode> mode` in vpn and lan mode. Tests cover the LAN row, the host-name case, the switch removal, the mode-aware row and the VPN-first detection.
 
-## 10.20 Windows VPN portproxy listener repair (0.7.0)
+## 10.20 Windows VPN portproxy listener repair (0.7.0) (retired)
 
 Observed 2026-12-05 after a reboot: Meshnet connected after `iphlpsvc` had started, so `netsh interface portproxy show v4tov6` held `<mesh address>:8810 -> ::1:8810` but nothing listened on `<mesh address>:8810`. `ntfy-deploy status` exited 0 with `status: ok` because it compares only the netsh rows, and `apply` leaves a matching row alone. Deleting and re-adding the row in an elevated shell restored the listener and Meshnet health returned 200. A Meshnet reconnect can produce the same stale row.
 

@@ -139,7 +139,7 @@ The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the
 
 Unit, fake adapter and fake permissions API:
 
-- Registry: code allocation, collision extension, newest default, exact code, cap eviction, persist/load round trip, corrupt quarantine.
+- Registry: code allocation, collision extension, only-record default with several asks ambiguous and listed newest first, exact code, cap eviction, persist/load round trip, corrupt quarantine.
 - Inbound: pinned session has no ask while another session does, reply resolves the other (the regression for this defect); two asks on one topic, a bare reply lists both codes and approves nothing, the code resolves the chosen ask; unknown code lists current codes; empty registry error has no session name; already-answered mapping; transient 5xx keeps the record.
 - Outbound: entry persisted before publish; persist failure suppresses the publish and retries; publish failure removes the entry; `permission.replied` removes the entry.
 - App: `/status` includes `asks`; no permission path calls `resolve_session`.

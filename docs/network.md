@@ -56,7 +56,7 @@ The phone URL is `http://<address>:8810` on a direct path. The record stores the
 
 ## 4.4 Proxy and TLS
 
-A `proxy` profile names a public URL and the loopback target the VPN client forwards to. The edge opens no public listener. The client terminates TLS or forwards plain HTTP to the loopback front, depending on the client.
+A `proxy` profile names a public URL and the loopback target the VPN client forwards to. The edge opens no public listener. The client terminates TLS or forwards plain HTTP to the loopback front on a native root, or to the Docker publish on a container root, depending on the client. A container root forces `behind-proxy: true` at creation, which is correct only when that forwarder sets `X-Forwarded-For`.
 
 Windows example with a client that terminates TLS on 443 and forwards to IPv6 loopback:
 
@@ -96,7 +96,7 @@ curl http://<host-private-address>:8810/v1/health
 
 ## 4.6 base-url matrix
 
-`base-url` controls web app links, attachment URLs, and iOS push topics. The relay derives it from the active profile: a proxy profile uses its `url`; a direct profile uses `http://<address>:<port>`. The relay stops and restarts the ntfy child with the new server config when the value changes; the relay process and the front do not restart.
+`base-url` controls web app links, attachment URLs, and iOS push topics. The rows below are native-root rows. The relay derives it from the active profile: a proxy profile uses its `url`; a direct profile uses `http://<address>:<port>`. On a native root the relay stops and restarts the ntfy child with the new server config when the value changes. On a container root there is no direct row: the profile is proxy-only, deploy supplies the URL as `NTFY_BASE_URL` when it recreates the container, and no image rebuild happens. The relay process and the front do not restart in either backend.
 
 | Deployment | profile kind | base URL |
 |---|---|---|
@@ -108,4 +108,4 @@ curl http://<host-private-address>:8810/v1/health
 
 Plain HTTP requires a loopback or interface address in the active profile. A proxy URL must be a bare HTTP or HTTPS host. The record never stores the address.
 
-Change it by switching profiles with `ntfy-deploy mode`, or by adding a profile with `ntfy-deploy profile add` and selecting it with `ntfy-deploy mode <id>`. No image rebuild and no relay restart; the ntfy child restarts with the new base URL.
+Change it by switching profiles with `ntfy-deploy mode`, or by adding a profile with `ntfy-deploy profile add` and selecting it with `ntfy-deploy mode <id>`. No image rebuild and no relay restart; on a native root the ntfy child restarts with the new base URL, and on a container root apply recreates the container with the new env values.

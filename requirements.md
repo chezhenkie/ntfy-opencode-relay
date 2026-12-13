@@ -15,9 +15,9 @@ The conditions a host, network and client must meet for the relay to run. Instal
 ## Network and TLS
 
 - A private path from the phone to the host: Tailscale, Nord Meshnet or the local network. No public exposure, no router forward and no inbound firewall rule; the private network ACL stays deny by default.
-- A proxy profile forwards to the front's loopback listener: `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux. The tested Tailscale profile puts TLS on 443 in front of it; a generic proxy profile accepts an `http://` or `https://` URL and uses port 80 or 443 unless the URL names a port. For an https profile the certificate must chain to a public root, because the relay validates with the rustls public store; a private CA is unsupported.
+- A proxy profile forwards to a loopback listener: on a native root, the configured front listener (shipped defaults `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux); on a container root, the Docker publish, reached at the platform loopback address on the profile port. There is no front on a container root. The tested Tailscale profile puts TLS on 443 in front of it; a generic proxy profile accepts an `http://` or `https://` URL and uses port 80 or 443 unless the URL names a port. For an https profile the certificate must chain to a public root, because the relay validates with the rustls public store; a private CA is unsupported.
 - A base URL the phone can reach over the private network and, in proxy mode, a certificate that matches its host. ntfy builds message links and the WebSocket URL from that base.
-- vpn and lan mode serve plain HTTP on 8810 with a private literal in the base URL and no certificate.
+- vpn and lan mode serve plain HTTP on 8810 with a private literal in the base URL and no certificate. These direct modes are native-root modes; `ntfy-deploy` refuses a direct profile on a container root with exit 2.
 
 ## Phone
 
@@ -29,7 +29,7 @@ The conditions a host, network and client must meet for the relay to run. Instal
 - Windows 10 or 11, or Linux. On Windows `install` registers one logon task through `schtasks`. On Linux it writes one systemd user unit when a user session exists, and otherwise reports that no autostart was installed.
 - Four executables from the release in one folder, with `NTFY_RELAY_HOME` naming the install root or `%LOCALAPPDATA%\ntfy-relay` on Windows and `~/.local/share/ntfy-relay` on Linux as the default.
 - An install root under `%LOCALAPPDATA%` or the user's home. Config, token, state, asks, forms, journal and logs live there; `install` warns about any other location.
-- Loopback HTTP to ntfy and to the OpenCode API on the same host; outbound HTTPS only for a release download or an update.
+- Loopback HTTP to ntfy on the same host by default, and to the OpenCode API at its service registration; an `https://` OpenCode base URL to another host is accepted, plain HTTP only to a loopback host. Outbound HTTPS is otherwise only for a release download or an update.
 - On Windows a container root needs a running Docker daemon before the relay starts; no task in this project starts it. A native root needs no container: the relay starts its ntfy child.
 
 ## OpenCode

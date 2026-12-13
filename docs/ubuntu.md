@@ -23,7 +23,7 @@ Create the network record, then the token:
 ~/.local/share/ntfy-relay/ntfy-auth apply
 ```
 
-`init` writes `ntfy-deploy.json` once and prints the apply step. `tailscale` writes a proxy profile with the HTTPS URL and the loopback front target; `nord` and `lan` find the interface that owns the address and write a direct profile. `ntfy-auth apply` creates the `phone` user, its `*` read-write row, and the token file; the relay attaches the token within a second.
+`init` writes `ntfy-deploy.json` once and prints the apply step. `tailscale` writes a proxy profile with the HTTPS URL and the loopback front target; `nord` and `lan` find the interface that owns the address and write a direct profile. Direct modes are native-root modes: a container root refuses a direct profile with exit 2 (section 3.2). `ntfy-auth apply` creates the `phone` user, its `*` read-write row, and the token file; the relay attaches the token within a second.
 
 Check:
 

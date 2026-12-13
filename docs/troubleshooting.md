@@ -8,9 +8,10 @@ Healthcheck missing from the image (container root): rebuild with `docker build`
 
 Container cannot bind a low host port (container root): keep the container port at 8080 and publish the high host port 8810, as this setup does.
 
-The phone cannot reach the Windows container: a container root is proxy-only, so the forwarder must target `[::1]:8810`. A portproxy row is retired; remove an old one once. Do not create a v4tov4 rule to `127.0.0.1` for a container root; the published loopback target is `[::1]` on Windows.
+The phone cannot reach the Windows container: a container root is proxy-only and has no front or edge, so the forwarder must target `[::1]:8810`, the address the host uses to reach deploy's Windows publish form (`8810:8080` with no host IP under Docker Desktop). A portproxy row is retired; remove an old one once. Do not create a v4tov4 rule to `127.0.0.1` for a container root.
 
-Do not add an inbound firewall rule for the private address. The listener is on the private address and loopback only, never the internet; the VPN client's inbound rule already allows the private path. A Windows firewall prompt on the relay's first listen is the OS asking for that rule. Allow writes TCP and UDP, any port, any remote; Cancel or close writes two block rules that override the peer allow and stop the phone. The tightest rule, if one is used, is program, TCP 8810, the phone's exact address and the VPN adapter, covered in [Firewall and the relay](firewall.md). Delete either prompt set with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated.
+No inbound firewall rule is needed for the private address (the tight rule in [Firewall and the relay](firewall.md) is the optional administrator-owned exception). The listener is on the private address and loopback only, never the internet; the VPN client's inbound rule already allows the private path. A Windows firewall prompt on the relay's first listen is the OS asking for that rule. Allow writes TCP and UDP, any port, any remote; Cancel or close writes two block rules that override the peer allow and stop the phone. The tightest rule, if one is used, is program, TCP 8810, the phone's exact address and the VPN adapter, covered in [Firewall and the relay](firewall.md).
+Delete either prompt set with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated.
 
 The TLS terminator refuses to start: certificates must be enabled for the private DNS name, and the terminator must be enabled for the node. A failed certificate request confirms it is off.
 

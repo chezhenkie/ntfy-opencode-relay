@@ -1,6 +1,7 @@
 # Firewall and the relay
 
-The relay opens one inbound path: the edge binds the active direct profile's interface address on the profile port and forwards to the loopback front; a proxy profile opens no interface listener. The default deployment is VPN-only: the active VPN profile is the only inbound path, and the local network is dropped for hardening; a LAN direct profile is off by default. Any private VPN that gives the host an address or a forwarder works; a mesh is not required. The project writes no firewall rule and a switch never elevates. This chapter covers the Windows prompt, the tightest rule a user can add on Windows or Linux, and what each choice exposes. The design record is [specsheet 13](specsheet/13-network-vpn-switching.md); auth is [specsheet 11](specsheet/11-auth-bootstrap.md); the host firewall standard is [specsheet 14](specsheet/14-security-firewall.md).
+On a native root the relay opens one inbound path: the edge binds the active direct profile's interface address on the profile port and forwards to the loopback front; a proxy profile opens no interface listener. On a container root the relay opens none: there is no front or edge, the Docker publish is the host listener, and the prompt and tight rule below (program `ntfy-relay.exe`) do not apply to it. The default deployment is VPN-only: the active VPN profile is the only inbound path, and the local network is dropped for hardening; a LAN direct profile is off by default. Any private VPN that gives the host an address or a forwarder works; a mesh is not required.
+The project writes no firewall rule and a switch never elevates. This chapter covers the Windows prompt, the tightest rule a user can add on Windows or Linux, and what each choice exposes. The design record is [specsheet 13](specsheet/13-network-vpn-switching.md); auth is [specsheet 11](specsheet/11-auth-bootstrap.md); the host firewall standard is [specsheet 14](specsheet/14-security-firewall.md).
 
 ## The host side and the rule
 
@@ -65,7 +66,7 @@ Get-NetFirewallRule -DisplayName "ntfy-relay-mesh" | Get-NetFirewallAddressFilte
 Get-NetFirewallRule -DisplayName "ntfy-relay-mesh" | Get-NetFirewallInterfaceFilter
 ```
 
-The rule is expected to suppress the OS prompt for the same exe path and adapter on the next bind. If the prompt still appears, do not Allow it, which writes the wide TCP and UDP rules, and do not Cancel it, which writes the block rules; close it and delete the block set, then report the case. The rule persists across reboots; remove it with `Remove-NetFirewallRule -DisplayName "ntfy-relay-mesh"` in an elevated shell.
+The rule is expected to suppress the OS prompt for the same exe path and adapter on the next bind. If the prompt still appears, leave it unanswered. Do not Allow it, which writes the wide TCP and UDP rules, and do not Cancel or close it, which writes the block rules; if it was already answered that way, delete the block set (The no-rule path below) and report the case. The rule persists across reboots; remove it with `Remove-NetFirewallRule -DisplayName "ntfy-relay-mesh"` in an elevated shell.
 
 ### Linux
 

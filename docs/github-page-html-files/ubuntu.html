@@ -335,7 +335,7 @@ tar xzf ntfy-relay-0.7.9-x86_64-linux-gnu.tar.gz
 <p>Create the network record, then the token:</p>
 <pre><code class="language-bash">~/.local/share/ntfy-relay/ntfy-deploy init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;
 ~/.local/share/ntfy-relay/ntfy-auth apply</code></pre>
-<p><code>init</code> writes <code>ntfy-deploy.json</code> once and prints the apply step. <code>tailscale</code> writes a proxy profile with the HTTPS URL and the loopback front target; <code>nord</code> and <code>lan</code> find the interface that owns the address and write a direct profile. <code>ntfy-auth apply</code> creates the <code>phone</code> user, its <code>*</code> read-write row, and the token file; the relay attaches the token within a second.</p>
+<p><code>init</code> writes <code>ntfy-deploy.json</code> once and prints the apply step. <code>tailscale</code> writes a proxy profile with the HTTPS URL and the loopback front target; <code>nord</code> and <code>lan</code> find the interface that owns the address and write a direct profile. Direct modes are native-root modes: a container root refuses a direct profile with exit 2 (section 3.2). <code>ntfy-auth apply</code> creates the <code>phone</code> user, its <code>*</code> read-write row, and the token file; the relay attaches the token within a second.</p>
 <p>Check:</p>
 <pre><code class="language-bash">~/.local/share/ntfy-relay/ntfy-deploy apply
 ~/.local/share/ntfy-relay/ntfy-deploy status

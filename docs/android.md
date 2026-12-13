@@ -15,7 +15,7 @@ The F-Droid app shows a banner: "Switching to WebSockets is the recommended way 
 
 Both are instant delivery to your server. Neither uses FCM. The banner is only about transport, not about push providers.
 
-The server sits behind a TLS terminator, which passes WebSocket upgrades without extra config. If the terminator changes later, it must forward the Upgrade and Connection headers.
+On a proxy profile the server sits behind the VPN client's forwarder or an external TLS terminator, which passes WebSocket upgrades without extra config. If the terminator changes later, it must forward the Upgrade and Connection headers. A direct profile has no terminator.
 
 ## 6.2 Why WebSockets usually save battery
 

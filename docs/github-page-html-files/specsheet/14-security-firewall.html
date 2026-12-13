@@ -332,12 +332,12 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">2</span>Boundary</h2>
 <div class="rule"></div>
-<p>The application never writes, requests or depends on a host firewall rule. It binds one unprivileged listener per current address of the active direct interface and keeps the front on loopback; a proxy profile opens no interface listener. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project&#39;s standard is no rule.</p>
+<p>The application never writes, requests or depends on a host firewall rule. On a native root it binds one unprivileged listener per current address of the active direct interface and keeps the front on loopback; a proxy profile opens no interface listener. On a container root the relay binds no interface address at all: there is no front and no edge, the Docker publish is the host listener, and neither the Windows prompt for <code>ntfy-relay.exe</code> nor the tight rule below (program <code>ntfy-relay.exe</code>) applies to it. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project&#39;s standard is no rule.</p>
 <p>The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter <code>docs/firewall.md</code> carries the commands; this spec fixes the rule fields and the boundary.</p>
 <h2><span class="num">3</span>Responsibilities</h2>
 <div class="rule"></div>
 <ul>
-<li>Project: binds the active direct address and the loopback front; writes no firewall rule, requests none, depends on none and never elevates. It does not test or support a host firewall configuration.</li>
+<li>Project (native root): binds the active direct address and the loopback front; writes no firewall rule, requests none, depends on none and never elevates. It does not test or support a host firewall configuration. On a container root it binds nothing; see Boundary.</li>
 <li>VPN client: owns the interface, address, peer allowance or forwarder. Its allowance is the path; the OS prompt is separate.</li>
 <li>Administrator: answers the OS prompt, creates the optional tight rule, updates its source and adapter, and removes a prompt-created set. The project never applies it.</li>
 <li>OS firewall: raises the prompt when a program listens with no rule; filters by the rules.</li>
@@ -356,7 +356,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>If a rule is used, it carries all of these fields and nothing else:</p>
 <ul>
 <li>inbound, action allow, enabled;</li>
-<li>program the installed relay executable, never a shell or a helper;</li>
+<li>program the installed relay executable, never a shell or a helper (native roots; a container root has no relay listener for this rule to name);</li>
 <li>protocol TCP only; no UDP;</li>
 <li>local port <code>&lt;port&gt;</code>, the profile port; no range and no any;</li>
 <li>remote source the phone&#39;s exact private address, a <code>/32</code> or <code>/128</code>; no subnet unless the address cannot be pinned;</li>
@@ -373,7 +373,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Direct LAN: the OS blocks inbound by default on a Public profile. With an allow rule, every LAN peer that can reach the host is admitted to the token-gated port while the LAN profile is active, with or without the VPN. That is the exposure the rule buys; the default record is VPN-only, the LAN profile is opt-in, and a proxy profile is the guaranteed path.</li>
 <li>Proxy: no interface listener; the client&#39;s forwarder owns the private path and its own allowance; the relay stays on loopback.</li>
 <li>Loopback: the OS does not filter it; local users on the host can reach the front.</li>
-<li>No public exposure, no wildcard bind, no port forward, no internet-facing direct listener.</li>
+<li>No public exposure, no wildcard bind by a relay socket, no port forward, no internet-facing direct listener. The Windows container publish form (spec 10) is the one named exception to the wildcard wording; it is a Docker publish, not a relay bind.</li>
 </ul>
 <h2><span class="num">7</span>Threat model</h2>
 <div class="rule"></div>

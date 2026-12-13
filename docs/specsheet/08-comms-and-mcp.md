@@ -11,7 +11,7 @@
 | Interface | Where | Direction |
 |---|---|---|
 | REST | ntfy server: `POST /<topic>` to publish, `PUT` for files, `GET /v1/health` | relay to ntfy |
-| REST | OpenCode server: `POST /api/session` to create, `/api/session/<id>/prompt`, `GET /api/session/<id>/permission` (pending list), `/api/session/<id>/permission/<pid>/reply`, `DELETE /api/session/<id>/form/<fid>`, `/api/session/<id>/compact`, `GET /api/skill` | relay to OpenCode |
+| REST | OpenCode server: `POST /api/session` to create, `/api/session/<id>/prompt`, `GET /api/session/<id>/permission` (client method only; the live reply path does not read the pending list), `/api/session/<id>/permission/<pid>/reply`, `DELETE /api/session/<id>/form/<fid>`, `/api/session/<id>/compact`, `GET /api/skill` | relay to OpenCode |
 | REST | OpenCode server reads: `GET /api/project`, `GET /api/session?project=...`, `GET /api/session/<id>`, `GET /api/session/active`, `GET /api/session/<id>/message` | relay to OpenCode |
 | Loopback control endpoint | `127.0.0.1:<port>` `/v1/...` (16 paths, spec 12) with the endpoint bearer | manager to relay |
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |

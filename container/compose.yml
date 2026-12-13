@@ -15,8 +15,8 @@ services:
     security_opt:
       - no-new-privileges
     restart: unless-stopped
-    # The proxy route expects loopback; a LAN deployment sets NTFY_BIND to a
-    # private address, which is outside the proxy rule.
+    # Manual server-only path. Deploy-managed roots are published by
+    # ntfy-deploy apply, whose Windows form differs; keep the bind loopback.
     ports:
       - "${NTFY_BIND:-127.0.0.1}:${NTFY_PORT:-8810}:8080"
     tmpfs:

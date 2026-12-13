@@ -453,7 +453,7 @@ localhost/ntfy:latest   85 MB</code></pre>
 <pre><code class="language-powershell">docker run -d --name ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=json-file --log-opt max-size=10m -p 8810:8080 -v ntfy-cache:/var/cache/ntfy -e NTFY_BASE_URL=https://ntfy.example.ts.net -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
 docker ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;</code></pre>
 <pre><code>ntfy Up Less than a second (healthy) 0.0.0.0:8810-&gt;8080/tcp</code></pre>
-<p>The named volume <code>ntfy-cache</code> survives container replacement. <code>--read-only</code> is safe because the process writes only under <code>/var/cache/ntfy</code>; <code>/tmp</code> is a tmpfs. The process listens on 8080, so <code>--cap-drop=ALL</code> removes no needed capability.</p>
+<p>The named volume <code>ntfy-cache</code> survives container replacement. <code>--read-only</code> is safe because the process writes only under <code>/var/cache/ntfy</code>; <code>/tmp</code> is a tmpfs. The process listens on 8080, so <code>--cap-drop=ALL</code> removes no needed capability. The <code>-p 8810:8080</code> form above is the Windows publish form <code>ntfy-deploy</code> uses: no host IP is written, Docker Desktop presents the publish, and the host and a terminator in front reach it at <code>[::1]:8810</code>. On Linux deploy publishes <code>127.0.0.1:8810:8080</code> literally (section 3.2 of the Ubuntu chapter).</p>
 <h2><span class="num">6</span>2.6 Verify locally</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">$token = &quot;tk_...&quot;   # user token, see section 7.2

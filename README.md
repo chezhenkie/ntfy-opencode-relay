@@ -67,7 +67,7 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 ## *requirements*
 
 - A host for the ntfy server: the pinned native binary (the install default) or a container under Docker. `ntfy-deploy install` places the native binary and starts the relay; the container backend keeps its own compose or `apply` step
-- A private VPN from phone to host; a peer-to-peer mesh is not required. A direct profile gives the host an interface address; the tested Tailscale proxy profile adds TLS on 443 through the VPN client's forwarder, and a generic proxy profile accepts an http or https URL on its named or default port. A direct profile serves plain HTTP on 8810 on an interface address inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
+- A private VPN from phone to host; a peer-to-peer mesh is not required. A direct profile gives the host an interface address; the tested Tailscale proxy profile adds TLS on 443 through the VPN client's forwarder, and a generic proxy profile accepts an http or https URL on its named or default port. A direct profile serves plain HTTP on 8810 on an interface address inside the private network; direct profiles are native-root profiles, and deploy refuses a direct profile on a container root with exit 2. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
 - The default network setup is VPN-only: the relay binds the active VPN profile and the local network is dropped for hardening. A LAN direct profile is off by default.
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
@@ -101,7 +101,8 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 ## *everyday operations*
 
-`ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The default and live record is VPN-only; the LAN profile is opt-in. The relay keeps running with the same pid and token. A direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation. The record and the two kinds are defined in [specsheet 13](docs/specsheet/13-network-vpn-switching.md). `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
+`ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The default and live record is VPN-only; the LAN profile is opt-in. The relay keeps running with the same pid and token. On a native root a direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. On a container root there is no front or edge: the Docker publish is the host listener, the profile is proxy-only, and a terminator or forwarder in front targets the published port. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation.
+The record and the two kinds are defined in [specsheet 13](docs/specsheet/13-network-vpn-switching.md). `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
 The one-page check, start and stop guide for the relay, its native child and the container is [docs/startup.md](docs/startup.md).
 

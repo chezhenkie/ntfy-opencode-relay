@@ -80,7 +80,7 @@ Then run `ntfy-auth` from the relay root, which is not on `PATH` by default:
 ```
 
 The proxy mode serves `https://<your name>` through a TLS terminator on 443 to the
-front on a native root or the container's loopback port; the LAN mode serves plain HTTP on 8810; the phone
+front on a native root or the container's published port; the LAN mode (native root) serves plain HTTP on 8810; the phone
 subscribes to the project folders as topics. See `docs/specsheet/10-deploy-mode.md` and `docs/operations.md`.
 
 ## Phone

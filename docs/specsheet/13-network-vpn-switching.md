@@ -12,18 +12,20 @@ This standard applies to any application that runs on a host whose network chang
 
 ## The one rule
 
-The application never owns the host network. It does not write routes, portproxy rows, firewall rules, scheduled tasks, services, registry entries, DNS records or network scripts, and it never requires elevation (Administrator or sudo) to switch networks. The VPN client owns reachability. The project owns its profile record and its own sockets, nothing else.
+The application never owns the host network. A switch or apply writes no routes, portproxy rows, firewall rules, DNS records or network scripts, and never requires elevation (Administrator or sudo) to switch networks. Install is the one exception for install state only: the installer writes the one startup entry and, on Windows, the root variable (spec 10, Installer); it writes no network state. The VPN client owns reachability. The project owns its profile record and its own sockets, nothing else.
 
 The old pattern is retired on every platform: no portproxy row, no `netsh` or `iptables` call, no host firewall rule, no repair task and no elevated apply. There is no fallback to it.
 
 ## Layers
 
-- Application or service: the workload. It binds loopback only. It does not read VPN state, does not know VPN brands and does not restart for a network change.
+- Application or service: the workload. On a native-shaped root it binds loopback only, and the relay and front do not restart for a network change (the ntfy child restarts only when its base URL changes). On a container root it binds inside the container only; see the container branch below. It does not read VPN state and does not know VPN brands.
 - Proxy or edge: the only network-facing component. For a direct profile it binds the active interface address and forwards to the application loopback. For a proxy profile it opens no public listener; the VPN client forwards to the loopback. It reads the interface table and binds an unprivileged socket, nothing else.
 - Framework or control: owns the profile record, selects the active profile, reports health and prints the URL. It does not touch the OS network.
 - VPN client: owns the interface, the address, the firewall allowance and any forwarder. The project does not configure or repair it.
 
 The application can be replaced without changing the record; the framework can change profiles without changing the application. That separation is the point.
+
+Container-root branch: the workload is a container listening inside the container (ntfy on 8080 in this repository). No relay front or edge process exists on a container root, and no relay socket binds the host. The Docker publish is the host listener: Linux publishes `127.0.0.1:<port>:8080` literally; Windows publishes `<port>:8080` with no host IP and the host reaches it at `[::1]:<port>`. A proxy profile's forwarder or terminator in front of the container targets that published port. A direct profile cannot work there because no edge process exists to bind the interface; deploy refuses it with exit 2 and offers no fallback process to add.
 
 ## Profile record
 
@@ -59,7 +61,7 @@ One file, owned by the framework:
 - `kind` is `direct` or `proxy`.
 - `interface` is the operating system's interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.
 - `url` is the public URL for a proxy profile. A direct profile derives `http://<interface-address>:<port>` when it binds.
-- The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders. A proxy `target` must equal the loopback front listener; the example shows the Linux form `127.0.0.1:8810`, and the Windows form is `[::1]:8810`.
+- The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders. A proxy `target` names the loopback listener the forwarder reaches. On a native root it must equal the configured front listener exactly; the configured front may be either loopback family, and `[::1]:8810` on Windows and `127.0.0.1:8810` on Linux are the shipped defaults. On a container root it must be the platform loopback address (`[::1]` on Windows, `127.0.0.1` on Linux) on the target's own port, naming the Docker publish.
 
 ## Exposure kinds
 
@@ -82,7 +84,7 @@ The VPN client terminates the public connection and forwards to the front's loop
 
 ## Switching
 
-A switch writes the active profile in the record; the edge reads it and rebinds. The relay process and the front do not restart; the ntfy child restarts when the base URL changes.
+A switch writes the active profile in the record; the edge reads it and rebinds. The relay process and the front do not restart. On a native root the ntfy child restarts when the base URL changes. On a container root there is no child and no edge: `mode` writes `active` then applies, and apply recreates the container with the new env values when they differ.
 
 A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; a switch writes the profile, and the edge binds the active profile's interface when it is direct. If more than one interface is up, the active profile still decides. There is no guessing and no silent fallback.
 
@@ -111,14 +113,14 @@ A client that provides a forwarder uses `proxy`. A client that gives the host an
 ## Anti-patterns
 
 - Host route or firewall tools: `netsh interface portproxy`, `New-NetFirewallRule`, `iptables`, `nft`, `ufw`, `firewall-cmd`, route or DNS writes.
-- Scheduled tasks, systemd units or cron jobs, services, watchdogs, VBS or shell launchers and repair scripts for the network.
+- Scheduled tasks, systemd units or cron jobs, services, watchdogs, VBS or shell launchers and repair scripts for the network. The installer's one startup entry at install time is install state, not a network switch (see The one rule).
 - Elevation (Administrator or sudo) for a switch or a repair.
 - VPN brand detection in the application, the core or the proxy.
 - Storing IP addresses instead of interface names.
-- Writing the VPN address into the application config.
-- Binding `0.0.0.0` or a wildcard interface.
+- Writing the VPN address as a stored address into the record. The record stores the interface name; the generated native `server.yml` `base-url` holding the current address is required and is rewritten by the relay, not stored in the record.
+- Binding `0.0.0.0` or a wildcard interface from a relay socket. The one exception is the container publish form in Layers: Windows publishes with no host IP because Docker Desktop presents it that way, and loopback reachability there rests on Docker Desktop.
 - Silent fallback, dual config or a second path.
-- Restarting the application for a network change.
+- Restarting the relay or front for a network change. The ntfy child restarts on a native root, and the container is recreated on a container root, only when the base URL changes.
 
 ## Review checklist
 

@@ -323,7 +323,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>5. TLS front listener and firewall rules</h1>
   </header>
   <main>
-<p>The walkthrough applies a TLS terminator on the host that proxies to the relay front on loopback. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. On a native root the terminator reaches the relay front; on a container root it reaches the published loopback binding through IPv6 loopback on Windows or plain loopback on Linux.</p>
+<p>The walkthrough applies an external TLS terminator on the host. Any terminator that presents a certificate the phone trusts applies; the project does no TLS termination. On a native root the terminator proxies to the relay front on loopback. On a container root there is no front: the terminator reaches the Docker publish, at <code>[::1]:&lt;port&gt;</code> on Windows (deploy publishes <code>&lt;port&gt;:8080</code> with no host IP under Docker Desktop) or <code>127.0.0.1:&lt;port&gt;</code> on Linux.</p>
 <h2><span class="num">1</span>5.1 What the switch changes</h2>
 <div class="rule"></div>
 <p>Before, on a direct profile:</p>
@@ -332,7 +332,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>After, on a proxy profile:</p>
 <pre><code>client -&gt; https://&lt;name&gt; (443)
        -&gt; VPN client forwarder or TLS terminator
-       -&gt; http://127.0.0.1:8810 (relay front) -&gt; 127.0.0.1:8811</code></pre>
+       -&gt; http://[::1]:8810 on Windows, http://127.0.0.1:8810 on Linux (relay front) -&gt; 127.0.0.1:8811</code></pre>
 <p>Consequences:</p>
 <ul>
 <li>The URL loses the port: <code>https://&lt;name&gt;</code>.</li>
@@ -386,9 +386,10 @@ ntfy-deploy status</code></pre>
     }
   ]
 }</code></pre>
-<p>The target is the actual loopback front: <code>[::1]:8810</code> on a Windows native root, <code>127.0.0.1:8810</code> on Linux, and <code>[::1]:8810</code> on a Windows container root. The record must match the listener; on a native root <code>init</code> reads it from <code>ntfy-relay.json</code>, and a container root uses the platform loopback default.</p>
-<p>The auth keys from <a href="operations.html#72-auth-and-tokens">operations 7.2</a> stay unchanged. The terminator ends TLS, so the proxy <code>url</code> is the HTTPS name. On a container root <code>behind-proxy</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets; without it, rate limiting and logs see the forwarder&#39;s address. A native root keeps <code>behind-proxy: false</code>: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front&#39;s loopback address. The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.</p>
-<p><code>ntfy.server</code> may carry a reverse-proxy path prefix, for example <code>https://host/notify/</code>. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use <code>/&lt;topic&gt;</code> under the same prefix, which must be preserved.</p>
+<p>The target is the actual loopback listener: on a native root, the configured front (shipped defaults <code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux; <code>init</code> reads it from <code>ntfy-relay.json</code>); on a container root, the Docker publish at the platform loopback address, <code>[::1]:&lt;port&gt;</code> on Windows and <code>127.0.0.1:&lt;port&gt;</code> on Linux. The record must match that listener.</p>
+<p>The auth keys from <a href="operations.html#72-auth-and-tokens">operations 7.2</a> stay unchanged. The terminator ends TLS, so the proxy <code>url</code> is the HTTPS name. On a container root deploy forces <code>NTFY_BEHIND_PROXY=true</code> at creation, and <code>behind-proxy</code> makes ntfy read the <code>X-Forwarded-For</code> header the terminator sets; without that header, rate limiting and logs see the forwarder&#39;s address. The forced <code>true</code> is therefore correct only when the forwarder sets the header. A native root keeps <code>behind-proxy: false</code>: the terminator reaches the front, and the front forwards bytes without adding a header, so logs see the front&#39;s loopback address.</p>
+<p>The loopback visitor exemption keeps rate limiting out of the native path; the front enforces its own connection cap.</p>
+<p><code>ntfy.server</code> in <code>ntfy-relay.json</code> may carry a reverse-proxy path prefix, for example <code>https://host/notify/</code>. That is relay configuration only: a profile <code>url</code> and a container <code>NTFY_BASE_URL</code> name a host and no path, and deploy rejects a path there. Turn text is published as a JSON POST to the base URL with the topic in the body, so the proxy must route the bare prefix; acks and files use <code>/&lt;topic&gt;</code> under the same prefix, which must be preserved.</p>
 <p>A container root is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. A native root rewrites <code>native/data/server.yml</code> with the base URL, keeps <code>behind-proxy: false</code>, and restarts only the ntfy child; the relay keeps running.</p>
 <h2><span class="num">5</span>5.5 Remove an old VPN-facing portproxy</h2>
 <div class="rule"></div>
@@ -411,7 +412,7 @@ netsh interface portproxy show all</code></pre>
 <pre><code class="language-powershell">Get-NetTCPConnection -LocalPort 8810 -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess
 Get-NetTCPConnection -LocalPort 443 -State Listen
 Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory</code></pre>
-<p>Expected: a loopback listener on 8810, a 443 listener on the private address only, and the private interface in the Private profile. If the interface flips to Public, the client&#39;s allowance can stop matching; set it back to Private.</p>
+<p>Expected on a native root: a loopback listener on 8810. On a container root: the Docker publish on the profile port (Linux <code>127.0.0.1:8810-&gt;8080</code>; Windows shows the no-host-IP publish form and the host reaches it at <code>[::1]:8810</code>). In both shapes: a 443 listener on the private address only, and the private interface in the Private profile. If the interface flips to Public, the client&#39;s allowance can stop matching; set it back to Private.</p>
 <h2><span class="num">7</span>5.7 Verification checklist</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">curl.exe -sS https://&lt;name&gt;/v1/health
@@ -424,11 +425,11 @@ https publish http=200</code></pre>
 <p>Phone: change the server URL to <code>https://&lt;name&gt;</code>, no port. The app reconnects with <code>wss://</code>. Publish again with the app backgrounded.</p>
 <h2><span class="num">8</span>5.8 Rollback</h2>
 <div class="rule"></div>
-<p>Switch back to the direct profile:</p>
+<p>On a native root, switch back to the direct profile:</p>
 <pre><code class="language-powershell">ntfy-deploy mode nord</code></pre>
 <p>Or switch to the local network:</p>
 <pre><code class="language-powershell">ntfy-deploy mode lan</code></pre>
-<p>The record&#39;s <code>active</code> changes; the edge closes the loopback-only path and binds the direct interface address. The relay pid and the token do not change. There is no portproxy to restore and no elevated step.</p>
+<p>The record&#39;s <code>active</code> changes; the edge closes the loopback-only path and binds the direct interface address. The relay pid and the token do not change. There is no portproxy to restore and no elevated step. A container root has no direct profile to roll back to: selecting one is refused by deploy with exit 2 after <code>mode</code> has already written <code>active</code>, so select a proxy profile again to recover.</p>
 <h2><span class="num">9</span>5.9 Expected end state</h2>
 <div class="rule"></div>
 <ul>

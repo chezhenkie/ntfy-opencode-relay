@@ -335,7 +335,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Google</td><td>No</td><td>No</td></tr>
 </tbody></table>
 <p>Both are instant delivery to your server. Neither uses FCM. The banner is only about transport, not about push providers.</p>
-<p>The server sits behind a TLS terminator, which passes WebSocket upgrades without extra config. If the terminator changes later, it must forward the Upgrade and Connection headers.</p>
+<p>On a proxy profile the server sits behind the VPN client&#39;s forwarder or an external TLS terminator, which passes WebSocket upgrades without extra config. If the terminator changes later, it must forward the Upgrade and Connection headers. A direct profile has no terminator.</p>
 <h2><span class="num">2</span>6.2 Why WebSockets usually save battery</h2>
 <div class="rule"></div>
 <ul>

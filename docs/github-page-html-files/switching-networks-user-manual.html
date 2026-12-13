@@ -332,6 +332,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>A <code>proxy</code> profile opens no public listener. The VPN client forwards its public name to the loopback front. The edge stays on loopback.</li>
 </ul>
 <p>The relay process and the front are not restarted. ntfy reloads its base URL so attachment links follow the phone-facing address; that is a short child restart, not a switch of the relay.</p>
+<p>Scope: sections 1 and 4 to 10 describe a native root, which has an edge, a front and an ntfy child. A container root is proxy-only: it has no front, no edge and no child, the Docker publish is the host listener, and a direct profile is refused by deploy with exit 2. Because <code>mode</code> writes <code>active</code> before apply validates, a refused direct switch leaves <code>active</code> naming the direct profile; select a proxy profile again to recover. On a container root a switch recreates the container through apply when the env values differ.</p>
 <table><thead><tr><th></th><th>proxy</th><th>direct VPN</th><th>direct LAN</th></tr></thead><tbody>
 <tr><td>record kind</td><td><code>proxy</code></td><td><code>direct</code></td><td><code>direct</code></td></tr>
 <tr><td>record holds</td><td>public URL, loopback target</td><td>interface name, port</td><td>interface name, port</td></tr>
@@ -376,7 +377,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     }
   ]
 }</code></pre>
-<p><code>active</code> is the only field a switch changes. The target of a proxy profile is the front&#39;s loopback listener (<code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux); the forwarder configured in the VPN client points there.</p>
+<p><code>active</code> is the only field a switch changes. The target of a proxy profile is the loopback listener the forwarder reaches: the configured front on a native root (shipped defaults <code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux), or the Docker publish at the platform loopback address on a container root. The forwarder configured in the VPN client points there.</p>
 <h2><span class="num">4</span>4. Switch with the menu</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode</code></pre>
@@ -430,7 +431,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <p>On a proxy path the app reconnects over <code>wss://</code>; on a direct path it uses <code>ws://</code> inside the private network. Send one message from the phone and answer it from the desktop to prove both directions.</p>
 <h3>The Windows firewall prompt</h3>
 <p>This is not an inbound rule from the internet. The edge listens only on the private network&#39;s interface address and on loopback; the host has no public address and no port forward, so no internet host can reach the port.</p>
-<p>The first time the edge binds a direct interface address, Windows may still show &quot;Windows Defender Firewall has blocked some features of this app&quot;. The answer is written as rules for <code>ntfy-relay.exe</code>: Allow writes a per-program allow, and Cancel or close writes a block rule. A block rule overrides the VPN client&#39;s peer allowance, so the phone stops reaching the host even though the listener and <code>ntfy-deploy status</code> still answer. The project writes neither, and a switch never does.</p>
+<p>The first time the edge binds a direct interface address, Windows may still show &quot;Windows Defender Firewall has blocked some features of this app&quot;. The answer is written as rules for <code>ntfy-relay.exe</code>: Allow writes TCP and UDP allow rules for any local port and any remote address on the checked profiles, and Cancel or close writes block rules with the same scope. A block rule overrides the VPN client&#39;s peer allowance, so the phone stops reaching the host even though the listener and <code>ntfy-deploy status</code> still answer. The project writes neither, and a switch never does.</p>
 <p>Windows asks whenever a program listens on an address other than loopback and no rule names that program. The private network owns the allowance: Nord Meshnet writes an inbound allow for its peer addresses that names no program, so the phone reaches the listener with no relay rule. Leaving the prompt unanswered writes nothing and the listener serves; a phone message was accepted with every <code>ntfy-relay.exe</code> rule removed.</p>
 <p>Delete either set in an elevated shell and send one phone message to confirm the route:</p>
 <pre><code class="language-powershell">netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;
@@ -459,7 +460,7 @@ netsh interface portproxy show all</code></pre>
 <tr><td><code>forwarder: &lt;name&gt;:&lt;port&gt; unreachable</code></td><td>the VPN client&#39;s forwarder or TLS terminator is not running</td><td>start the forwarder; <code>ntfy-deploy</code> does not configure it</td></tr>
 <tr><td><code>status</code> exits 3, health answers</td><td>the listener is up but the app is not healthy</td><td>read the relay log and the ntfy child log</td></tr>
 <tr><td>Windows asks to allow <code>ntfy-relay.exe</code></td><td>the OS asks for a per-program rule on the first direct bind, not an internet rule</td><td>leave it unanswered, or delete either set; closing it writes a Block rule that cuts the phone path (section 7, <a href="firewall.html">Firewall and the relay</a>)</td></tr>
-<tr><td><code>health: 503 (asleep)</code></td><td>the relay stopped the ntfy child after its idle window; the relay and front stay up</td><td>send one phone message or publish; an authenticated write wakes the child</td></tr>
+<tr><td><code>health: 503 (asleep)</code> (native root)</td><td>the relay stopped the ntfy child after its idle window; the relay and front stay up</td><td>send one phone message or publish; an authenticated write wakes the child</td></tr>
 <tr><td>the phone cannot connect, status is ok</td><td>phone URL or its network</td><td>set the URL the switch printed; check the phone is on the same private network</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td>the phone base URL does not match the current profile</td><td>switch to the profile the phone uses; links follow the base URL</td></tr>
 </tbody></table>

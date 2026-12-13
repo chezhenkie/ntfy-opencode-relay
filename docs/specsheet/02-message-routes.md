@@ -23,7 +23,7 @@ Nothing connects the phone to the agent directly. The agent runs inside the Open
 | Name | What it is |
 | --- | --- |
 | Android app | ntfy client on the phone. Publishes to the topic, and holds a live subscription to it. |
-| TLS terminator | Proxy-mode HTTPS front door on the host. Terminates TLS with the private certificate and forwards to the relay front on a native root, or to the container. The vpn and lan modes have no terminator. |
+| TLS terminator | External component, proxy profiles only. Terminates TLS with a certificate the phone trusts and forwards to the relay front on a native root, or to the container's published port on a container root. The project does no TLS termination; vpn and lan direct modes have no terminator. |
 | ntfy server | The broker. On the live native root it is the relay-owned child on `127.0.0.1:8811` behind the front on 8810; the container backend runs it on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber. |
 | Relay | Our code, inbound and outbound. The Rust `app` crate is live; the Node relay was deleted in 0.8.0. |
 | Plugin | Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path. |
@@ -39,7 +39,7 @@ INBOUND
 [Android app]
      |  publish text or file, phone token
      v
-[TLS terminator]        proxy profile: terminates TLS, forwards to the front or the container
+[TLS terminator]        proxy profile only (external): terminates TLS, forwards to the front or the container publish
      |
      v
 [ntfy server]            broker, keeps history, fans out
@@ -55,7 +55,7 @@ INBOUND
 
 Walk through it:
 
-1. In proxy mode the app publishes over HTTPS with the `phone` token, and the request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container. In vpn and lan mode the app posts over plain HTTP on 8810 inside the private network to the relay edge on the interface address (native root; a container root refuses a direct profile and uses a proxy profile).
+1. In proxy mode the app publishes over HTTPS with the `phone` token, and the request enters through the TLS terminator, which terminates TLS and forwards it to the relay front on a native root, or to the container. In vpn and lan mode the app posts over plain HTTP on 8810 inside the private network to the relay edge on the interface address (native root; on a container root `ntfy-deploy` refuses a direct profile because no edge exists there, and the container uses a proxy profile).
 2. The ntfy server stores the message in the topic and fans it out to every subscriber of that topic.
 3. The relay is one of those subscribers. It holds a single subscription for all its project topics, skips messages tagged `oc-out`, skips messages outside the replay window, and skips ids it has already handled.
 4. An attachment is written to `<project>\.ntfy-inbox\<unix>-<name>` and passed to the session as a `file:///` URI.
@@ -72,7 +72,7 @@ Rules:
 - The parser is a module, not a handler: `rust\crates\inbound\src\control` in the live path. It owns prefix stripping, verb matching and argument checking only; effects are injected handlers. The Rust relay loads no Node runtime.
 - Handlers call a harness adapter, never a harness API directly. The adapter interface is the `SessionApi` trait: `capabilities`, `create_session`, `list_sessions`, `session_signals`, `skills`, `prompt`, `compact`. OpenCode is the only adapter implemented now; the interface stays capability-based so pi and omp can be added later without touching the parser or the schema. The control module names no harness; the config still requires `adapter.name: opencode` today.
 - A message is a command when its first token after a configured prefix is a configured verb, and the action is enabled. Default prefixes are `/` and `hey relay`, case-insensitive.
-- Any other text stays a prompt, including unknown slash text. This keeps the verified `/usr/bin/env is missing` case working. `@` is never a prefix; it stays prompt text and the agent resolves it.
+- Any other text stays a prompt, including unknown slash text. This keeps the verified `/usr/bin/env is missing` case working. `@` is not a command prefix. The relay resolves `@skill-id` mentions itself; an unknown id stays prompt text.
 - A message that starts with `hey relay` but matches no verb gets one `unknown action` ack and is not prompted. The phrase is an explicit call to the relay.
 - Actions are keyed by the verb. Each has `handler`, optional `aliases`, optional `arg` (the argument label the handler validates), optional `requires`, optional `confirm`, `ack`, and optional `target`, `cooldownMs`, `enabled`. The remainder after the verb is one argument string. No pattern language, no slots.
 - Each action may declare `requires`, an array of adapter capabilities (`session.create`, `session.list`, `session.pin`, `session.auto`, `prompt`; the pin and auto capabilities gate target selection and clearing). At load the relay checks every enabled action. An action with an unmet requirement is disabled, logged once, and answers with one error ack naming the missing capability; the rest of the table keeps working. This is how the same schema runs on a harness that cannot create sessions.
@@ -138,7 +138,7 @@ OUTBOUND
      |
      |  push to every subscriber
      v
-[TLS terminator]        HTTPS front door
+[TLS terminator]        proxy profile only (external): HTTPS front door
      |
      v
 [Android app]            shows above the subscription list
@@ -167,7 +167,7 @@ The plan replaces both components with one Rust app that owns the subscription t
 ```
 AFTER THE MERGE, INBOUND
 
-[Android app] -> [TLS terminator] -> [ntfy server]
+[Android app] -> [TLS terminator, proxy only] -> [ntfy server]
                                           ^
                                           |  subscribe, filter, dedupe
                                           |
@@ -191,7 +191,7 @@ AFTER THE MERGE, OUTBOUND
                     |
                     |  publish, tag oc-out, link-safe
                     v
-               [ntfy server] -> [TLS terminator] -> [Android app]
+               [ntfy server] -> [TLS terminator, proxy only] -> [Android app]
 ```
 
 What changed at 0.5.0:

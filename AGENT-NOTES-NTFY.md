@@ -4,7 +4,7 @@ Status: current decision record for the relay, the native backend, the two insta
 The manager side of the contract is the bridge project's split specsheet, `foton-api-bridge-proj/docs/specsheet/02-service-definitions.md`, `05-relay.md` and `10-relay-control-line.md`. This file is the sync copy for sibling agents. The public repository is https://github.com/chezhenkie/ntfy-opencode-relay.
 
 ntfy-opencode-relay is a self-hosted ntfy relay for OpenCode on Windows and Linux. One Rust daemon holds the only ntfy token, publishes every assistant turn and requested file to the phone, and turns phone text, files and commands into prompts, permission replies and form answers in the target session; the same binary serves `ntfy-relay mcp` for file sends.
-The phone is the F-Droid client, ntfy runs on the host, native or in the optional container, behind a loopback front, and the active network profile selects the direct listeners or the VPN client's forwarder.
+The phone is the F-Droid client, ntfy runs on the host, native behind the loopback front or in the optional container behind its Docker publish, and the active network profile selects the direct listeners (native only) or the VPN client's forwarder.
 
 ## Repository
 
@@ -16,7 +16,7 @@ Tracked files carry no machine-specific address, host name, user path or token; 
 
 The relay is one Rust binary with a resident daemon and a per-directory stdio MCP mode, plus three helpers: deploy for host integration, auth for the one-shot ntfy bootstrap, and admin for the control endpoint. It holds the only ntfy token and is the only publisher. OpenCode has no token and no connection to the server; the relay reads its event stream over the local API and drives its sessions from the phone.
 
-Chain: phone to VPN client to edge or forwarder to loopback front to ntfy server to relay daemon to OpenCode API. The MCP process publishes files through the loopback front. ntfy stores and pushes; the phone is the F-Droid client with no FCM and no Play services.
+Chain: phone to VPN client to edge or forwarder to loopback front (native root) or Docker publish (container root) to ntfy server to relay daemon to OpenCode API. The MCP process publishes files through the loopback front. ntfy stores and pushes; the phone is the F-Droid client with no FCM and no Play services.
 
 Two install states are permanent. Standalone starts the relay through `ensure` from one OS autostart entry. Managed runs `run` as a child of an external manager. Two backends are supported: native, where the relay owns ntfy as a child, and container, where ntfy runs in a container. Install state is not a runtime mode; it does not change while the relay runs.
 
@@ -25,7 +25,7 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 ### 1. One binary set, one root
 
 - `ntfy-relay` serves `run|mcp|ensure|status`. `ntfy-deploy` serves `init|mode|profile|install|apply|status|remove`. `ntfy-auth` serves `apply|status`. `ntfy-admin` serves `topics|add|remove|status|stop|mode`, with `--json` on the topics, add, remove, status and stop commands; `mode <tailscale|nord|lan>` runs the deploy path and has no plan-only rendering. It talks to the control endpoint only.
-- The install root is `NTFY_RELAY_HOME`, else the platform default. Config, token, deploy record, state, asks, forms, journal, log and the managed marker live under the root, never under the OpenCode config or state directories and never in the checkout.
+- The install root is `NTFY_RELAY_HOME`, else the platform default for `install` and `remove` (`%LOCALAPPDATA%\ntfy-relay` on Windows, `~/.local/share/ntfy-relay` on Linux); every other command and the relay runtime resolve the binary's directory instead when the variable is unset, so a manager that starts `run` from a release folder must set `NTFY_RELAY_HOME` or run the installed binary. Config, token, deploy record, state, asks, forms, journal, log and the managed marker live under the root, never under the OpenCode config or state directories and never in the checkout.
 - The root holds the four executables with a canonical `.previous` copy each and, when a running image holds that name, a numbered `.previous.N` copy from 2 to 9, the configs, `ntfy-token.txt`, the endpoint file, state, asks, forms, the journal, the log, and `native/` on a native root.
 - The ntfy token file is read by the relay, the MCP and the auth tool only. The manager reads the status command, the lock, the state file, the log and the config, and for the bridge-mode actions on the control endpoint the endpoint file's token (section 16); it never opens the ntfy token file.
 
@@ -43,7 +43,7 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 
 ### 3. Native backend
 
-- `ntfy.native` requires `ntfy.server` on loopback `http`. The relay rewrites `<dataDir>/server.yml` at start, owns start, restart, health and stop, and stops the child with the relay. The binary is the pinned release, verified against `ntfy-pin.json`, and is never fetched at start. A missing binary fails the start with a line naming `ntfy-deploy install`.
+- `ntfy.native` requires `ntfy.server` on loopback `http`. Deploy requires a parseable `front.listen` with `ntfy.native` but does not check loopback; the relay loader requires a loopback `front.listen` when `front` is present and rejects `front` without `ntfy.native` at start. A native config without `front` runs no front and no edge, and deploy exits 2 on it. The relay rewrites `<dataDir>/server.yml` at start, owns start, restart, health and stop, and stops the child with the relay. The binary is the pinned release, verified against `ntfy-pin.json`, and is never fetched at start. A missing binary fails the start with a line naming `ntfy-deploy install`.
 - `base-url` is derived from the active profile: the proxy URL, or the current address of the direct interface. A profile or address change rewrites `server.yml` and restarts only the child. ntfy reads `base-url` at start and serves no attachment files without it.
 - The child sits in a Windows job with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and receives `PR_SET_PDEATHSIG` SIGTERM on Unix. `stop` sends SIGTERM on Unix and calls `TerminateProcess` on Windows.
 - `ensure` creates the daemon with `CreateProcessW` and `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` carrying stdin, stdout and stderr, with handle inheritance on. A captured `ensure` or `install` returns while the relay runs.
@@ -51,18 +51,18 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 
 ### 4. Front and edge
 
-- The loopback front is bound in every profile, `[::1]:8810` on Windows and `127.0.0.1:8810` on Linux by default. ntfy listens on `127.0.0.1:8811`.
-- A direct profile adds one listener per usable current address of the active interface on the profile port, IPv4 first, and removes it when the address changes or disappears. A proxy profile opens no interface listener; the VPN client terminates TLS and forwards to the loopback front.
+- On a native root the loopback front is bound in every profile, `[::1]:8810` on Windows and `127.0.0.1:8810` on Linux by default, and ntfy listens on `127.0.0.1:8811`. A container root has no front: ntfy listens on 8080 inside the container and the Docker publish is the host listener.
+- On a native root a direct profile adds one listener per usable current address of the active interface on the profile port, IPv4 first, and removes it when the address changes or disappears. A proxy profile opens no interface listener; the VPN client terminates TLS and forwards to the loopback front. On a container root a direct profile is refused by deploy with exit 2 because no edge exists there.
 - While ntfy is up the edge is a byte tunnel. While it is down, `/v1/health` answers 503 with `"healthy":false`, reads answer 503 with `Retry-After: 30` and never wake, and an authenticated write wakes ntfy and is held until health. Only a publish wakes; the SSE reader retries.
 - Token comparison is constant time. At most 256 connections are open; the next gets 503 with `Retry-After`. An open tunnel holds the idle clock at zero. Idle sleep is `idleMinutes` of no forwarded request and no publish, default 35, and 0 means never.
 
 ### 5. Network record and profiles
 
-- The record is `ntfy-deploy.json` with `version`, `active`, `profiles[]` and an optional `container` block. A `direct` profile stores the OS interface name and the port; a `proxy` profile stores a public URL and a loopback target.
-- A switch writes `active`; the relay edge reads it and rebinds. The application does not restart. The pinned active profile wins when more than one interface is up. Exactly one private VPN is connected at a time.
+- The record is `ntfy-deploy.json` with `version`, `active`, `profiles[]` and an optional `container` block (`init` and migration always write the default block, including on a native root; its presence does not select the backend, which `ntfy.native` in the relay config decides). A `direct` profile stores the OS interface name and the port; a `proxy` profile stores a public URL and a loopback target.
+- A switch writes `active`; the relay edge reads it and rebinds. The application does not restart. `mode` writes `active` before apply validates the backend, so a refused switch (a direct profile on a container root, exit 2) leaves `active` naming that profile and later `apply` and `status` keep failing until a proxy profile is selected again. The pinned active profile wins when more than one interface is up. Exactly one private VPN is connected at a time.
 - `init --mode <tailscale|nord|lan> --base-url <url>` writes once; `nord` and `lan` find the interface that owns the address and store the interface name. `mode [<profile|tailscale|nord|lan>]` writes `active` and prints the phone URL. `profile add|remove|list` edits the record. `apply` and `status` never write it. A 0.7.4 file is migrated once by `init`.
-- A direct profile on a container root exits 2; a container root is proxy-only. A proxy target must match the loopback front, `[::1]` on Windows and `127.0.0.1` on Linux.
-- A switch writes no host route, portproxy row, firewall rule, task, service, registry entry, DNS record or network script, and needs no elevation. The VPN client owns reachability and the peer allowance. The host firewall standard is section 15 and spec 14.
+- A direct profile on a container root exits 2; a container root is proxy-only because no relay edge exists there to bind the interface, and Docker publish is the host listener. A proxy target must match the configured front on a native root, or be the platform loopback address (`[::1]` on Windows, `127.0.0.1` on Linux) on its own port on a container root.
+- A switch writes no host route, portproxy row, firewall rule, task, service, registry entry, DNS record or network script, and needs no elevation. Install alone writes the one startup entry and, on Windows, the root variable; that is install state, not a switch. The VPN client owns reachability and the peer allowance. The host firewall standard is section 15 and spec 14.
 - A new VPN is a new profile, not a code change.
 
 ### 6. Managed root and the external manager
@@ -91,7 +91,7 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 
 - A topic is the project folder name. A project is served when it is under a `projectRoots` entry. Discovery runs every 60 seconds and after `ntfy-admin add|remove`, and keeps the newest 150 topics; a duplicate keeps the newest activity.
 - `add` takes an absolute root outside the served roots; a project inside one is `covered`. `conflict` and `covered` are 409. The relay rewrites the config through the control endpoint and resubscribes.
-- The control endpoint is loopback on an OS-assigned port with a per-process token in `ntfy-relay-endpoint.json`; one request per connection, 8 KiB head and 16 KiB body caps, with a per-route 1 MiB cap on the three /v1/bridge POST routes only. The actions are topics, status, stop and mode, plus the bridge-mode OpenCode actions `sessions`, `prompt`, `reply`, `stats` and `wake` and the /v1/bridge routes (section 16); the relay control client module is target.
+- The control endpoint is loopback on an OS-assigned port with a per-process token in `ntfy-relay-endpoint.json`; one request per connection, 8 KiB head and 16 KiB body caps, with a per-route 1 MiB cap on the three /v1/bridge POST routes only. The actions are topics, status, stop and mode, plus the bridge-mode OpenCode actions `sessions`, `prompt`, `reply`, `stats` and `wake` and the /v1/bridge routes (section 16); the relay control client module is target. The `mode` plan and `ntfy-admin mode` accept only `tailscale`, `nord` and `lan` (`nord` requires a profile with id `vpn`); a custom profile id is selected only through `ntfy-deploy mode <id>`.
 - The relay config, the deploy record and the topic list are written by the commands, not edited by hand.
 
 ### 10. Auth and tokens
@@ -103,7 +103,7 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 
 ### 11. Install, status and repair
 
-- `install [--no-autostart] [--migrate-native] [--dry-run]` places the four binaries and the pinned ntfy from `native/`, keeps a canonical `.previous` of each and a numbered `.previous.N` when the name is held, writes configs only when absent, registers one task or unit and starts the relay. It also deletes the pre-0.7.4 watchdog task or units when they name this root; another root's entry is kept. `remove` keeps data. Re-running is the repair step. Without a live user manager, Linux writes no unit.
+- `install [--no-autostart] [--migrate-native] [--dry-run]` places the four binaries and the pinned ntfy from `native/`, keeps a canonical `.previous` of each and a numbered `.previous.N` when the name is held, writes configs only when absent, registers one task or unit and starts the relay. It also deletes the pre-0.7.4 watchdog task or units when they name this root; another root's entry is kept. `remove` keeps data. Re-running is the repair step. `--migrate-native` on an already-native relay config keeps that config verbatim and adds no `front`; only a config without `ntfy.native` gains the native block (and `front` only when absent). Without a live user manager, Linux writes no unit.
 - `ntfy-deploy status` prints the active profile, URL, platform and backend, then the container lines on a container root or the interface name on a native root, then health, the listener lines (on a direct profile, one per current interface address), the forwarder line on a proxy profile, any notes and `status: ok|unhealthy`.
 - Exit 0 is healthy, 2 an invalid record, 3 unhealthy and 4 a platform failure. A direct profile with no address exits 3. A proxy profile requires the loopback target to answer and the public name to accept a TCP connection. A container root checks the container, the loopback binding and the forwarder, and requires HTTP 200 and `"healthy":true`; a native root also accepts the front's 503 with `"healthy":false` as the asleep state.
 - `ntfy-relay status` is read-only: config, lock pid, liveness and phase, state counts and the last log line, then twelve rows: `docker-binary`, `docker-daemon`, `container-present`, `container-health`, `native`, `front`, `edge`, `forwarder`, `relay-root-clean`, `https-health`, `elevated`, `acl`. It exits 0 for a failed row and 1 for an unreadable config. It starts and repairs nothing and does not prove the subscription.
@@ -116,8 +116,9 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 
 ### 13. Container backend
 
-- The image bakes no `base-url` and no `behind-proxy`. Limits are 1 GiB total, 40 MiB per file, 120 requests with one per 5 seconds and 72 hours retention. The tag is `localhost/ntfy:server` with `latest`, and the release tarball is a docker-archive.
-- A container root is proxy-only. The Windows proxy target is `[::1]` and the Linux target `127.0.0.1`. No startup entry starts the container, so after a reboot it returns when the Docker daemon starts its `unless-stopped` container; `ntfy-deploy apply` recreates an absent container.
+- The image bakes no `base-url` and no `behind-proxy`; deploy recreates the container with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY=true` at creation, and `behind-proxy: true` is correct only when the forwarder sets `X-Forwarded-For`. `ntfy-deploy`, `ntfy-auth` and `tools/rotate-token.ps1` use the literal `docker` command; `NTFY_DOCKER_BIN` is honoured only by `ntfy-relay status` and `tools/build-image.ps1`. `container/compose.yml` with `env.example` is the manual server-only path (loopback bind); deploy-managed roots are published by `apply` with the platform forms in the next bullet. Limits are 1 GiB total, 40 MiB per file, 120 requests with one per 5 seconds and 72 hours retention.
+  The tag is `localhost/ntfy:server` with `latest`, and the release tarball is a docker-archive.
+- A container root is proxy-only and has no front or edge. Deploy publishes `127.0.0.1:<port>:8080` on Linux and `<port>:8080` on Windows, where the host reaches the publish at `[::1]:<port>`; the Windows proxy target is `[::1]` and the Linux target `127.0.0.1`. No startup entry starts the container, so after a reboot it returns when the Docker daemon starts its `unless-stopped` container; `ntfy-deploy apply` recreates an absent container.
 - A Docker daemon stop stops every container it runs. The relay does not start or stop the daemon. The container backend stays supported for another host.
 
 ### 14. Releases and the public repository
@@ -174,7 +175,7 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 
 ## Open
 
-- Repeated front runs fill the default 100M visitor attachment total; clear the `e2e-front` topic with the smoke `--cache-db` cleanup.
+- Repeated front runs fill the default 100M per-visitor attachment total (a per-visitor limit separate from the server's 1G `attachment-total-size-limit`); clear the `e2e-front` topic with the smoke `--cache-db` cleanup.
 - Message storage encryption, open work 10.18; deferred.
 - Android app work is deferred.
 - Relay command topic, open work 10.21; deferred. The relay is the only route from the phone to an external manager, and the public repository carries no manager verb.

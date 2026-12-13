@@ -11,6 +11,8 @@ A switch writes the active profile in `ntfy-deploy.json`. The relay's edge reads
 
 The relay process and the front are not restarted. ntfy reloads its base URL so attachment links follow the phone-facing address; that is a short child restart, not a switch of the relay.
 
+Scope: sections 1 and 4 to 10 describe a native root, which has an edge, a front and an ntfy child. A container root is proxy-only: it has no front, no edge and no child, the Docker publish is the host listener, and a direct profile is refused by deploy with exit 2. Because `mode` writes `active` before apply validates, a refused direct switch leaves `active` naming the direct profile; select a proxy profile again to recover. On a container root a switch recreates the container through apply when the env values differ.
+
 | | proxy | direct VPN | direct LAN |
 |---|---|---|---|
 | record kind | `proxy` | `direct` | `direct` |
@@ -60,7 +62,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 }
 ```
 
-`active` is the only field a switch changes. The target of a proxy profile is the front's loopback listener (`[::1]:8810` on Windows, `127.0.0.1:8810` on Linux); the forwarder configured in the VPN client points there.
+`active` is the only field a switch changes. The target of a proxy profile is the loopback listener the forwarder reaches: the configured front on a native root (shipped defaults `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux), or the Docker publish at the platform loopback address on a container root. The forwarder configured in the VPN client points there.
 
 ## 4. Switch with the menu
 
@@ -145,7 +147,7 @@ On a proxy path the app reconnects over `wss://`; on a direct path it uses `ws:/
 
 This is not an inbound rule from the internet. The edge listens only on the private network's interface address and on loopback; the host has no public address and no port forward, so no internet host can reach the port.
 
-The first time the edge binds a direct interface address, Windows may still show "Windows Defender Firewall has blocked some features of this app". The answer is written as rules for `ntfy-relay.exe`: Allow writes a per-program allow, and Cancel or close writes a block rule. A block rule overrides the VPN client's peer allowance, so the phone stops reaching the host even though the listener and `ntfy-deploy status` still answer. The project writes neither, and a switch never does.
+The first time the edge binds a direct interface address, Windows may still show "Windows Defender Firewall has blocked some features of this app". The answer is written as rules for `ntfy-relay.exe`: Allow writes TCP and UDP allow rules for any local port and any remote address on the checked profiles, and Cancel or close writes block rules with the same scope. A block rule overrides the VPN client's peer allowance, so the phone stops reaching the host even though the listener and `ntfy-deploy status` still answer. The project writes neither, and a switch never does.
 
 Windows asks whenever a program listens on an address other than loopback and no rule names that program. The private network owns the allowance: Nord Meshnet writes an inbound allow for its peer addresses that names no program, so the phone reaches the listener with no relay rule. Leaving the prompt unanswered writes nothing and the listener serves; a phone message was accepted with every `ntfy-relay.exe` rule removed.
 
@@ -197,7 +199,7 @@ Rolling back is the same command with the other profile. The relay process, the 
 | `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; `ntfy-deploy` does not configure it |
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
 | Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | leave it unanswered, or delete either set; closing it writes a Block rule that cuts the phone path (section 7, [Firewall and the relay](firewall.md)) |
-| `health: 503 (asleep)` | the relay stopped the ntfy child after its idle window; the relay and front stay up | send one phone message or publish; an authenticated write wakes the child |
+| `health: 503 (asleep)` (native root) | the relay stopped the ntfy child after its idle window; the relay and front stay up | send one phone message or publish; an authenticated write wakes the child |
 | the phone cannot connect, status is ok | phone URL or its network | set the URL the switch printed; check the phone is on the same private network |
 | messages arrive, attachments do not open | the phone base URL does not match the current profile | switch to the profile the phone uses; links follow the base URL |
 

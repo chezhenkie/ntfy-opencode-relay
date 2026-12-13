@@ -27,7 +27,7 @@ Expected output names the active profile and URL, then the platform and backend;
 | layer | check | expected |
 |---|---|---|
 | private network | `Get-Service Tailscale` | `Running` |
-| forwarder | `tailscale serve status` | a 443 route to the loopback front |
+| forwarder | `tailscale serve status` | a 443 route to the loopback front (native root) or the Docker publish (container root) |
 | direct edge | `Get-NetTCPConnection -LocalPort 8810 -State Listen` | the interface address on 8810 |
 | loopback front | `Get-NetTCPConnection -LocalPort 8810 -State Listen` | `::1` on Windows, `127.0.0.1` on Linux |
 | Docker daemon | `docker info --format '{{.ServerVersion}}'` | a version on a container root |
@@ -42,7 +42,8 @@ The route examples use a proxy profile and Tailscale Serve. For a direct profile
 
 ## Start
 
-At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Docker process; no console window opens. On a native root the relay starts its ntfy child and binds the active direct interface within a second, so the phone path returns with the relay. That start is separate from a wake: after the idle stop, a phone write wakes the child, while `ensure` starts the relay, which starts the front and the child with it. The first direct bind on Windows may raise the OS firewall prompt; Allow writes a wide program rule and Cancel writes a block rule that stops the phone, so the project writes neither. The tightest rule, or no rule at all, is covered in [Firewall and the relay](firewall.md). On a container root no task starts the Docker daemon or the container: Docker Desktop (or the host Docker service) starts the daemon, and the daemon restores an `unless-stopped` container when it starts; `ntfy-deploy apply` recreates the container when it is absent. A container root is proxy-only: the VPN client's forwarder points at the published loopback binding. To start a container root by hand, in order:
+At logon Windows runs the `ntfy-relay-startup` task, which runs `ensure` for the relay and starts no Docker process; no console window opens. On a native root the relay starts its ntfy child and binds the active direct interface within a second, so the phone path returns with the relay. That start is separate from a wake: after the idle stop, a phone write wakes the child, while `ensure` starts the relay, which starts the front and the child with it. The first direct bind on Windows may raise the OS firewall prompt; Allow writes a wide program rule and Cancel writes a block rule that stops the phone, so the project writes neither.
+The tightest rule, or no rule at all, is covered in [Firewall and the relay](firewall.md). On a container root no task starts the Docker daemon or the container: Docker Desktop (or the host Docker service) starts the daemon, and the daemon restores an `unless-stopped` container when it starts; `ntfy-deploy apply` recreates the container when it is absent. A container root is proxy-only with no front or edge: the VPN client's forwarder points at the Docker publish (`127.0.0.1:<port>:8080` on Linux; on Windows the publish form has no host IP and the host reaches it at `[::1]:<port>`). To start a container root by hand, in order:
 
 ```powershell
 docker info --format '{{.ServerVersion}}'     # the daemon answers
@@ -50,7 +51,7 @@ docker start ntfy                             # only after an explicit container
 & "$env:NTFY_RELAY_HOME\ntfy-relay.exe" ensure
 ```
 
-`docker start ntfy` is for a container that was stopped on purpose. If the container is gone, `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply` recreates it from the record's active `proxy` profile and the container block in `ntfy-deploy.json`. Do not use a bare `docker run`: the image bakes no base URL, so push and attachment links are wrong. Use `apply` or compose with `NTFY_BASE_URL`.
+`docker start ntfy` is for a container that was stopped on purpose. If the container is gone, `& "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" apply` recreates it from the record's active `proxy` profile and the container block in `ntfy-deploy.json`. Do not use a bare `docker run` without `apply`'s values: the image bakes no base URL, so push and attachment links are wrong unless `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY` are passed with the platform publish form. Use `apply`, or compose with those values.
 
 `ensure` is idempotent. It prints `running pid=<n>` and exits 0 when the lock names a live, subscribed relay; `starting pid=<n>` when the relay is alive but still waiting for its token; `disabled` when the config sets `enabled: false`, after it stops a live relay. Otherwise it starts the binary detached, prints `started pid=<n>` when the lock appears, and exits 1 with a FAIL line in `logs\relay-ensure.log` when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: the lock rejects it with exit 4, and separate state files would give every phone message two handlers.
 

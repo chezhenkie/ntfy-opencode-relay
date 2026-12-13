@@ -22,7 +22,7 @@ docker ps --format '{{.Names}} {{.Status}} {{.Ports}}'
 ntfy Up 11 seconds (healthy) 0.0.0.0:8810->8080/tcp
 ```
 
-`ntfy-deploy` drives the `docker` CLI for a container root (`docker stop`, `docker logs`, `docker exec` below); the tarball is a docker-archive.
+`ntfy-deploy` drives the `docker` CLI for a container root (`docker stop`, `docker logs`, `docker exec` below); the tarball is a docker-archive. The `Ports` column shows the platform publish form (spec 10, Backend): the Windows form above, and `127.0.0.1:8810->8080` on Linux.
 
 The private network client starts automatically and reconnects without a tray. A tray UI is optional and does not carry connectivity.
 
@@ -64,7 +64,8 @@ The build fetches the pinned ntfy release and checks it against `NTFY_SHA256`, s
 
 A network switch changes the active profile in `ntfy-deploy.json`; it no longer writes host state. A relay root with no record gets one from `ntfy-deploy init --mode tailscale --base-url https://<name>` (or `nord`/`lan`): it writes the record once, finds the interface for a direct address, refuses when a valid record exists, and prints `next: ntfy-deploy apply`. `ntfy-deploy mode` selects a profile: with no argument it lists every profile and its current state, applies the choice, and prints the phone URL; `mode tailscale`, `mode nord`, and `mode lan` do the same without the menu; `mode <profile-id>` selects a profile added with `profile add`. `mode ... --dry-run` shows the document and plan first. See [switching networks manual](switching-networks-user-manual.md).
 
-The record holds a `direct` profile (interface name and port) or a `proxy` profile (public URL and loopback target). The relay edge binds a direct interface address and rebinds when it changes; a proxy profile leaves the public path to the VPN client's forwarder. No switch writes a portproxy row, firewall rule, route or task, and no switch needs elevation. `ntfy-deploy apply --dry-run` prints the plan; `ntfy-deploy status` reports the profile, URL, interface and listener or forwarder, and health. Exit codes: 0 ok, 2 invalid config, 3 unhealthy, 4 platform command failed. The relay keeps `ntfy.server` on loopback in every profile, so the relay process never restarts; the ntfy child restarts when the phone-facing URL changes. On a native root `apply` and `status` read `ntfy.native` and `front.listen` from `ntfy-relay.json` and run no docker command; an answer of 503 with `"healthy":false` is the asleep front and counts as a healthy route. A container root is proxy-only: it publishes a loopback binding and the forwarder reaches it; a direct profile on a container root exits 2.
+The record holds a `direct` profile (interface name and port) or a `proxy` profile (public URL and loopback target). The relay edge binds a direct interface address and rebinds when it changes; a proxy profile leaves the public path to the VPN client's forwarder. No switch writes a portproxy row, firewall rule, route or task, and no switch needs elevation. `ntfy-deploy apply --dry-run` prints the plan; `ntfy-deploy status` reports the profile, URL, interface and listener or forwarder, and health. Exit codes: 0 ok, 2 invalid config, 3 unhealthy, 4 platform command failed.
+The relay keeps `ntfy.server` on loopback in every profile, so the relay process never restarts; the ntfy child restarts when the phone-facing URL changes. On a native root `apply` and `status` read `ntfy.native` and `front.listen` from `ntfy-relay.json` and run no docker command; an answer of 503 with `"healthy":false` is the asleep front and counts as a healthy route. A container root is proxy-only and has no front or edge: the Docker publish is the host listener (Linux `127.0.0.1:<port>:8080`; Windows `<port>:8080`, reached at `[::1]:<port>`) and the forwarder reaches it there; a direct profile on a container root exits 2 because no edge exists there to bind the interface.
 
 The image runs as uid 1000. A volume created by the earlier root image needs a one-time chown after the stop, see [windows-docker.md](windows-docker.md#23-build-context).
 
@@ -75,7 +76,7 @@ $token = (Get-Content "$env:NTFY_RELAY_HOME\ntfy-token.txt" -Raw).Trim()
 curl.exe -sS -H "Authorization: Bearer $token" -d "message" https://ntfy.example.ts.net/ntfy-proj
 ```
 
-A rebuild-free config change goes through `ntfy-deploy apply` with the active proxy profile in `ntfy-deploy.json`; `ntfy-deploy mode` writes the `active` field for the network step. A manual `docker run` is not a supported shortcut: the baked `server.yml` sets `attachment-cache-dir` and no `base-url`, so push and attachment links are wrong unless `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY` are passed.
+A rebuild-free config change goes through `ntfy-deploy apply` with the active proxy profile in `ntfy-deploy.json`; `ntfy-deploy mode` writes the `active` field for the network step. A manual `docker run` is supported only as the manual equivalent with `apply`'s exact values: the baked `server.yml` sets `attachment-cache-dir` and no `base-url`, so push and attachment links are wrong unless `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY` are passed, with the platform publish form from spec 10. Without those it is not a shortcut.
 
 ## 7.2 Auth and tokens
 
@@ -259,16 +260,17 @@ Modern standby verified 2026-11-09: the host entered S0 Low Power Idle at 12:36:
 
 ## 7.6 Message flow and inbound requests
 
-The host accepts phone publishes only on the active profile: a direct profile binds the interface address on the profile port; a proxy profile leaves the public path to the VPN client's forwarder and keeps the front on loopback. The relay reaches ntfy on loopback with both backends.
+The host accepts phone publishes only on the active profile. On a native root a direct profile binds the interface address on the profile port, and a proxy profile leaves the public path to the VPN client's forwarder and keeps the front on loopback. On a container root the profile is proxy-only and the Docker publish is the host listener. The relay reaches ntfy on loopback with both backends.
 
 Host to phone: the Rust outbound task publishes to the ntfy child on loopback; ntfy stores the message and the phone's subscription receives it. The base URL the phone uses is derived from the active profile.
 
-Phone to host: the phone posts to that phone URL: `https://<name>` through the client's forwarder or TLS terminator on a proxy profile, or `http://<interface-address>:8810` on a direct profile. ntfy receives it on the front or the edge. The relay holds one long-lived SSE GET to ntfy on loopback, reading the topic set (`sse.rs` in Rust; `buildSseUrl` was the deleted Node relay's builder), with comma-separated topics and `since=now minus replay window` on the first connection. Keepalive frames hold the connection open; a dropped stream reconnects with 1 to 60 second backoff, resets the backoff only after a connection stayed up 60 seconds, times out response headers after 30 seconds, closes after 90 seconds with no bytes, and replays from `since`.
+Phone to host: the phone posts to that phone URL: `https://<name>` through the client's forwarder or TLS terminator on a proxy profile, or `http://<interface-address>:8810` on a direct profile. ntfy receives it on the front or the edge (native root), or on the published port (container root). The relay holds one long-lived SSE GET to ntfy on loopback, reading the topic set (`sse.rs` in Rust; `buildSseUrl` was the deleted Node relay's builder), with comma-separated topics and `since=now minus replay window` on the first connection.
+Keepalive frames hold the connection open; a dropped stream reconnects with 1 to 60 second backoff, resets the backoff only after a connection stayed up 60 seconds, times out response headers after 30 seconds, closes after 90 seconds with no bytes, and replays from `since`.
 
 Consequences:
 
 - The phone is the only client that crosses the private network; the relay's ntfy connection stays on loopback.
-- On a proxy route the host listener is the client's forwarder or terminator on the private interface plus the loopback front. On a direct route the relay edge binds the profile's interface address; the loopback front stays. Neither path adds a firewall rule; the OS prompt and the tight rule are covered in [Firewall and the relay](firewall.md).
+- On a proxy route the host listener is the client's forwarder or terminator on the private interface plus the loopback front (native root) or the Docker publish (container root). On a direct route (native root) the relay edge binds the profile's interface address; the loopback front stays. Neither path adds a firewall rule; the OS prompt and the tight rule are covered in [Firewall and the relay](firewall.md).
 - A proxy profile accepts no publishes on the home LAN. A direct LAN profile accepts them on the interface address and port; a LAN link probe then reports the host as reachable.
 - Wake-on-LAN is the one path that is not client-initiated. The magic packet is L2 and must reach the NIC from the home LAN; the private network is L3, so the phone cannot deliver it over the VPN.
 

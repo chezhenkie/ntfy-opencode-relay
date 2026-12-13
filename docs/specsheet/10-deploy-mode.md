@@ -17,8 +17,9 @@ Each product owns its files. The relay root holds the relay config, token files,
 ## Install root
 
 - Windows: the directory holding `ntfy-relay.exe`, by default `%LOCALAPPDATA%\ntfy-relay\` or the path in `NTFY_RELAY_HOME`.
-- Linux: the install directory holding the binary, for example `/opt/ntfy-relay`.
-- Override for staging and tests: `NTFY_RELAY_HOME`. A Windows install sets it to the install root; a Linux install leaves it unset and the installer resolves the root as `~/.local/share/ntfy-relay`, while the relay at runtime resolves the root as its binary's directory. Resolution is strict, and a missing root fails without a fallback.
+- Linux: the install directory holding the binary.
+- Override for staging and tests: `NTFY_RELAY_HOME`. A Windows install sets it to the install root; a Linux install leaves it unset, so the installer-to-runtime split in the next bullet applies unless the variable is set. Resolution is strict, and a missing root fails without a fallback.
+- Root resolution by command: `install` and `remove` use `NTFY_RELAY_HOME`, else the platform default (`%LOCALAPPDATA%\ntfy-relay` on Windows, `~/.local/share/ntfy-relay` on Linux). `run`, `status`, `mode`, `profile`, `apply`, `auth` and `admin` use `NTFY_RELAY_HOME`, else the directory holding the running binary. A manager that starts `run` from a release folder must set `NTFY_RELAY_HOME` or run the installed binary.
 - No file in this root is tracked in git. Tokens are `0600` on Unix. On Windows the token, configs, and runtime file rely on the root's inherited per-user ACLs, so the root must sit under `%LOCALAPPDATA%`; `install` warns when it does not, and the `ntfy-relay status` `acl` row names the root.
 
 Contents:
@@ -58,7 +59,7 @@ Contents:
 - `profile add|remove|list` edits the list. The active profile and the last profile cannot be removed.
 - The record holds no secrets.
 
-The same file may carry a `container` block for a container root:
+The same file may carry a `container` block. `init` and migration always write the default block, including on a native root; its presence does not select the backend. The backend comes only from `ntfy.native` in `ntfy-relay.json` (Backend section below):
 
 ```json
 "container": {
@@ -74,8 +75,8 @@ The network record is the source of the host port and the phone URL. The contain
 
 The backend comes from `ntfy-relay.json` in the install root, read once per run:
 
-- `ntfy.native` present means the relay owns the ntfy child and the loopback front. The relay edge binds the active direct profile's interface address; a proxy profile leaves the public path to the client forwarder. There is no container.
-- No `ntfy.native` keeps the container backend. A container root is proxy-only: the container publishes `{port}:8080` on Windows and `127.0.0.1:{port}:8080` on Linux, and `apply` recreates it with the active proxy URL. A direct profile on a container root exits 2.
+- `ntfy.native` present means the relay owns the ntfy child and the loopback front. The relay edge binds the active direct profile's interface address; a proxy profile leaves the public path to the client forwarder. There is no container. Three front splits apply: deploy requires a parseable `front.listen` when `ntfy.native` is present but does not check that it is loopback; the relay loader requires a loopback `front.listen` when `front` is present and rejects `front` without `ntfy.native`; a native config without `front` runs no front and no edge, and deploy then exits 2.
+- No `ntfy.native` keeps the container backend. A container root has no front and no edge: nothing in the relay binds a host listener, and the Docker publish is the host listener. It is proxy-only for that reason, not by preference: the container publishes `{port}:8080` on Windows (no host IP; the host reaches it at `[::1]:{port}`) and `127.0.0.1:{port}:8080` on Linux, and `apply` recreates it with the active proxy URL. A direct profile on a container root exits 2. Putting a TLS terminator or VPN forwarder in front of the container means pointing it at that published port; no front process is added.
 - The file is never written by deploy. `install` writes it, `--migrate-native` rewrites it, and the relay reads it.
 
 ## Relay contract
@@ -84,9 +85,9 @@ The relay always talks to ntfy through loopback, in every profile:
 
 - `ntfy.server`: `http://127.0.0.1:<port>`, which the config already permits on loopback.
 - A switch never edits the relay config, never restarts the relay, and never changes the token.
-- The relay's base URL follows the active profile: a proxy URL, or `http://<interface-address>:<port>` for a direct profile. ntfy reads it at start, so the relay rewrites `server.yml` and restarts only the child when it changes.
+- The relay's base URL follows the active profile: a proxy URL, or `http://<interface-address>:<port>` for a direct profile. On a native root ntfy reads it at start, so the relay rewrites `server.yml` and restarts only the child when it changes. On a container root the image bakes no `base-url`; `apply` recreates the container with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY=true` at creation.
 - The inbound attachment host list includes the active profile's public host or current interface addresses. The relay reads the record per attachment and never opens a connection to the deployment host.
-- A switch does not stop or restart the relay process; the edge rebinds within a second, and only the ntfy child restarts when the base URL changes.
+- A switch does not stop or restart the relay process. On a native root the edge rebinds within a second, and only the ntfy child restarts when the base URL changes. On a container root there is no edge and no child: `mode` writes `active` then applies, and apply recreates the container when the env values differ.
 
 ## Control path
 
@@ -99,7 +100,7 @@ A switch is never started by the relay. The relay returns a validated plan with 
 - A network switch recreates the container with the new proxy URL. It never rebuilds the image.
 - A rebuild is needed for a new ntfy version or a change to the baked keys, and it never waits for a relay release.
 - Build source: the tracked context holds the Dockerfile, `server.yml`, and `.dockerignore`. The Dockerfile is a standard one and `docker build` keeps its healthcheck. A build stage fetches the pinned ntfy release tarball and checks it against `NTFY_SHA256` before the binary enters a layer, so the tree holds no binary and no download step precedes the build. A version change updates `NTFY_VERSION` and `NTFY_SHA256` together.
-- Engine: Docker only. The Dockerfile is standard, the saved archive is docker-archive, and `docker load` restores the `localhost/ntfy:server` tag. `ntfy-deploy`, `ntfy-relay status` and `tools\build-image.ps1` drive the `docker` CLI; status honors `NTFY_DOCKER_BIN` for the CLI path, and deploy does not.
+- Engine: Docker only. The Dockerfile is standard, the saved archive is docker-archive, and `docker load` restores the `localhost/ntfy:server` tag. `ntfy-deploy`, `ntfy-auth`, `ntfy-relay status`, `tools\build-image.ps1` and `tools\rotate-token.ps1` drive the `docker` CLI. `NTFY_DOCKER_BIN` is honoured only by `ntfy-relay status` and `tools\build-image.ps1`; deploy, auth and rotate-token use the literal `docker` command.
 - Reference: `localhost/ntfy:server`, plus `:latest` as an alias. When a rebuild keeps the tag, the image-ID rule in `apply` replaces the container on the next run.
 - Distribution: no registry. A release ships one `docker save` archive per claimed architecture, named `ntfy-server-<ntfy version>-x86_64-docker.tar` and carrying the `server` tag and `latest`.
 - Architecture: amd64 is claimed, and the pinned base digest and release checksum name it. Another architecture needs its own base digest and release checksum, and ships only after a live run on that architecture.
@@ -110,7 +111,7 @@ A switch is never started by the relay. The relay returns a validated plan with 
 |---|---|---|
 | record fields | `url`, `target` | `interface`, `port` |
 | public listener | the VPN client's forwarder or TLS terminator | the relay edge on the interface address |
-| loopback listener | the relay front | the relay front |
+| loopback listener | native: the relay front; container: the Docker publish | native: the relay front |
 | base URL | the profile `url` | `http://<address>:<port>` |
 | phone network | the proxy network | the VPN or LAN |
 | Windows container root | allowed; target `[::1]:<port>` | refused with exit 2 |
@@ -131,7 +132,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 - With no target it prints every profile and its current state and reads one number; an empty line cancels and writes nothing.
 - A target selects that profile. An unknown name exits 2 and lists the ids. `nord` selects the record's `vpn` profile.
-- Writes `active` after proving the exact document parses, then waits for the phone-facing health answer and prints the phone URL.
+- Writes `active` after proving the exact document parses, then applies, waits for the phone-facing health answer and prints the phone URL. The write comes first: a backend refusal in apply (a direct profile on a container root, exit 2) leaves `active` naming that profile, and later `apply` and `status` keep failing until a proxy profile is selected again.
 - `--dry-run` prints the document and the health plan and writes nothing.
 - The relay process and the front are not restarted; the ntfy child restarts when the base URL changes, and the edge follows the record. No elevation and no host command.
 
@@ -139,7 +140,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 - Validates the record and the backend.
 - Native: waits for the active direct listener or the proxy loopback target to answer a health body. Apply reports a 503 with `"healthy":false` as the asleep front.
-- Container: reuses a matching running container, otherwise recreates it with the proxy URL, loopback publish and hardening, then waits for `200` with `"healthy":true`.
+- Container: reuses a matching running container, otherwise recreates it with the proxy URL, the platform publish (Backend section) and hardening, then waits for `200` with `"healthy":true`.
 - `--dry-run` prints the edge addresses or the container commands and changes nothing.
 
 `ntfy-deploy status [--config <path>]`
@@ -147,7 +148,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 - Prints the profile, kind, URL, platform, backend, interface and current addresses (direct) or target and forwarder (proxy), listener lines, health and `status: ok|unhealthy`.
 - A direct profile is ok when the edge listener is present and the first answering address reports healthy or asleep; an earlier non-healthy answer keeps the profile unhealthy even if a later address answers healthy.
 - A proxy profile is ok when the loopback target answers and the public name accepts a TCP connection.
-- A container root is ok when the container runs, the loopback target answers, and the proxy forwarder is reachable.
+- A container root is ok when the container runs, the loopback target answers HTTP 200 with `"healthy":true`, and the proxy forwarder is reachable.
 - Exit codes: `0` ok, `2` invalid config, `3` unhealthy, `4` a platform command could not be run.
 
 `ntfy-deploy profile list|add|remove`
@@ -164,7 +165,7 @@ A fresh root gets the native backend: `ntfy.server` on `127.0.0.1:8811`, an `ntf
 
 `install --no-autostart` selects the managed install state: it removes the relay autostart, writes `ntfy-relay-managed.json` with `{"version":1,"mode":"managed"}`, stops a live relay and skips the start, while plain `install` deletes the marker and restores the startup entry. The managed root is generic; any external process can own start and stop. No definition files are written by this repository.
 
-Root: `NTFY_RELAY_HOME` when set, else `%LOCALAPPDATA%\ntfy-relay` on Windows and `~/.local/share/ntfy-relay` on Linux. Windows sets the user variable to the root with `setx` and skips it when `reg query HKCU\Environment` already holds the value. Linux leaves the variable unset; the relay finds its root beside the binary.
+Root: `NTFY_RELAY_HOME` when set, else `%LOCALAPPDATA%\ntfy-relay` on Windows and `~/.local/share/ntfy-relay` on Linux (the installer default; see Install root for the per-command split). Windows sets the user variable to the root with `setx` and skips it when `reg query HKCU\Environment` already holds the value. Linux leaves the variable unset; the relay finds its root beside the binary, so a Linux install must place the binaries in the installer root or set `NTFY_RELAY_HOME`.
 
 Install:
 
@@ -175,7 +176,7 @@ Install:
 5. Register the Windows startup task or the Linux unit for a standalone install. A managed install removes the startup entry for this root and writes the managed marker instead.
 6. Stop the relay through the installed `ntfy-admin stop`; exit 0 stopped, 1 still running after the CLI's 15 s budget, and 3 no running relay are accepted. Then start a standalone relay with `ntfy-relay ensure`, with output discarded so a detached daemon cannot hold the installer's pipe open; a managed install starts nothing. A dry run does neither.
 
-`--migrate-native` rewrites an existing root instead of keeping it: `ntfy.server` moves to `127.0.0.1:8811`, `ntfy.native` and `front` are added when absent, and `ntfy-auth.json` loses `container` and gains the native block. Every other key stays. A config that is not a JSON object stops the run with exit 2. The flag does not stop a container: stop the container that publishes the front port first, or the relay cannot bind it. After migration `apply`, `status` and `mode` read the native backend; the container code stays for a root that still has one.
+`--migrate-native` rewrites an existing root instead of keeping it: on a config without `ntfy.native`, `ntfy.server` moves to `127.0.0.1:8811`, the `native` block is added, and `front` is added only when absent; an already-native relay config is kept verbatim. `ntfy-auth.json` loses `container` and gains the native block. Every other key stays. A config that is not a JSON object stops the run with exit 2. The flag does not stop a container: stop the container that publishes the front port first, or the relay cannot bind it. After migration `apply`, `status` and `mode` read the native backend; the container code stays for a root that still has one.
 
 Windows task: `ntfy-relay-startup`, a logon trigger bound to the current account, runs `<root>\ntfy-relay.exe ensure`. The release binary is GUI-subsystem, so no console window opens. The task uses the interactive token, least privilege, `IgnoreNew`, `StartWhenAvailable`, battery defaults and a ten minute limit. The installer generates the XML and registers the task with `schtasks /Create /TN <name> /XML <file> /F`, then removes the temp file. The file is UTF-16 LE with a BOM.
 

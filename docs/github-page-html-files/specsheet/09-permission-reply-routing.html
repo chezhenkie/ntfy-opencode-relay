@@ -446,7 +446,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <p>Unit, fake adapter and fake permissions API:</p>
 <ul>
-<li>Registry: code allocation, collision extension, newest default, exact code, cap eviction, persist/load round trip, corrupt quarantine.</li>
+<li>Registry: code allocation, collision extension, only-record default with several asks ambiguous and listed newest first, exact code, cap eviction, persist/load round trip, corrupt quarantine.</li>
 <li>Inbound: pinned session has no ask while another session does, reply resolves the other (the regression for this defect); two asks on one topic, a bare reply lists both codes and approves nothing, the code resolves the chosen ask; unknown code lists current codes; empty registry error has no session name; already-answered mapping; transient 5xx keeps the record.</li>
 <li>Outbound: entry persisted before publish; persist failure suppresses the publish and retries; publish failure removes the entry; <code>permission.replied</code> removes the entry.</li>
 <li>App: <code>/status</code> includes <code>asks</code>; no permission path calls <code>resolve_session</code>.</li>

@@ -8,13 +8,13 @@
 
 ## Boundary
 
-The application never writes, requests or depends on a host firewall rule. It binds one unprivileged listener per current address of the active direct interface and keeps the front on loopback; a proxy profile opens no interface listener. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project's standard is no rule.
+The application never writes, requests or depends on a host firewall rule. On a native root it binds one unprivileged listener per current address of the active direct interface and keeps the front on loopback; a proxy profile opens no interface listener. On a container root the relay binds no interface address at all: there is no front and no edge, the Docker publish is the host listener, and neither the Windows prompt for `ntfy-relay.exe` nor the tight rule below (program `ntfy-relay.exe`) applies to it. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project's standard is no rule.
 
 The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter `docs/firewall.md` carries the commands; this spec fixes the rule fields and the boundary.
 
 ## Responsibilities
 
-- Project: binds the active direct address and the loopback front; writes no firewall rule, requests none, depends on none and never elevates. It does not test or support a host firewall configuration.
+- Project (native root): binds the active direct address and the loopback front; writes no firewall rule, requests none, depends on none and never elevates. It does not test or support a host firewall configuration. On a container root it binds nothing; see Boundary.
 - VPN client: owns the interface, address, peer allowance or forwarder. Its allowance is the path; the OS prompt is separate.
 - Administrator: answers the OS prompt, creates the optional tight rule, updates its source and adapter, and removes a prompt-created set. The project never applies it.
 - OS firewall: raises the prompt when a program listens with no rule; filters by the rules.
@@ -36,7 +36,7 @@ Allow and Cancel both persist across a reboot. The project writes neither. Delet
 If a rule is used, it carries all of these fields and nothing else:
 
 - inbound, action allow, enabled;
-- program the installed relay executable, never a shell or a helper;
+- program the installed relay executable, never a shell or a helper (native roots; a container root has no relay listener for this rule to name);
 - protocol TCP only; no UDP;
 - local port `<port>`, the profile port; no range and no any;
 - remote source the phone's exact private address, a `/32` or `/128`; no subnet unless the address cannot be pinned;
@@ -54,7 +54,7 @@ The rule is per network. A changed phone address or another VPN adapter needs it
 - Direct LAN: the OS blocks inbound by default on a Public profile. With an allow rule, every LAN peer that can reach the host is admitted to the token-gated port while the LAN profile is active, with or without the VPN. That is the exposure the rule buys; the default record is VPN-only, the LAN profile is opt-in, and a proxy profile is the guaranteed path.
 - Proxy: no interface listener; the client's forwarder owns the private path and its own allowance; the relay stays on loopback.
 - Loopback: the OS does not filter it; local users on the host can reach the front.
-- No public exposure, no wildcard bind, no port forward, no internet-facing direct listener.
+- No public exposure, no wildcard bind by a relay socket, no port forward, no internet-facing direct listener. The Windows container publish form (spec 10) is the one named exception to the wildcard wording; it is a Docker publish, not a relay bind.
 
 ## Threat model
 
