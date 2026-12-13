@@ -5,11 +5,11 @@ The conditions a host, network and client must meet for the relay to run. Instal
 ## Server host
 
 - A native root needs the pinned ntfy 2.38.2 binary. `install` places it from the release `native/` folder and checks it against `rust\crates\native\ntfy-pin.json`; the relay starts it on `127.0.0.1:8811` and serves the phone through its front on 8810.
-- A container root needs Podman 5.x, rootless, on Windows through a WSL2 machine or on Linux. Docker runs the same image, but `ntfy-deploy` drives Podman, so a Docker host runs the container and compose commands itself.
+- A container root needs Docker with a running daemon: Docker Desktop on Windows, Docker Engine on Linux. `ntfy-deploy` drives the `docker` CLI.
 - A linux/amd64 host or emulation for the container image; the released image is amd64.
-- A container root publishes host port 8810 to container 8080. On Linux the host binding is loopback; on Windows the Podman VM publishes it and the host reaches it through loopback. The container runs read-only as uid 1000 with tmpfs `/tmp`, no added capabilities and no-new-privileges.
+- A container root publishes host port 8810 to container 8080. On Linux the host binding is loopback; on Windows Docker Desktop publishes it and the host reaches it through loopback. The container runs read-only as uid 1000 with tmpfs `/tmp`, no added capabilities and no-new-privileges.
 - A container root needs a cache volume for the message cache and attachments. Messages and attachments expire after 72 h; attachments are capped at 1 GiB total and 40 MiB per file. A native root uses `native/data` in the relay root with the same limits.
-- A container root gets 10 MiB of log space per container. `ntfy-deploy` selects the k8s-file driver because the Podman default journald ignores the cap.
+- A container root gets 10 MiB of log space per container. `ntfy-deploy` selects the `json-file` driver with a `max-size=10m` cap.
 - A synchronized clock, because message and attachment expiry use wall time.
 
 ## Network and TLS
@@ -30,13 +30,13 @@ The conditions a host, network and client must meet for the relay to run. Instal
 - Four executables from the release in one folder, with `NTFY_RELAY_HOME` naming the install root or `%LOCALAPPDATA%\ntfy-relay` on Windows and `~/.local/share/ntfy-relay` on Linux as the default.
 - An install root under `%LOCALAPPDATA%` or the user's home. Config, token, state, asks, forms, journal and logs live there; `install` warns about any other location.
 - Loopback HTTP to ntfy and to the OpenCode API on the same host; outbound HTTPS only for a release download or an update.
-- On Windows a container root needs a running Podman machine before the relay starts; no task starts it. A native root needs no machine and no container: the relay starts its ntfy child.
+- On Windows a container root needs a running Docker daemon before the relay starts; no task in this project starts it. A native root needs no container: the relay starts its ntfy child.
 
 ## OpenCode
 
 - OpenCode 2.2.7 or newer, with its service registration present. The operator registers `mcp.servers.ntfy` in the OpenCode config as `<root>\ntfy-relay.exe mcp` on Windows or `<root>/ntfy-relay mcp` on Linux; the installer does not write it.
 - An HTTPS origin in `opencode.baseUrl`; plain HTTP is accepted only for `127.0.0.1`, `::1` or `localhost`.
-- The API surface the relay uses: `/api/event`, session create, prompt, message, permission and form routes.
+- The API routes the relay uses: `/api/event`, session create, prompt, message, permission and form routes.
 
 ## Build and tests
 

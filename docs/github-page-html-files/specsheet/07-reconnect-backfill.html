@@ -344,7 +344,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>content[]</code> with <code>type</code> = <code>text</code>, <code>reasoning</code>, or <code>tool</code>; text items carry <code>text</code>.</li>
 </ul>
 <p>Verified on the pinned session: <code>limit=3&amp;order=desc&amp;type=assistant</code> returned complete assistant messages with ordered text content. <code>session.text.ended</code> already carries <code>assistantMessageID</code>, so live parts and backfilled messages share one dedupe key.</p>
-<p>Residual: <code>permission.asked</code> and <code>form.created</code> are transient and have no history endpoint. A gap can still hide an ask; text is the recoverable payload.</p>
+<p>Residual: <code>permission.asked</code> and <code>form.created</code> are transient and have no history endpoint. A gap can still hide an ask; the text can be recovered from the message list.</p>
 <h2><span class="num">3</span>Design</h2>
 <div class="rule"></div>
 <h3>Gap detection</h3>
@@ -384,7 +384,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2><span class="num">4</span>Implementation steps</h2>
 <div class="rule"></div>
 <ol>
-<li><code>rust/crates/opencode</code>: add <code>list_messages(session_id, type, order, limit, cursor)</code> and the response types (message, content part, cursor). Test against a recorded fixture.</li>
+<li><code>rust/crates/opencode</code>: add <code>messages(session_id, limit, cursor)</code> (assistant messages, newest first) and the response types (message, content part, cursor). Test against a recorded fixture.</li>
 <li><code>rust/crates/outbound/seen.rs</code>: accept and persist message ids in the same journal; add the message-id accessor used by both feeds.</li>
 <li><code>rust/crates/outbound/turn.rs</code>: expose text-part reconstruction and the existing publish path for a recovered message.</li>
 <li><code>rust/crates/outbound/runner.rs</code>: add gap tracking, the backfill task, session scope, cap, and the seen handoff. Keep it inside the reader/worker ownership model; no new process.</li>
@@ -403,7 +403,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>inline and attachment thresholds reuse the turn path.</li>
 <li>a live part and the same message from backfill publish once.</li>
 <li>backfill then live, and live then backfill, both dedupe.</li>
-<li>marking before publish and a failed publish produce one error, not a retry loop.</li>
+<li>marking before publish; a failed publish retries once per tick and is dropped after five attempts with one error log line, leaving the ids unseen for a later backfill.</li>
 <li>a backfill API failure logs once and does not stop the stream.</li>
 <li>cold start limits to the journal window and the top 20 sessions.</li>
 <li>an assistant message without <code>time.completed</code> is skipped.</li>

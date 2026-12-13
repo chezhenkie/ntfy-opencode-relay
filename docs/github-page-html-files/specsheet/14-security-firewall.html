@@ -327,13 +327,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <ul>
 <li>Status: standard, decided. The application writes no host firewall state; a user or administrator may add one tight rule, specified here.</li>
-<li>Scope: the relay&#39;s host firewall surface on Windows and Linux, the OS prompt, the optional tight rule, the LAN exposure, and the hardware and third-party firewall limits.</li>
+<li>Scope: host firewall rules on Windows and Linux, the OS prompt, the optional tight rule, the LAN exposure, and the hardware and third-party firewall limits.</li>
 <li>Related: <code>13-network-vpn-switching.md</code>, <code>11-auth-bootstrap.md</code>, <code>docs/firewall.md</code>, <code>docs/network.md</code>, <code>docs/https.md</code>, <code>docs/switching-networks-user-manual.md</code>.</li>
 </ul>
 <h2><span class="num">2</span>Boundary</h2>
 <div class="rule"></div>
 <p>The application never writes, requests or depends on a host firewall rule. It binds one unprivileged listener per current address of the active direct interface and keeps the front on loopback; a proxy profile opens no interface listener. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project&#39;s standard is no rule.</p>
-<p>The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter <code>docs/firewall.md</code> carries the commands; this spec fixes the shape and the boundary.</p>
+<p>The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter <code>docs/firewall.md</code> carries the commands; this spec fixes the rule fields and the boundary.</p>
 <h2><span class="num">3</span>Responsibilities</h2>
 <div class="rule"></div>
 <ul>
@@ -344,7 +344,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">4</span>The Windows prompt</h2>
 <div class="rule"></div>
-<p>Windows raises the prompt when a program listens on an address other than loopback and no inbound rule names that program. The prompt is per program path and profile, not per port or per traffic flow.</p>
+<p>Windows raises the prompt when a program listens on an address other than loopback and no inbound rule names that program. The prompt is per program path and profile, not per port or per request.</p>
 <table><thead><tr><th>answer</th><th>writes</th><th>consequence</th></tr></thead><tbody>
 <tr><td>Allow</td><td>two rules named <code>ntfy-relay.exe</code>, TCP and UDP, any local port, any remote, the checked profiles</td><td>the prompt stops while the rules remain; every source that can reach the bound address on those profiles is admitted</td></tr>
 <tr><td>Cancel or close</td><td>two block rules with the same scope</td><td>the block overrides the VPN client&#39;s peer allow; the phone path fails while the host&#39;s local health still answers</td></tr>

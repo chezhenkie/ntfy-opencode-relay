@@ -27,7 +27,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 | phone | one Android app | the F-Droid ntfy client; reads pushes, sends text, files and commands |
 | OpenCode | one host | runs the sessions; holds no ntfy token |
 
-One topic per project folder carries the traffic. The MCP server is part of `ntfy-relay`, so the install has one service binary.
+One topic per project folder carries the messages. The MCP server is part of `ntfy-relay`, so the install has one service binary.
 
 #### One-shot tools
 
@@ -47,7 +47,7 @@ The relay sits between two systems that never meet and is the only process that 
 
 ## *bridge mode*
 
-The relay is the command and control for the phone and the bridge mode, and it can run under the user's own management software. The manager starts and stops the relay and reads its status, lock, state, log and config. The relay already holds an OpenCode API client and the only host-side ntfy token, so the manager needs no ntfy token, no OpenCode API client, no MCP server, no extra listener and no second channel. The design adds a local JSON/REST control line through the relay: the manager sends a request, the relay executes it on OpenCode and returns the result. OpenCode is the server; the relay is one of its clients, and the desktop app is another. The control endpoint carries topics, status, stop and mode, and the OpenCode actions (`sessions`, `prompt`, `reply`, `stats` and `wake`) are implemented on the relay side, with `frontAsleep` on `stats` and the bridge-lane routes implemented (bridge-to-agent delivery on `POST /v1/bridge`, agent-to-bridge queueing on `POST /v1/bridge/reply`, inbox poll and ack); the relay control client module that calls them is built in its own project. The operator commands and the marker are in [managed root](docs/managed-root.md).
+The relay is the command and control for the phone and the bridge mode, and it can run under the user's own management software. The manager starts and stops the relay and reads its status, lock, state, log and config. The relay already holds an OpenCode API client and the only host-side ntfy token, so the manager needs no ntfy token, no OpenCode API client, no MCP server, no extra listener and no second channel. The design adds a local JSON/REST control line through the relay: the manager sends a request, the relay executes it on OpenCode and returns the result. OpenCode is the server; the relay is one of its clients, and the desktop app is another. The control endpoint carries topics, status, stop and mode, and the OpenCode actions (`sessions`, `prompt`, `reply`, `stats` and `wake`) are implemented on the relay side, with `frontAsleep` on `stats` and the /v1/bridge routes implemented (bridge-to-agent delivery on `POST /v1/bridge`, agent-to-bridge queueing on `POST /v1/bridge/reply`, inbox poll and ack); the relay control client module that calls them is target work in its own project and is not built yet. The operator commands and the marker are in [managed root](docs/managed-root.md).
 
 
 ## *how a message travels*
@@ -66,16 +66,16 @@ The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the 
 
 ## *requirements*
 
-- A host for the ntfy server: the pinned native binary (the install default) or a container under Podman or Docker. `ntfy-deploy install` places the native binary and starts the relay; the container shape keeps its own compose or `apply` step
+- A host for the ntfy server: the pinned native binary (the install default) or a container under Docker. `ntfy-deploy install` places the native binary and starts the relay; the container backend keeps its own compose or `apply` step
 - A private VPN from phone to host; a peer-to-peer mesh is not required. A direct profile gives the host an interface address; the tested Tailscale proxy profile adds TLS on 443 through the VPN client's forwarder, and a generic proxy profile accepts an http or https URL on its named or default port. A direct profile serves plain HTTP on 8810 on an interface address inside the private network. A certificate must chain to a public root, because the relay uses the rustls public store; a private CA is not supported
-- The default network shape is VPN-only: the relay binds the active VPN profile and the local network is dropped for hardening. A LAN direct profile is off by default.
+- The default network setup is VPN-only: the relay binds the active VPN profile and the local network is dropped for hardening. A LAN direct profile is off by default.
 - The F-Droid ntfy client on Android, with no Firebase and no Play services
 - OpenCode 2.2.7 or newer
 
 
 ## *install*
 
-Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the native install default, the Windows Podman path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network profiles are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md). The network switching standard is [specsheet 13](docs/specsheet/13-network-vpn-switching.md).
+Start at https://chezhenkie.github.io/ntfy-opencode-relay/, the published manual, or read [docs/index.md](docs/index.md) in the repository: binaries and checksums, the native install default, the Windows Docker path, the Ubuntu routes, the private network and the HTTPS switch. The phone side is [docs/phone-app-user-manual.md](docs/phone-app-user-manual.md); network profiles are in [docs/switching-networks-user-manual.md](docs/switching-networks-user-manual.md). The network switching standard is [specsheet 13](docs/specsheet/13-network-vpn-switching.md).
 
 After the install, check the path:
 
@@ -137,7 +137,7 @@ CI runs the Node checks on Windows and the Rust tests on Ubuntu and Windows.
 
 Protocols:
 
-| surface | where | direction |
+| interface | where | direction |
 |---|---|---|
 | REST | ntfy server: `POST /<topic>` to publish, `PUT` for files, `GET /v1/health` | relay to ntfy |
 | REST | OpenCode server: `/api/session/<id>/prompt`, `/api/session/<id>/message`, `/api/session/<id>/permission`, `/api/session/<id>/compact`, `/api/skill` | relay to OpenCode |

@@ -58,7 +58,7 @@ Before the checks, the suite polls the topic once with the configured token. A 4
 
 ## Notes
 
-The suite publishes to `e2e-smoke` with the `oc-out` tag. The relay ignores that tag and subscribes only to project folder names, so the traffic never reaches a session.
+The suite publishes to `e2e-smoke` with the `oc-out` tag. The relay ignores that tag and subscribes only to project folder names, so the messages never reach a session.
 
 ntfy has no HTTP route that removes a published message. With `--cache-db` the suite deletes the topic's rows from a local `cache.db` and removes their attachment files, which requires Node 22.13 or newer; without it, cleanup prints `skipped` and the messages expire with the server cache. The CI container job bind-mounts its cache directory, so the topic is empty after that run.
 

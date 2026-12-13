@@ -4,7 +4,7 @@
 
 - Scope: how `/allow`, `/always`, and `/deny` from the phone select the OpenCode session and permission request they answer.
 - Status: implemented and live-verified on 2026-11-13; the UI-driven ask case passed on 2026-11-18. The local audit holds the matrix.
-- Related: `01-phone-continuation.md` (permission contract), `08-comms-and-mcp.md` (surfaces), `../operations.md` (notification behavior), `../phone-app-user-manual.md` (phone commands), `../open-work.md` item 10.2.
+- Related: `01-phone-continuation.md` (permission contract), `08-comms-and-mcp.md` (interfaces), `../operations.md` (notification behavior), `../phone-app-user-manual.md` (phone commands), `../open-work.md` item 10.2.
 
 ## 1. Problem
 
@@ -69,7 +69,7 @@ File: `<state file directory>\ntfy-relay-asks.json`, beside the state file, comp
 {"version":1,"asks":[{"code":"3f2a","request":"per_1d4e...","session":"ses_e2b1...","topic":"oc-proj","title":"phone round","pushed":1794573661000}]}
 ```
 
-Write path: serialize, write a temporary file in the same directory, `sync_all`, rename, fsync the parent on Unix, mode 0600. Read path: missing file is an empty registry; a file that is unreadable, larger than 1 MiB, not UTF-8, invalid JSON, or a version other than 1 moves the file to `<name>.corrupt-<ms>` and starts empty.
+Write path: serialize, write a temporary file in the same directory, `sync_all`, rename, fsync the parent on Unix, mode 0600 on Unix. Read path: missing file is an empty registry; a file that is unreadable, larger than 1 MiB, not UTF-8, invalid JSON, or a version other than 1 moves the file to `<name>.corrupt-<ms>` and starts empty.
 
 The registry stores no tokens, command text, or file paths. Titles are the same text already published to the phone.
 

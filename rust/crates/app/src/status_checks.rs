@@ -1,7 +1,7 @@
 //! Read-only platform rows for `ntfy-relay status`.
 //!
-//! This is the reporting half of `tools/startup-check.ps1`: the podman binary
-//! and machine, the container, the active network profile's edge or forwarder,
+//! This is the reporting half of `tools/startup-check.ps1`: the docker binary
+//! and daemon, the container, the active network profile's edge or forwarder,
 //! legacy relay files, and loopback health. Nothing is started, repaired, or
 //! elevated, and a failed row does not change the exit code.
 
@@ -24,7 +24,7 @@ const HEALTH_MAX_BYTES: u64 = 16 * 1024;
 /// A bound front answers a connect locally; a busy host must not hold the
 /// report for more than this.
 const FRONT_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-/// A hung podman machine, tailscale daemon, or network stack must not hold
+/// A hung docker daemon, tailscale daemon, or network stack must not hold
 /// `status` open; each platform command gets this long.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 const COMMAND_POLL: Duration = Duration::from_millis(25);
@@ -109,11 +109,11 @@ pub struct NativeTools {
     pub idle_minutes: u32,
 }
 
-/// Local paths and the URL the checks read. `NTFY_PODMAN_BIN` and
+/// Local paths and the URL the checks read. `NTFY_DOCKER_BIN` and
 /// `NTFY_HEALTH_URL` override the defaults, as the startup check does.
 #[derive(Debug, Clone)]
 pub struct Tools {
-    pub podman: PathBuf,
+    pub docker: PathBuf,
     pub opencode_dirs: Vec<PathBuf>,
     pub health_url: String,
     /// The upstream server address without the scheme, for the front detail.
@@ -161,7 +161,7 @@ impl Tools {
             .trim_end_matches('/')
             .to_string();
         Self {
-            podman: env_program("NTFY_PODMAN_BIN", podman_default()),
+            docker: env_program("NTFY_DOCKER_BIN", docker_default()),
             opencode_dirs: opencode_dirs(),
             health_url,
             upstream,
@@ -206,21 +206,8 @@ fn env_program(name: &str, fallback: PathBuf) -> PathBuf {
         .unwrap_or(fallback)
 }
 
-fn podman_default() -> PathBuf {
-    if cfg!(windows) {
-        local_app_data()
-            .join("Programs")
-            .join("Podman")
-            .join("podman.exe")
-    } else {
-        PathBuf::from("podman")
-    }
-}
-
-fn local_app_data() -> PathBuf {
-    env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_default()
+fn docker_default() -> PathBuf {
+    PathBuf::from("docker")
 }
 
 fn user_home() -> PathBuf {
@@ -415,59 +402,56 @@ pub fn gather(
 
     let native_shape = tools.native.is_some();
     if native_shape {
-        // The relay owns the child; a podman probe would report the other
+        // The relay owns the child; a docker probe would report the other
         // shape's absence as a fault on a healthy native root.
         for name in [
-            "podman-binary",
-            "podman-machine",
+            "docker-binary",
+            "docker-daemon",
             "container-present",
             "container-health",
         ] {
             rows.push(Row::skip(name, "native shape"));
         }
     } else {
-        let podman_ok = match runner.run(&tools.podman, &["--version"]) {
+        let docker_ok = match runner.run(&tools.docker, &["--version"]) {
             Ok(version) => {
-                rows.push(Row::pass("podman-binary", version));
+                rows.push(Row::pass("docker-binary", version));
                 true
             }
             Err(error) => {
-                rows.push(Row::fail("podman-binary", error));
+                rows.push(Row::fail("docker-binary", error));
                 false
             }
         };
 
-        let machine_running = if !podman_ok {
-            rows.push(Row::skip("podman-machine", "podman unavailable"));
+        let daemon_running = if !docker_ok {
+            rows.push(Row::skip("docker-daemon", "docker unavailable"));
             false
-        } else if platform == Platform::Linux {
-            rows.push(Row::pass("podman-machine", "native, no machine"));
-            true
         } else {
-            let args = ["machine", "list", "--format", "{{.Running}}"];
-            match runner.run(&tools.podman, &args) {
-                Ok(text) if machine_is_running(&text) => {
-                    rows.push(Row::pass("podman-machine", "running"));
+            let args = ["info", "--format", "{{.ServerVersion}}"];
+            match runner.run(&tools.docker, &args) {
+                Ok(text) if !text.is_empty() => {
+                    rows.push(Row::pass("docker-daemon", "running"));
                     true
                 }
                 Ok(_) => {
-                    rows.push(Row::fail("podman-machine", "stopped"));
+                    rows.push(Row::fail("docker-daemon", "stopped"));
                     false
                 }
                 Err(error) => {
-                    rows.push(Row::fail("podman-machine", error));
+                    rows.push(Row::fail("docker-daemon", error));
                     false
                 }
             }
         };
 
         let mut container_reason = "container not reachable";
-        let container_present = if !podman_ok {
-            container_reason = "podman unavailable";
+        let container_present = if !docker_ok {
+            container_reason = "docker unavailable";
             rows.push(Row::skip("container-present", container_reason));
             false
-        } else if !machine_running {
-            container_reason = "machine stopped";
+        } else if !daemon_running {
+            container_reason = "daemon stopped";
             rows.push(Row::skip("container-present", container_reason));
             false
         } else {
@@ -479,7 +463,7 @@ pub fn gather(
                 "--format",
                 "{{.Names}}",
             ];
-            match runner.run(&tools.podman, &args) {
+            match runner.run(&tools.docker, &args) {
                 Ok(text) if container_present(&text, "ntfy") => {
                     rows.push(Row::pass("container-present", "ntfy"));
                     true
@@ -490,7 +474,7 @@ pub fn gather(
                     false
                 }
                 Err(error) => {
-                    container_reason = "podman ps failed";
+                    container_reason = "docker ps failed";
                     rows.push(Row::fail("container-present", error));
                     false
                 }
@@ -502,7 +486,7 @@ pub fn gather(
         } else {
             let format =
                 "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}";
-            match runner.run(&tools.podman, &["inspect", "ntfy", "--format", format]) {
+            match runner.run(&tools.docker, &["inspect", "ntfy", "--format", format]) {
                 Ok(text) if text == "healthy" => {
                     rows.push(Row::pass("container-health", "healthy"))
                 }
@@ -683,10 +667,6 @@ fn acl_row(platform: Platform, root: &Path, profile: Option<&Path>) -> Row {
     }
 }
 
-pub fn machine_is_running(text: &str) -> bool {
-    text.lines().any(|line| line.trim() == "true")
-}
-
 pub fn container_present(text: &str, name: &str) -> bool {
     text.lines().any(|line| line.trim() == name)
 }
@@ -714,7 +694,7 @@ mod tests {
     use super::*;
     use ntfy_relay_core::test_support::Scratch;
 
-    const INSPECT: &str = "podman inspect ntfy --format {{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}";
+    const INSPECT: &str = "docker inspect ntfy --format {{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}";
 
     struct FakeRunner {
         responses: Vec<(String, Result<String, String>)>,
@@ -752,7 +732,7 @@ mod tests {
 
     fn tools(dirs: Vec<PathBuf>) -> Tools {
         Tools {
-            podman: PathBuf::from("podman"),
+            docker: PathBuf::from("docker"),
             opencode_dirs: dirs,
             health_url: "http://127.0.0.1:8810/v1/health".to_string(),
             upstream: "127.0.0.1:8811".to_string(),
@@ -787,10 +767,10 @@ mod tests {
 
     fn passing_runner() -> FakeRunner {
         FakeRunner::new()
-            .set("podman --version", "podman version 5.8.3")
-            .set("podman machine list --format {{.Running}}", "true")
+            .set("docker --version", "Docker version 27.5.1")
+            .set("docker info --format {{.ServerVersion}}", "27.5.1")
             .set(
-                "podman ps -a --filter name=^ntfy$ --format {{.Names}}",
+                "docker ps -a --filter name=^ntfy$ --format {{.Names}}",
                 "ntfy",
             )
             .set(INSPECT, "healthy")
@@ -856,8 +836,8 @@ mod tests {
             rows.iter().all(|row| row.verdict != Verdict::Fail),
             "{rows:#?}"
         );
-        assert_eq!(row(&rows, "podman-binary").verdict, Verdict::Skip);
-        assert_eq!(row(&rows, "podman-binary").detail, "native shape");
+        assert_eq!(row(&rows, "docker-binary").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "docker-binary").detail, "native shape");
         assert_eq!(row(&rows, "native").line(), "PASS native ntfy.exe idle=35m");
         assert_eq!(
             row(&rows, "front").line(),
@@ -981,49 +961,53 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_machine_skips_the_container_rows() {
+    fn a_stopped_daemon_skips_the_container_rows() {
         let dir = empty_dir("stopped");
         let runner = FakeRunner::new()
-            .set("podman --version", "podman version 5.8.3")
-            .set("podman machine list --format {{.Running}}", "false");
+            .set("docker --version", "Docker version 27.5.1")
+            .fail(
+                "docker info --format {{.ServerVersion}}",
+                "docker daemon unavailable",
+            );
         let rows = gather(
             Platform::Windows,
             &tools(vec![dir.path().to_path_buf()]),
             &runner,
             Health::Error("connection refused".to_string()),
         );
-        assert_eq!(row(&rows, "podman-machine").verdict, Verdict::Fail);
+        assert_eq!(row(&rows, "docker-daemon").verdict, Verdict::Fail);
         assert_eq!(row(&rows, "container-present").verdict, Verdict::Skip);
-        assert_eq!(row(&rows, "container-present").detail, "machine stopped");
+        assert_eq!(row(&rows, "container-present").detail, "daemon stopped");
         assert_eq!(row(&rows, "container-health").verdict, Verdict::Skip);
         assert_eq!(row(&rows, "https-health").verdict, Verdict::Fail);
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn a_missing_podman_skips_the_machine_and_container_rows() {
-        let dir = empty_dir("no-podman");
-        let runner = FakeRunner::new().fail("podman --version", "podman: not found");
+    fn a_missing_docker_skips_the_daemon_and_container_rows() {
+        let dir = empty_dir("no-docker");
+        let runner = FakeRunner::new().fail("docker --version", "docker: not found");
         let rows = gather(
             Platform::Windows,
             &tools(vec![dir.path().to_path_buf()]),
             &runner,
             Health::Error("connection refused".to_string()),
         );
-        assert_eq!(row(&rows, "podman-binary").verdict, Verdict::Fail);
-        assert_eq!(row(&rows, "podman-machine").verdict, Verdict::Skip);
+        assert_eq!(row(&rows, "docker-binary").verdict, Verdict::Fail);
+        assert_eq!(row(&rows, "docker-daemon").verdict, Verdict::Skip);
         assert_eq!(row(&rows, "container-present").verdict, Verdict::Skip);
         assert_eq!(row(&rows, "container-health").verdict, Verdict::Skip);
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn linux_has_no_machine_and_skips_the_native_edge_rows() {
+    fn linux_checks_the_daemon_and_skips_the_native_edge_rows() {
         let dir = empty_dir("linux");
         let runner = FakeRunner::new()
-            .set("podman --version", "podman version 5.8.3")
+            .set("docker --version", "Docker version 27.5.1")
+            .set("docker info --format {{.ServerVersion}}", "27.5.1")
             .set(
-                "podman ps -a --filter name=^ntfy$ --format {{.Names}}",
+                "docker ps -a --filter name=^ntfy$ --format {{.Names}}",
                 "ntfy",
             )
             .set(INSPECT, "healthy");
@@ -1036,7 +1020,7 @@ mod tests {
                 healthy: true,
             },
         );
-        assert_eq!(row(&rows, "podman-machine").verdict, Verdict::Pass);
+        assert_eq!(row(&rows, "docker-daemon").verdict, Verdict::Pass);
         assert_eq!(row(&rows, "edge").verdict, Verdict::Skip);
         assert_eq!(row(&rows, "forwarder").verdict, Verdict::Skip);
         let _ = fs::remove_dir_all(dir);
@@ -1163,11 +1147,7 @@ mod tests {
     }
 
     #[test]
-    fn machine_and_container_text_is_matched_exactly() {
-        assert!(machine_is_running("true\n"));
-        assert!(machine_is_running("true\ntrue"));
-        assert!(!machine_is_running("false"));
-        assert!(!machine_is_running(""));
+    fn container_text_is_matched_exactly() {
         assert!(container_present("other\nntfy\n", "ntfy"));
         assert!(!container_present("ntfy-backup", "ntfy"));
     }

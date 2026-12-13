@@ -38,8 +38,8 @@ The F-Droid build has no setting to disable instant delivery; that is the intend
 Container:
 
 ```powershell
-podman exec ntfy sh -c 'grep -E "upstream|firebase" /etc/ntfy/server.yml'
-podman exec ntfy sh -c 'env | grep -iE "firebase|upstream" || echo no-firebase-env'
+docker exec ntfy sh -c 'grep -E "upstream|firebase" /etc/ntfy/server.yml'
+docker exec ntfy sh -c 'env | grep -iE "firebase|upstream" || echo no-firebase-env'
 ```
 
 Native Ubuntu:

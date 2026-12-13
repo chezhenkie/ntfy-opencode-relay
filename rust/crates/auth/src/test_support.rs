@@ -1,4 +1,4 @@
-//! Fakes: no podman runs in CI, and every command is observable.
+//! Fakes: no docker runs in CI, and every command is observable.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -148,10 +148,10 @@ fn key(program: &str, args: &[String]) -> String {
     .to_string()
 }
 
-/// The index of the ntfy subcommand: after `podman exec [-e NAME ...] <container>`,
+/// The index of the ntfy subcommand: after `docker exec [-e NAME ...] <container>`,
 /// or zero when the runner starts the native binary directly.
 fn base_index(program: &str, args: &[String]) -> usize {
-    if program != "podman" {
+    if program != "docker" {
         return 0;
     }
     let mut index = 1;

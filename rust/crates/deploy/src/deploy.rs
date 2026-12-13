@@ -19,7 +19,7 @@ use crate::backend::Backend;
 use crate::config::{ConfigError, DeployConfig};
 use crate::platform::Platform;
 
-const PODMAN: &str = "podman";
+const DOCKER: &str = "docker";
 const CONTAINER_PORT: u16 = 8080;
 const INSPECT_PORT_KEY: &str = "8080/tcp";
 const LOOPBACK_ADDRESS: &str = "127.0.0.1";
@@ -329,8 +329,8 @@ impl<'a> Plan<'a> {
                     )
                 })?;
                 let publish = container_publish(platform, port);
-                // Windows publishes inside the Podman VM; wslrelay exposes
-                // IPv6 loopback only, matching the old container route.
+                // Windows publishes through Docker Desktop; the host reaches
+                // it on IPv6 loopback.
                 let probe = if platform == Platform::Windows {
                     SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port))
                 } else {
@@ -415,14 +415,14 @@ impl<'a> Plan<'a> {
 
     pub fn inspect_command(&self) -> PlatformCommand {
         PlatformCommand {
-            program: PODMAN,
+            program: DOCKER,
             args: vec!["inspect".to_string(), self.summary.container.clone()],
         }
     }
 
     pub fn image_inspect_command(&self) -> PlatformCommand {
         PlatformCommand {
-            program: PODMAN,
+            program: DOCKER,
             args: vec![
                 "image".to_string(),
                 "inspect".to_string(),
@@ -435,14 +435,14 @@ impl<'a> Plan<'a> {
 
     pub fn stop_command(&self) -> PlatformCommand {
         PlatformCommand {
-            program: PODMAN,
+            program: DOCKER,
             args: vec!["stop".to_string(), self.summary.container.clone()],
         }
     }
 
     pub fn remove_command(&self) -> PlatformCommand {
         PlatformCommand {
-            program: PODMAN,
+            program: DOCKER,
             args: vec!["rm".to_string(), self.summary.container.clone()],
         }
     }
@@ -450,7 +450,7 @@ impl<'a> Plan<'a> {
     pub fn run_command(&self) -> PlatformCommand {
         let container = self.config.container.as_ref().expect("container plan");
         PlatformCommand {
-            program: PODMAN,
+            program: DOCKER,
             args: vec![
                 "run".to_string(),
                 "-d".to_string(),
@@ -464,7 +464,7 @@ impl<'a> Plan<'a> {
                 "--cap-drop=ALL".to_string(),
                 "--security-opt".to_string(),
                 "no-new-privileges".to_string(),
-                "--log-driver=k8s-file".to_string(),
+                "--log-driver=json-file".to_string(),
                 "--log-opt".to_string(),
                 "max-size=10m".to_string(),
                 "-p".to_string(),
@@ -484,8 +484,8 @@ impl<'a> Plan<'a> {
         let host = host.trim();
         let wildcard = host.is_empty() || host == "0.0.0.0" || host == "::";
         match self.platform {
-            // The Windows container publishes inside the Podman VM and the
-            // host reaches it only through loopback; Linux binds loopback.
+            // Windows publishes through Docker Desktop and the host reaches
+            // it only through loopback; Linux binds loopback.
             Platform::Windows => wildcard || host == LOOPBACK_ADDRESS || host == "::1",
             Platform::Linux => host == LOOPBACK_ADDRESS || host == "::1",
         }
@@ -773,7 +773,7 @@ impl InspectInfo {
                 .iter()
                 .any(|value| value.starts_with("no-new-privileges"))
             && self.tmpfs.iter().any(|value| value == "/tmp")
-            && (self.log_driver == "k8s-file" || self.log_driver == "json-file")
+            && self.log_driver == "json-file"
     }
 }
 
@@ -1005,7 +1005,7 @@ mod tests {
         host: &str,
         hardening: bool,
     ) -> String {
-        let mut env = vec!["container=podman".to_string()];
+        let mut env: Vec<String> = Vec::new();
         if extra_env {
             env.push("NTFY_BASE_URL=https://ntfy.example.ts.net".to_string());
             env.push("NTFY_BEHIND_PROXY=true".to_string());
@@ -1021,7 +1021,7 @@ mod tests {
             host_config["CapDrop"] = serde_json::json!(["ALL"]);
             host_config["SecurityOpt"] = serde_json::json!(["no-new-privileges"]);
             host_config["Tmpfs"] = serde_json::json!({ "/tmp": "" });
-            host_config["LogConfig"] = serde_json::json!({ "Type": "k8s-file", "Config": {} });
+            host_config["LogConfig"] = serde_json::json!({ "Type": "json-file", "Config": {} });
         }
         let mut entry = serde_json::json!({
             "ImageName": config.container.as_ref().unwrap().image,
@@ -1201,7 +1201,7 @@ mod tests {
             .contains(&"NTFY_BASE_URL=https://ntfy.example.ts.net".to_string()));
         assert!(run.1.contains(&"NTFY_BEHIND_PROXY=true".to_string()));
         assert!(run.1.contains(&"127.0.0.1:8810:8080".to_string()));
-        assert!(run.1.contains(&"--log-driver=k8s-file".to_string()));
+        assert!(run.1.contains(&"--log-driver=json-file".to_string()));
     }
 
     #[test]

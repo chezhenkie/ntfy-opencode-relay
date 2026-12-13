@@ -2,7 +2,7 @@
 //! token.
 //!
 //! The crate owns `ntfy-auth.json` in the relay install root and runs only the
-//! server CLI, either through `podman exec` or, for a native server, the
+//! server CLI, either through `docker exec` or, for a native server, the
 //! pinned ntfy binary with its own server config. It never edits `auth.db`,
 //! never creates a second server, and never prints a token. Spec
 //! `docs/specsheet/11-auth-bootstrap.md`.

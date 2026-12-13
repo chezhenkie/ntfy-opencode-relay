@@ -46,7 +46,7 @@ A native backend:
 }
 ```
 
-`ntfy-deploy install` writes the native shape on a fresh root, and `install --migrate-native` moves an existing container file to it. Spec 10 carries the installer rules.
+`ntfy-deploy install` writes the native backend on a fresh root, and `install --migrate-native` moves an existing container file to it. Spec 10 carries the installer rules.
 
 - Strict JSON: unknown fields, another version, and a missing field fail with exit 2.
 - Exactly one of `container` and `native` is required; both or neither is exit 2.
@@ -83,12 +83,12 @@ The tool runs exactly these forms, directly, never through a shell.
 Container:
 
 ```text
-podman exec <container> ntfy user list
-podman exec -e NTFY_PASSWORD <container> ntfy user add --role=user <user>
-podman exec <container> ntfy access <user>
-podman exec <container> ntfy access <user> <topic> <permission>
-podman exec <container> ntfy token list <user>
-podman exec <container> ntfy token add --label=<label> <user>
+docker exec <container> ntfy user list
+docker exec -e NTFY_PASSWORD <container> ntfy user add --role=user <user>
+docker exec <container> ntfy access <user>
+docker exec <container> ntfy access <user> <topic> <permission>
+docker exec <container> ntfy token list <user>
+docker exec <container> ntfy token add --label=<label> <user>
 ```
 
 Native:
@@ -130,9 +130,9 @@ A native dry run whose `auth.db` is absent starts nothing and reports the plan a
 - The native start uses the relay's own server config and data folder; the tool writes no server config and no cache file.
 - The tool reads no relay config, deploy config, or OpenCode file, and never restarts the relay. The relay does not run this tool either: it waits for the token file and attaches it on its own.
 - It does not create a user with a password that anything uses, and it does not print a secret.
-- Rotation, expiry, and revocation stay in `tools\rotate-token.ps1`, which rotates the configured user (phone in the shipped config) since 0.14.0. It reads `container` or `native` from `ntfy-auth.json`: a container runs the CLI through `podman exec`, a native root runs the pinned binary with `NTFY_CONFIG_FILE`. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so `server.yml` and `auth.db` exist.
+- Rotation, expiry, and revocation stay in `tools\rotate-token.ps1`, which rotates the configured user (phone in the shipped config) since 0.14.0. It reads `container` or `native` from `ntfy-auth.json`: a container runs the CLI through `docker exec`, a native root runs the pinned binary with `NTFY_CONFIG_FILE`. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so `server.yml` and `auth.db` exist.
 - The relay stays the only publisher; this tool writes auth state and the token file, nothing else.
 
 ## Tests
 
-The crate uses a fake `CommandRunner` and a fake server bootstrap; CI runs no podman and no ntfy. The suite covers config parsing and every rejected shape, exactly one backend, native path resolution, a first apply that creates all three, a second apply with no mutating command, a kept token file, a restored missing file, a replaced stale file, dry run, status in each token state, a command failure, missing token output, an unwritable file, `0600` on Unix, the CLI table parsers, the password shape, the native binary and `NTFY_CONFIG_FILE` calls, the native bootstrap start and guard drop, and a native dry run and status that start nothing. The server module covers the `auth-file` line in single quotes, double quotes, bare and escaped, a relative path, a missing key, missing binary and config, and a real one-shot start on Unix.
+The crate tests use a fake `CommandRunner` and a fake server bootstrap, so they run no docker and no ntfy; the CI container job builds and runs the image separately. The suite covers config parsing and every rejected malformed config, exactly one backend, native path resolution, a first apply that creates all three, a second apply with no mutating command, a kept token file, a restored missing file, a replaced stale file, dry run, status in each token state, a command failure, missing token output, an unwritable file, `0600` on Unix, the CLI table parsers, the password format, the native binary and `NTFY_CONFIG_FILE` calls, the native bootstrap start and guard drop, and a native dry run and status that start nothing. The server module covers the `auth-file` line in single quotes, double quotes, bare and escaped, a relative path, a missing key, missing binary and config, and a real one-shot start on Unix.

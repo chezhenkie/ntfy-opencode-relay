@@ -43,7 +43,7 @@ Type commands in the message bar the same way as a normal message. A message wit
 | --- | --- |
 | `/help` | list the commands |
 | `/status` | relay status: topics, queue, target, pending asks, uptime |
-| `/new [title]` | create a session in the project and send the next message to it; the title is optional and capped at 200 characters |
+| `/new [title]` | create a session in the project and send the next message to it; the title is optional and capped at 200 UTF-16 code units |
 | `/sessions [count]` | list recent sessions with numbers and titles |
 | `/to` | list up to five sessions with numbers, for the next message |
 | `/to 2` | send the next message to entry 2 of that list |

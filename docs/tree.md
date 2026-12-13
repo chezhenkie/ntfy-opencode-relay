@@ -5,8 +5,8 @@ ntfy-proj\
   README.md                       entry point: parts, quick start, checks
   CHANGELOG.md                    change list, versioned
   requirements.md                 host, network and client requirements
-  AGENT-NOTES-NTFY.md             accepted decision record: standalone and managed shapes
-  BRIDGE-LANE-NOTE.md             bridge lane on the loopback control endpoint
+  AGENT-NOTES-NTFY.md             accepted decision record: standalone and managed install states
+  BRIDGE-LANE-NOTE.md             /v1/bridge routes on the loopback control endpoint
   LICENSE                         MIT
   package.json                    type module, Node >= 20, pins, tlds, links, secrets and site scripts
   .gitignore                      ignored local files and build output
@@ -43,7 +43,7 @@ ntfy-proj\
       ntfy\
         Cargo.toml
         src\                                          header, http, publish, sse, stream, attach
-        tests\                                        wire parity and attachment fixtures
+        tests\                                        byte parity and attachment fixtures
       opencode\
         Cargo.toml
         src\                                          api client, event types, SessionApi and PermissionApi impl
@@ -53,13 +53,13 @@ ntfy-proj\
         src\lib.rs                                      crate root
         src\runner.rs                                 event subscription, bounded channel, backfill, push worker
         src\turn.rs, files.rs, topic.rs               turn buffering and recovery, auto-attach and send_file, session topic
-        src\format.rs, permission.rs, publish.rs, lane.rs  push text, grace scheduling, wire selection, background backfill and auto-attach tasks
-        src\scope.rs, log.rs                          project containment, logger seam
+        src\format.rs, permission.rs, publish.rs, lane.rs  push text, grace scheduling, publish style selection, background backfill and auto-attach tasks
+        src\scope.rs, log.rs                          project containment, Log trait
         src\seen.rs                                   durable event-id and message-id window across restarts
       control\
         Cargo.toml
         src\lib.rs                                      crate root
-        src\types.rs                                  envelope, error codes, mode names, reply bodies
+        src\types.rs                                  response body format, error codes, mode names, reply bodies
         src\policy.rs                                 root add, remove, containment, platform case rule
         src\runtime.rs                                endpoint file with pid, port, per-process token
         src\process.rs                                pid liveness for the lock and the endpoint file
@@ -97,17 +97,17 @@ ntfy-proj\
         src\test_support.rs                           fake runners and temp root for tests
         src\main.rs                                   ntfy-deploy apply|status|mode|profile|init|install|remove CLI
         src\config.rs                                 profile record plus container block
-        src\deploy.rs, status.rs, runner.rs           apply, health wait, profile status, command seam
+        src\deploy.rs, status.rs, runner.rs           apply, health wait, profile status, command runner trait
         src\mode.rs                                   init, profile menu, switch, profile edits
         src\platform.rs                               Windows and Linux target names
         src\install.rs                                release placement, config defaults, tasks, units
-        src\backend.rs                                native or container shape of the install root
+        src\backend.rs                                native or container backend of the install root
       auth\
         Cargo.toml
         build.rs                  embeds the Windows icon and version strings
         src\lib.rs                                      crate root
         src\main.rs                                   ntfy-auth apply|status CLI
-        src\config.rs, auth.rs, runner.rs             config rules, bootstrap sequence, command seam
+        src\config.rs, auth.rs, runner.rs             config rules, bootstrap sequence, command runner trait
         src\server.rs                                 native binary, server config, one-shot start
         src\test_support.rs                           fake container CLI, fake server and temp root
       admin\
@@ -115,7 +115,7 @@ ntfy-proj\
         build.rs                  embeds the Windows icon and version strings
         src\lib.rs                                      crate root
         src\main.rs, cli.rs                           ntfy-admin topics|add|remove|status|stop|mode
-        src\endpoint.rs, run.rs                       live client seam, dispatch, one line per item
+        src\endpoint.rs, run.rs                       live endpoint client, dispatch, one line per item
   .github\
     workflows\ci.yml              Node checks on windows; Rust matrix on ubuntu and windows; audit, container and weekly secret-history jobs
     workflows\release.yml         patch bump, three targets, image, release, cleanup
@@ -135,7 +135,7 @@ ntfy-proj\
     switching-networks-user-manual.md  switching Tailscale, Nord Meshnet, and LAN
     zero-google.md          the three leak paths, and how each is disabled
     binaries.md             ntfy binaries and checksums
-    windows-podman.md       optional Windows container route: machine, image, run
+    windows-docker.md       optional Windows container route: daemon, image, run
     ubuntu.md               relay install, and the optional container root on Ubuntu
     network.md              private network, loopback binding, TLS terminator, base-url matrix
     https.md                HTTPS switch, forwarder check, firewall, rollback
@@ -155,9 +155,9 @@ ntfy-proj\
       05-js-to-rust-pitfalls.md   behavioral pitfalls for the port
       06-rust-crate-split.md      agreed process and crate split
       07-reconnect-backfill.md    Rust-only event gap recovery
-      08-comms-and-mcp.md         comms surfaces, MCP topology, shared crates
+      08-comms-and-mcp.md         interfaces between programs, MCP topology, shared crates
       09-permission-reply-routing.md  phone permission replies bound to the ask
-      10-deploy-mode.md               file ownership, relay root, profile record, container shape
+      10-deploy-mode.md               file ownership, relay root, profile record, container backend
       11-auth-bootstrap.md            one principal, wildcard row, token file
       12-control-path.md              loopback endpoint, topic edits, stop, ntfy-admin
       13-network-vpn-switching.md     no-entanglement standard: profiles, direct and proxy, no elevation
@@ -198,12 +198,12 @@ ntfy-proj\
 The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: `inbound`, `opencode`, and `ntfy` depend on `core`; `native` is standalone; `app` depends on all of them. Only `app` and `outbound` name a concrete harness; `outbound` is the documented exception noted below.
 
 - `core`: `SessionApi` and `PermissionApi`, the topic rule, config parsing, the state file, text budgets, and link safety. The traits, topic rule, state, budgets, and link safety know no product name; config parsing names the adapter `opencode` (`adapter.name`, `opencode.baseUrl`). It knows no HTTP route or session id format.
-- `ntfy`: the ntfy wire: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.
+- `ntfy`: requests to the ntfy server: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.
 - `native`: the pinned ntfy binary, its archive pin and extraction, the rendered `server.yml`, the child supervisor, the front listener, and the network profile record and interface resolution. It depends on no workspace crate.
 - `inbound`: filter, dedupe, queue, routing, control engine, prompts, permission replies, inbox retention. It depends on the `core` traits, never on `opencode`.
 - `opencode`: the only harness crate today: API client, service registration and auth, event types, and the trait implementations. It is OpenCode-specific by design.
 - `app`: composition root: config gate, lock, log, discovery, SSE task, queue drain, CLI, `status`. It builds the OpenCode adapter and injects it into `inbound`.
 
-The seam is one direction: `inbound` calls the traits, `app` selects the implementation. A second harness adds its own crate implementing the same traits and a registry entry in `app`; `core`, `ntfy`, and `inbound` do not change. Its discovery and auth stay in that crate, because those are the least portable parts. `outbound` is the documented exception: turn tracking, file scan, and publish policy are neutral, while event mapping follows the harness event shapes and moves into the harness crate when a second one exists.
+Dependencies go one direction: `inbound` calls the traits, `app` selects the implementation. A second harness adds its own crate implementing the same traits and a registry entry in `app`; `core`, `ntfy`, and `inbound` do not change. Its discovery and auth stay in that crate, because those are the least portable parts. `outbound` is the documented exception: turn tracking, file scan, and publish policy are neutral, while event mapping follows the harness event JSON fields and moves into the harness crate when a second one exists.
 
-Today the boundary is narrow on purpose: `adapter.name` must be `opencode`, and discovery reads the OpenCode service registration. OpenCode is the only supported harness this year; the pi/omp seam is kept open, not implemented. The Rust outbound is the live publisher; text missed during an event gap is recovered from the message API. The Node relay was deleted in 0.8.0, so the Rust path is the only implementation.
+Today the boundary is narrow on purpose: `adapter.name` must be `opencode`, and discovery reads the OpenCode service registration. OpenCode is the only supported harness this year; the pi/omp traits are kept open, not implemented. The Rust outbound is the live publisher; text missed during an event gap is recovered from the message API. The Node relay was deleted in 0.8.0, so the Rust path is the only implementation.

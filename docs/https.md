@@ -1,4 +1,4 @@
-# 5. TLS front end and firewall surface
+# 5. TLS front listener and firewall rules
 
 The walkthrough applies a TLS terminator on the host that proxies to the relay front on loopback. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. On a native root the terminator reaches the relay front; on a container root it reaches the published loopback binding through IPv6 loopback on Windows or plain loopback on Linux.
 
@@ -34,7 +34,7 @@ Consequences:
 - A forwarder or terminator that presents the name and reaches the loopback front. Tailscale Serve is one tested option; any client forwarder works.
 - No public exposure feature. The server stays inside the private network.
 
-A certificate for a private address is normally unavailable, so HTTPS requires the DNS name. The hostname is published in the Certificate Transparency ledger and cannot be removed; the message traffic stays private.
+A certificate for a private address is normally unavailable, so HTTPS requires the DNS name. The hostname is published in the Certificate Transparency ledger and cannot be removed; the messages stay private.
 
 Check the certificate before changing anything:
 
@@ -70,7 +70,7 @@ Then check:
 curl.exe -sS https://<name>/v1/health
 ```
 
-No portproxy row is involved. A native root has no `wslrelay`; the relay front owns the loopback listener.
+No portproxy row is involved. A native root has no container forwarding; the relay front owns the loopback listener.
 
 ## 5.4 Profile changes
 
@@ -117,7 +117,7 @@ netsh interface portproxy show all
 
 Expected after the migration: no portproxy row remains. This is a one-time migration command, not part of a switch. The new tool never runs `netsh`.
 
-## 5.6 Firewall surface after the switch
+## 5.6 Firewall rules after the switch
 
 No inbound rule is added, and none is needed:
 

@@ -18,7 +18,7 @@ tool.
 | `ntfy-relay-@VERSION@-x86_64-windows.zip` | the four Windows executables and `native/` with the pinned ntfy archive |
 | `ntfy-relay-@VERSION@-x86_64-linux-gnu.tar.gz` | the four Linux binaries, glibc, and `native/` with the pinned ntfy archive |
 | `ntfy-relay-@VERSION@-x86_64-linux-musl.tar.gz` | the four Linux binaries, static musl, and `native/` with the pinned ntfy archive |
-| `ntfy-server-@NTFY_VERSION@-x86_64-docker-podman.tar` | the ntfy server, docker-archive for Docker or Podman |
+| `ntfy-server-@NTFY_VERSION@-x86_64-docker.tar` | the ntfy server, docker-archive |
 | `compose.yml`, `env.example` | container definition and its values |
 | `SHA256SUMS` | every asset above |
 
@@ -30,15 +30,13 @@ archive is not fetched from the network at install or start.
 
 ## Install
 
-Container, from the release folder, with either engine:
+Container, from the release folder:
 
 ```sh
-podman load -i ntfy-server-@NTFY_VERSION@-x86_64-docker-podman.tar
-# or: docker load -i ntfy-server-@NTFY_VERSION@-x86_64-docker-podman.tar
+docker load -i ntfy-server-@NTFY_VERSION@-x86_64-docker.tar
 cp env.example .env
 # set NTFY_BASE_URL to the public HTTPS name
-podman-compose up -d
-# or: docker compose up -d
+docker compose up -d
 ```
 
 The image carries the stable local tag `localhost/ntfy:server`, which
@@ -69,7 +67,7 @@ the relay. A host whose `systemctl` answers but whose user manager is not
 running takes the same path, reports `unit: skipped, no systemd user session (systemctl --user show-environment failed)`, and still starts the relay. The
 last line reads `result: installed, without autostart`. On a container root the
 token file is copied from the host that runs the container, because `ntfy-auth`
-drives `podman exec` there; a native root runs the pinned binary locally and
+drives `docker exec` there; a native root runs the pinned binary locally and
 writes the token on the relay host.
 
 Then run `ntfy-auth` from the relay root, which is not on `PATH` by default:

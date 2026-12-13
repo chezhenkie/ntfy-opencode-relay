@@ -2,13 +2,13 @@
 
 GitHub 504 on release downloads: use the API asset endpoint with `Accept: application/octet-stream`; resolve the asset ID from the release JSON first.
 
-`podman` not recognized on Windows (container root): the shell predates the installer PATH update. Prepend `$env:LOCALAPPDATA\Programs\Podman` or open a new shell.
+`docker` not recognized on Windows (container root): the shell predates the Docker Desktop PATH update. Prepend `C:\Program Files\Docker\Docker\resources\bin` or open a new shell.
 
-Healthcheck missing from the image (container root): the build used the OCI format. Rebuild with `--format docker`.
+Healthcheck missing from the image (container root): rebuild with `docker build`; it keeps the Dockerfile `HEALTHCHECK`.
 
-Container cannot bind port 80 (container root): the Windows machine is rootless. Keep the container port at 8080 and publish a high host port, or switch with `podman machine set --rootful`.
+Container cannot bind a low host port (container root): keep the container port at 8080 and publish the high host port 8810, as this setup does.
 
-The phone cannot reach the Windows container: a container root is proxy-only, so the forwarder must target `[::1]:8810`. A portproxy row is retired; remove an old one once. Do not create a v4tov4 rule to `127.0.0.1`: `wslrelay` does not listen there and the connection resets.
+The phone cannot reach the Windows container: a container root is proxy-only, so the forwarder must target `[::1]:8810`. A portproxy row is retired; remove an old one once. Do not create a v4tov4 rule to `127.0.0.1` for a container root; the published loopback target is `[::1]` on Windows.
 
 Do not add an inbound firewall rule for the private address. The listener is on the private address and loopback only, never the internet; the VPN client's inbound rule already allows the private path. A Windows firewall prompt on the relay's first listen is the OS asking for that rule. Allow writes TCP and UDP, any port, any remote; Cancel or close writes two block rules that override the peer allow and stop the phone. The tightest rule, if one is used, is program, TCP 8810, the phone's exact address and the VPN adapter, covered in [Firewall and the relay](firewall.md). Delete either prompt set with `netsh advfirewall firewall delete rule name="ntfy-relay.exe"`, elevated.
 
@@ -22,23 +22,16 @@ Permission denied on `cache.db` or attachments (container root): the image runs 
 
 Port already in use on Windows: check `Get-NetTCPConnection -LocalPort 8810 -State Listen`; stop the relay with `ntfy-admin stop` before republishing. On a container root, stop the container.
 
-Container does not return after `podman machine start`: check the restart policy and the user unit.
+Container does not return after the Docker daemon starts: check the restart policy and that the daemon service is enabled.
 
 ```powershell
-podman inspect ntfy --format '{{.HostConfig.RestartPolicy.Name}}'
-podman machine ssh 'systemctl --user is-enabled podman-restart'
+docker inspect ntfy --format '{{.HostConfig.RestartPolicy.Name}}'
+docker info --format '{{.ServerVersion}}'
 ```
 
-Expected: `unless-stopped` and `enabled`. Linger must be on for the machine user; the image sets `Linger=yes`.
+Expected: `unless-stopped` and a daemon version. On Linux the daemon is the `docker` service (`systemctl is-enabled docker` reads `enabled`); on Windows Docker Desktop must be running.
 
-`systemctl --user enable podman-restart` fails with `Access denied`: `~/.config/systemd` is owned by root in the machine image.
-
-```powershell
-podman machine ssh 'sudo chown -R user:user /home/user/.config/systemd'
-podman machine ssh 'systemctl --user enable --now podman-restart'
-```
-
-Containers disappear after `podman machine stop`: expected. The VM is the container host. Use the restart policy plus `podman-restart`, and start the machine again.
+Containers disappear after the daemon stops: expected while the daemon is down. Start Docker Desktop or the `docker` service again; the `unless-stopped` policy restores the container.
 
 `401` or `403` on publish or poll: auth is on and the request has no token. Use `-H "Authorization: Bearer <token>"`, or basic auth with an empty username and the token as the password. `/v1/health` stays open.
 
@@ -70,4 +63,4 @@ Shell window flashing from the logon task: the task action is `ntfy-relay.exe en
 
 File name opens a scam site on the phone: the client linkifies any domain-shaped token, and a name such as `readme.md` points at the `.md` country domain. Pushes now show `readme[.]md`; the Rust path defangs everything outside the allowlist. If a bare file name becomes clickable again, the running path skipped the filter: check `core::link_safe` in the daemon and restart the relay.
 
-Host in modern standby: host sleep stops the relay, the front and the native ntfy child; a container root also stops the container and, on Windows, the Podman VM. This is not the idle stop of the native child, which leaves the relay and front running. The network is off, so a phone publish during standby fails and is not stored; resend after resume. Resume is instant, though a long sleep can require a login. The relay's TCP stream can survive a short sleep, so no `subscribed` line appears after resume; a longer sleep lets the relay reconnect with backoff. Wake-on-LAN is not a remote path: magic packets are link-local and the private network is L3. Keep the host awake on AC when remote notifications must be continuous.
+Host in modern standby: host sleep stops the relay, the front and the native ntfy child; a container root also stops the container with the Docker daemon. This is not the idle stop of the native child, which leaves the relay and front running. The network is off, so a phone publish during standby fails and is not stored; resend after resume. Resume is instant, though a long sleep can require a login. The relay's TCP stream can survive a short sleep, so no `subscribed` line appears after resume; a longer sleep lets the relay reconnect with backoff. Wake-on-LAN is not a remote path: magic packets are link-local and the private network is L3. Keep the host awake on AC when remote notifications must be continuous.

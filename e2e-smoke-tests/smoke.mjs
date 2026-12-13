@@ -5,7 +5,7 @@
 // its HTTP API; the optional cleanup also edits a local cache file.
 //
 // The container, host route, and relay process are covered by
-// tools\startup-check.ps1 and ntfy-deploy status; this suite proves the wire
+// tools\startup-check.ps1 and ntfy-deploy status; this suite proves the publish and subscribe requests
 // the relay and the phone actually use.
 
 import fs from 'node:fs';

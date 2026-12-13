@@ -27,7 +27,7 @@ The response is `{ data: Session.Message.Info[], cursor: { previous, next } }`. 
 
 Verified on the pinned session: `limit=3&order=desc&type=assistant` returned complete assistant messages with ordered text content. `session.text.ended` already carries `assistantMessageID`, so live parts and backfilled messages share one dedupe key.
 
-Residual: `permission.asked` and `form.created` are transient and have no history endpoint. A gap can still hide an ask; text is the recoverable payload.
+Residual: `permission.asked` and `form.created` are transient and have no history endpoint. A gap can still hide an ask; the text can be recovered from the message list.
 
 ## Design
 
@@ -67,7 +67,7 @@ Residual: `permission.asked` and `form.created` are transient and have no histor
 
 ## Implementation steps
 
-1. `rust/crates/opencode`: add `list_messages(session_id, type, order, limit, cursor)` and the response types (message, content part, cursor). Test against a recorded fixture.
+1. `rust/crates/opencode`: add `messages(session_id, limit, cursor)` (assistant messages, newest first) and the response types (message, content part, cursor). Test against a recorded fixture.
 2. `rust/crates/outbound/seen.rs`: accept and persist message ids in the same journal; add the message-id accessor used by both feeds.
 3. `rust/crates/outbound/turn.rs`: expose text-part reconstruction and the existing publish path for a recovered message.
 4. `rust/crates/outbound/runner.rs`: add gap tracking, the backfill task, session scope, cap, and the seen handoff. Keep it inside the reader/worker ownership model; no new process.
@@ -86,7 +86,7 @@ Unit and integration:
 - inline and attachment thresholds reuse the turn path.
 - a live part and the same message from backfill publish once.
 - backfill then live, and live then backfill, both dedupe.
-- marking before publish and a failed publish produce one error, not a retry loop.
+- marking before publish; a failed publish retries once per tick and is dropped after five attempts with one error log line, leaving the ids unseen for a later backfill.
 - a backfill API failure logs once and does not stop the stream.
 - cold start limits to the journal window and the top 20 sessions.
 - an assistant message without `time.completed` is skipped.

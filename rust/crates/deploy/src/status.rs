@@ -2,7 +2,7 @@
 //! the listener, and the application health.
 //!
 //! Exit 0 when the active profile is healthy, 3 when it is not. A native root
-//! runs no podman and no netsh; the framework reads the interface table and
+//! runs no docker and no netsh; the framework reads the interface table and
 //! opens a TCP connection, nothing else.
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -95,7 +95,7 @@ pub fn gather(
         Backend::Native { .. } => gather_native(&plan, probe),
         Backend::Container => {
             let args = vec!["inspect".to_string(), plan.summary.container.clone()];
-            let output = runner.run("podman", &args)?;
+            let output = runner.run("docker", &args)?;
             let inspected = if output.status == 0 {
                 parse_inspect(&output.stdout)
             } else {
@@ -380,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn a_native_container_status_runs_no_podman() {
+    fn a_native_container_status_runs_no_docker() {
         let runner = FakeRunner::new();
         let config = DeployConfig::parse_text(
             r#"{"version":1,"active":"p","profiles":[{"id":"p","kind":"proxy","url":"http://127.0.0.1:1","target":"127.0.0.1:8810"}]}"#,
@@ -396,6 +396,6 @@ mod tests {
         assert!(runner
             .calls()
             .iter()
-            .all(|(program, _)| program != "podman"));
+            .all(|(program, _)| program != "docker"));
     }
 }

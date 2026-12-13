@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>5. TLS front end and firewall surface</title>
+<title>5. TLS front listener and firewall rules</title>
 <style>
 #tb{
   position:fixed;top:0;left:0;right:0;height:24px;z-index:10;
@@ -320,7 +320,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>5. TLS front end and firewall surface</h1>
+    <h1>5. TLS front listener and firewall rules</h1>
   </header>
   <main>
 <p>The walkthrough applies a TLS terminator on the host that proxies to the relay front on loopback. Any terminator that presents a certificate the phone trusts applies; the ntfy settings below stay the same. On a native root the terminator reaches the relay front; on a container root it reaches the published loopback binding through IPv6 loopback on Windows or plain loopback on Linux.</p>
@@ -349,7 +349,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>A forwarder or terminator that presents the name and reaches the loopback front. Tailscale Serve is one tested option; any client forwarder works.</li>
 <li>No public exposure feature. The server stays inside the private network.</li>
 </ul>
-<p>A certificate for a private address is normally unavailable, so HTTPS requires the DNS name. The hostname is published in the Certificate Transparency ledger and cannot be removed; the message traffic stays private.</p>
+<p>A certificate for a private address is normally unavailable, so HTTPS requires the DNS name. The hostname is published in the Certificate Transparency ledger and cannot be removed; the messages stay private.</p>
 <p>Check the certificate before changing anything:</p>
 <pre><code class="language-powershell">curl.exe -sS -o NUL -w &quot;%{http_code}`n&quot; https://&lt;name&gt;/</code></pre>
 <p><code>200</code> means the terminator and the certificate are working. A TLS error means the name, certificate, or trust store does not match.</p>
@@ -367,7 +367,7 @@ tailscale serve status</code></pre>
 <pre><code>terminator :443 -&gt; http://[::1]:8810</code></pre>
 <p>Then check:</p>
 <pre><code class="language-powershell">curl.exe -sS https://&lt;name&gt;/v1/health</code></pre>
-<p>No portproxy row is involved. A native root has no <code>wslrelay</code>; the relay front owns the loopback listener.</p>
+<p>No portproxy row is involved. A native root has no container forwarding; the relay front owns the loopback listener.</p>
 <h2><span class="num">4</span>5.4 Profile changes</h2>
 <div class="rule"></div>
 <p>Switch to the proxy profile:</p>
@@ -396,7 +396,7 @@ ntfy-deploy status</code></pre>
 <pre><code class="language-powershell">netsh interface portproxy delete v4tov6 listenaddress=&lt;old-address&gt; listenport=8810
 netsh interface portproxy show all</code></pre>
 <p>Expected after the migration: no portproxy row remains. This is a one-time migration command, not part of a switch. The new tool never runs <code>netsh</code>.</p>
-<h2><span class="num">6</span>5.6 Firewall surface after the switch</h2>
+<h2><span class="num">6</span>5.6 Firewall rules after the switch</h2>
 <div class="rule"></div>
 <p>No inbound rule is added, and none is needed:</p>
 <ul>

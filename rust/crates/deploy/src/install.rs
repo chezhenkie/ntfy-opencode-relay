@@ -78,8 +78,8 @@ fn native_binary_path(platform: Platform) -> String {
     format!("{NATIVE_DIR}/{}", binary_name(platform, "ntfy"))
 }
 
-/// Windows keeps the IPv6 loopback the container published through `wslrelay`;
-/// Linux binds IPv4 loopback, which a local terminator reaches.
+/// Windows keeps the IPv6 loopback; Linux binds IPv4 loopback, which a
+/// local terminator reaches.
 fn front_listen(platform: Platform) -> String {
     let host = match platform {
         Platform::Windows => "[::1]",
@@ -1763,8 +1763,8 @@ fn exec_action(program: &Path, arguments: &str, root: &Path) -> String {
 }
 
 /// The release relay is GUI-subsystem, so the task action runs it directly
-/// without a console window. Only the relay starts at logon: the Podman
-/// machine and the container belong to `apply`, not to boot.
+/// without a console window. Only the relay starts at logon: the container
+/// belongs to `apply`, not to boot.
 pub fn task_xml_startup(root: &Path, sid: &str) -> String {
     let relay = root.join("ntfy-relay.exe");
     let trigger =
@@ -1846,7 +1846,10 @@ mod tests {
     fn windows_runner() -> FakeRunner {
         let runner = FakeRunner::new();
         runner.set_stdout("whoami", "\"BOX\\user\",\"S-1-5-21-1-2-3-1001\"\n");
-        runner.set_stdout("where", "C:\\Program Files\\Podman\\podman.exe\n");
+        runner.set_stdout(
+            "where",
+            "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe\n",
+        );
         runner.set_stdout("ensure", "running pid=42\n");
         runner.set_stdout("stop", "");
         runner
@@ -2479,7 +2482,7 @@ mod tests {
         )));
         assert!(xml.contains("<Arguments>ensure</Arguments>"));
         assert!(xml.contains("<Description>Starts the relay at logon.</Description>"));
-        assert!(!xml.contains("Podman"));
+        assert!(!xml.contains("Docker"));
     }
 
     #[test]
@@ -2666,10 +2669,12 @@ mod tests {
 
     #[test]
     fn where_output_yields_the_first_path() {
-        let text = "C:\\Program Files\\Podman\\podman.exe\r\nC:\\other\\podman.exe\r\n";
+        let text = "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe\r\nC:\\other\\docker.exe\r\n";
         assert_eq!(
             parse_where(text),
-            Some(PathBuf::from("C:\\Program Files\\Podman\\podman.exe"))
+            Some(PathBuf::from(
+                "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe"
+            ))
         );
         assert_eq!(parse_where(""), None);
     }

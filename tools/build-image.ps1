@@ -27,12 +27,12 @@ if (-not $Tag) {
     $Tag = 'server'
 }
 
-if ($env:NTFY_PODMAN_BIN) {
-    $Podman = $env:NTFY_PODMAN_BIN
+if ($env:NTFY_DOCKER_BIN) {
+    $Docker = $env:NTFY_DOCKER_BIN
 } else {
-    $Podman = Join-Path $env:LOCALAPPDATA 'Programs\Podman\podman.exe'
+    $Docker = 'docker'
 }
 
 Write-Output "building localhost/ntfy:$Tag from $Context (ntfy $($pin.Groups[1].Value))"
-& $Podman build --format docker -t "localhost/ntfy:$Tag" -t 'localhost/ntfy:latest' $Context
+& $Docker build -t "localhost/ntfy:$Tag" -t 'localhost/ntfy:latest' $Context
 exit $LASTEXITCODE

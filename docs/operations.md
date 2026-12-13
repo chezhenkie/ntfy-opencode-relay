@@ -1,61 +1,38 @@
 # 7. Operations
 
-## 7.1 Machine lifecycle and restarts
+## 7.1 Docker daemon lifecycle and restarts
 
-Podman is daemonless. Killing the `podman` CLI does nothing to running containers. Killing `podman system service` inside the machine also leaves them running; conmon and crun own the processes. Killing `wslrelay` or `gvproxy` only breaks port forwarding.
+The Docker daemon owns the containers. Killing the `docker` CLI does nothing to running containers; stopping the daemon stops every container it runs.
 
-Stopping the machine is different: `podman machine stop` shuts down the WSL2 VM and every container in it. Containers do not survive that.
-
-Auto-start after a machine start needs two things:
-
-1. The container must have a restart policy:
+Auto-start after a daemon start needs a restart policy on the container:
 
 ```powershell
-podman inspect ntfy --format '{{.HostConfig.RestartPolicy.Name}}'
+docker inspect ntfy --format '{{.HostConfig.RestartPolicy.Name}}'
 ```
 
-Expected: `unless-stopped`.
+Expected: `unless-stopped`. The daemon itself is a host service: Docker Desktop on Windows, started at login when configured, and the `docker` service on Linux (`systemctl is-enabled docker`).
 
-2. The user-level `podman-restart.service` must be enabled inside the machine:
+With the policy in place, a daemon stop/start cycle restores the container:
 
 ```powershell
-podman machine ssh 'systemctl --user is-enabled podman-restart'
-```
-
-Expected: `enabled`. If it is not:
-
-```powershell
-podman machine ssh 'sudo chown -R user:user /home/user/.config/systemd'
-podman machine ssh 'systemctl --user enable --now podman-restart'
-```
-
-The `chown` is needed because the machine image ships `~/.config/systemd` owned by root, which makes `systemctl --user enable` fail with `Access denied`.
-
-With both in place, a stop/start cycle restores the container:
-
-```powershell
-podman machine stop
-podman machine start
-podman ps --format '{{.Names}} {{.Status}} {{.Ports}}'
+docker ps --format '{{.Names}} {{.Status}} {{.Ports}}'
 ```
 
 ```
-ntfy Up 11 seconds (starting) 0.0.0.0:8810->8080/tcp
+ntfy Up 11 seconds (healthy) 0.0.0.0:8810->8080/tcp
 ```
 
-The machine itself is not started automatically by Podman. Start it manually with `podman machine start`, or let Podman Desktop start it at login.
-
-Docker Desktop substitutes one-for-one in the container commands below (`docker stop`, `docker logs`, `docker exec`) and has no machine step; the tarball is a docker-archive. `ntfy-deploy` currently drives Podman only, so a Docker host manages the container itself.
+`ntfy-deploy` drives the `docker` CLI for a container root (`docker stop`, `docker logs`, `docker exec` below); the tarball is a docker-archive.
 
 The private network client starts automatically and reconnects without a tray. A tray UI is optional and does not carry connectivity.
 
 Windows:
 
 ```powershell
-podman stop ntfy
-podman start ntfy
-podman logs -f ntfy
-podman exec -it ntfy sh
+docker stop ntfy
+docker start ntfy
+docker logs -f ntfy
+docker exec -it ntfy sh
 ```
 
 Ubuntu native:
@@ -67,12 +44,12 @@ tail -f ~/.local/share/ntfy-relay/native/data/ntfy.log
 
 The relay starts the ntfy child when the relay starts, and stops it after 35 idle minutes with no forwarded request and no publish; there is no separate server unit to restart. A later authenticated write wakes the child: the front starts it and holds the write until health. A wake is not a relay start; the relay, front, lock and token stay up, and a read never wakes the child. A host resume is a separate event: the relay is down in host sleep, so only the logon task or `ensure` starts it again.
 
-Ubuntu Podman:
+Ubuntu Docker:
 
 ```bash
-podman restart ntfy
-podman logs -f ntfy
-podman exec -it ntfy sh
+docker restart ntfy
+docker logs -f ntfy
+docker exec -it ntfy sh
 ```
 
 Rebuild after changing `Dockerfile` or a baked key in `server.yml`:
@@ -87,9 +64,9 @@ The build fetches the pinned ntfy release and checks it against `NTFY_SHA256`, s
 
 A network switch changes the active profile in `ntfy-deploy.json`; it no longer writes host state. A relay root with no record gets one from `ntfy-deploy init --mode tailscale --base-url https://<name>` (or `nord`/`lan`): it writes the record once, finds the interface for a direct address, refuses when a valid record exists, and prints `next: ntfy-deploy apply`. `ntfy-deploy mode` selects a profile: with no argument it lists every profile and its current state, applies the choice, and prints the phone URL; `mode tailscale`, `mode nord`, and `mode lan` do the same without the menu; `mode <profile-id>` selects a profile added with `profile add`. `mode ... --dry-run` shows the document and plan first. See [switching networks manual](switching-networks-user-manual.md).
 
-The record holds a `direct` profile (interface name and port) or a `proxy` profile (public URL and loopback target). The relay edge binds a direct interface address and rebinds when it changes; a proxy profile leaves the public path to the VPN client's forwarder. No switch writes a portproxy row, firewall rule, route or task, and no switch needs elevation. `ntfy-deploy apply --dry-run` prints the plan; `ntfy-deploy status` reports the profile, URL, interface and listener or forwarder, and health. Exit codes: 0 ok, 2 invalid config, 3 unhealthy, 4 platform command failed. The relay keeps `ntfy.server` on loopback in every profile, so the relay process never restarts; the ntfy child restarts when the phone-facing URL changes. On a native root `apply` and `status` read `ntfy.native` and `front.listen` from `ntfy-relay.json` and run no podman command; an answer of 503 with `"healthy":false` is the asleep front and counts as a healthy route. A container root is proxy-only: it publishes a loopback binding and the forwarder reaches it; a direct profile on a container root exits 2.
+The record holds a `direct` profile (interface name and port) or a `proxy` profile (public URL and loopback target). The relay edge binds a direct interface address and rebinds when it changes; a proxy profile leaves the public path to the VPN client's forwarder. No switch writes a portproxy row, firewall rule, route or task, and no switch needs elevation. `ntfy-deploy apply --dry-run` prints the plan; `ntfy-deploy status` reports the profile, URL, interface and listener or forwarder, and health. Exit codes: 0 ok, 2 invalid config, 3 unhealthy, 4 platform command failed. The relay keeps `ntfy.server` on loopback in every profile, so the relay process never restarts; the ntfy child restarts when the phone-facing URL changes. On a native root `apply` and `status` read `ntfy.native` and `front.listen` from `ntfy-relay.json` and run no docker command; an answer of 503 with `"healthy":false` is the asleep front and counts as a healthy route. A container root is proxy-only: it publishes a loopback binding and the forwarder reaches it; a direct profile on a container root exits 2.
 
-The image runs as uid 1000. A volume created by the earlier root image needs a one-time chown after the stop, see [windows-podman.md](windows-podman.md#23-build-context).
+The image runs as uid 1000. A volume created by the earlier root image needs a one-time chown after the stop, see [windows-docker.md](windows-docker.md#23-build-context).
 
 Publish from the host with `curl.exe`:
 
@@ -98,7 +75,7 @@ $token = (Get-Content "$env:NTFY_RELAY_HOME\ntfy-token.txt" -Raw).Trim()
 curl.exe -sS -H "Authorization: Bearer $token" -d "message" https://ntfy.example.ts.net/ntfy-proj
 ```
 
-A rebuild-free config change goes through `ntfy-deploy apply` with the active proxy profile in `ntfy-deploy.json`; `ntfy-deploy mode` writes the `active` field for the network step. A manual `podman run` is not a supported shortcut: the baked `server.yml` sets `attachment-cache-dir` and no `base-url`, so push and attachment links are wrong unless `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY` are passed.
+A rebuild-free config change goes through `ntfy-deploy apply` with the active proxy profile in `ntfy-deploy.json`; `ntfy-deploy mode` writes the `active` field for the network step. A manual `docker run` is not a supported shortcut: the baked `server.yml` sets `attachment-cache-dir` and no `base-url`, so push and attachment links are wrong unless `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY` are passed.
 
 ## 7.2 Auth and tokens
 
@@ -113,7 +90,7 @@ auth-default-access: deny-all
 
 An ACL row is one entry in `auth.db`: a user, a topic pattern, and a permission. `rw` allows publish and subscribe, `read` subscribes only, `write` publishes only, `deny` blocks both; `*` or `everyone` is the anonymous principal, left with nothing under `deny-all`.
 
-The bootstrap is `ntfy-auth`, which runs the server CLI through `podman exec`, or the pinned native binary directly on a native root. Place `ntfy-auth.json` in the relay root, then:
+The bootstrap is `ntfy-auth`, which runs the server CLI through `docker exec`, or the pinned native binary directly on a native root. Place `ntfy-auth.json` in the relay root, then:
 
 ```powershell
 & "$env:NTFY_RELAY_HOME\ntfy-auth.exe" apply
@@ -121,18 +98,18 @@ The bootstrap is `ntfy-auth`, which runs the server CLI through `podman exec`, o
 & "$env:NTFY_RELAY_HOME\ntfy-auth.exe" status
 ```
 
-`apply` creates the user, the `*` row, and the token file only where they are absent; a second run issues no write. A wiped token file is restored by one run. `status` reports the user, the access pair, and the token state without changing anything. Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command or file failure. Spec 11 carries the config shape and the rules. The equivalent manual commands are `ntfy user add --role=user phone`, `ntfy access phone "*" rw`, and `ntfy token add --label=owner phone` inside the container; a non-interactive `user add` takes `NTFY_PASSWORD` from the environment. Tokens never expire unless `--expires` is set and carry the full rights of their user.
+`apply` creates the user, the `*` row, and the token file only where they are absent; a second run issues no write. A wiped token file is restored by one run. `status` reports the user, the access pair, and the token state without changing anything. Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command or file failure. Spec 11 carries the config fields and the rules. The equivalent manual commands are `ntfy user add --role=user phone`, `ntfy access phone "*" rw`, and `ntfy token add --label=owner phone` inside the container; a non-interactive `user add` takes `NTFY_PASSWORD` from the environment. Tokens never expire unless `--expires` is set and carry the full rights of their user.
 
-A native root replaces `container` with `native`, naming the pinned binary and the `server.yml` the relay writes (`native/ntfy.exe` under the root and `native/data/server.yml` in the data folder). Each CLI command runs that binary with `NTFY_CONFIG_FILE` set to the server config. ntfy creates `auth.db` on its first start and its CLI refuses every command until the file exists, so `apply` starts the server once when the file is missing, waits for it, and stops the child after the writes; an existing file starts nothing. `status` and `--dry-run` never start the server. The manual commands are the same without `podman exec`, with `NTFY_CONFIG_FILE` set.
+A native root replaces `container` with `native`, naming the pinned binary and the `server.yml` the relay writes (`native/ntfy.exe` under the root and `native/data/server.yml` in the data folder). Each CLI command runs that binary with `NTFY_CONFIG_FILE` set to the server config. ntfy creates `auth.db` on its first start and its CLI refuses every command until the file exists, so `apply` starts the server once when the file is missing, waits for it, and stops the child after the writes; an existing file starts nothing. `status` and `--dry-run` never start the server. The manual commands are the same without `docker exec`, with `NTFY_CONFIG_FILE` set.
 
 A token can also authenticate with HTTP basic auth as an empty username plus the token as the password (`-u ":tk_..."`). A non-empty username with the token as the password returns `401`.
 
 Show state and change a password:
 
 ```powershell
-podman exec ntfy ntfy user list
-podman exec ntfy ntfy access phone
-podman exec -e "NTFY_PASSWORD=<new>" ntfy ntfy user change-pass phone
+docker exec ntfy ntfy user list
+docker exec ntfy ntfy access phone
+docker exec -e "NTFY_PASSWORD=<new>" ntfy ntfy user change-pass phone
 ```
 
 The `phone` user is the only principal, with one row, `*` read-write, since 2026-11-18. Any topic works with no host step; a new project that the relay should serve needs its folder to sit under a root in `projectRoots`, not an ACL row. The token is the only credential: the app carries it as a custom `Authorization: Bearer` header, and the relay and the MCP read `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt`. No password is used and the web UI has no login. The `system` and `admin` users and the per-topic rows are removed; the token is not duplicated on disk.
@@ -161,7 +138,7 @@ Get-Content "$env:NTFY_RELAY_HOME\ntfy-token.txt"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\rotate-token.ps1 -User phone -RevokeOld tk_old5678
 ```
 
-The script reads the backend and the default user from `ntfy-auth.json` in the relay root; `-User` only overrides the user. A `container` backend runs the CLI through `podman exec`, a `native` backend runs the pinned binary with `NTFY_CONFIG_FILE` set to the relay's `server.yml`, and the native root must have started once so that file and `auth.db` exist. The issue phase creates the token, writes `ntfy-token.txt` atomically, and prints `TOKEN prefix=<8 chars>... file=<path>`: the full token appears only in the file, never in the terminal, so a transcript or a screen share holds no usable credential. With `-RestartRelay` it stops the relay, starts it with `ntfy-relay ensure`, and requires a `200` publish to `ntfy-probe` with the new token before it reports PASS; the probe targets the front on a native root and reads the bearer from a temporary curl config that is deleted in a `finally`. The relay holds the token it read at start until it restarts; each MCP process re-reads the token file on every tool call, so a rotation reaches it without a reload. The revoke phase refuses a prefix shorter than 4 characters, a prefix matching no token or more than one, and the token in the consumer file. The container path passes the old token to `ntfy token remove` on standard input rather than the command line; the native CLI has no stdin form, so that backend passes it as an argument. `-DryRun` prints the planned calls and the prefixes currently held.
+The script reads the backend and the default user from `ntfy-auth.json` in the relay root; `-User` only overrides the user. A `container` backend runs the CLI through `docker exec`, a `native` backend runs the pinned binary with `NTFY_CONFIG_FILE` set to the relay's `server.yml`, and the native root must have started once so that file and `auth.db` exist. The issue phase creates the token, writes `ntfy-token.txt` atomically, and prints `TOKEN prefix=<8 chars>... file=<path>`: the full token appears only in the file, never in the terminal, so a transcript or a screen share holds no usable credential. With `-RestartRelay` it stops the relay, starts it with `ntfy-relay ensure`, and requires a `200` publish to `ntfy-probe` with the new token before it reports PASS; the probe targets the front on a native root and reads the bearer from a temporary curl config that is deleted in a `finally`. The relay holds the token it read at start until it restarts; each MCP process re-reads the token file on every tool call, so a rotation reaches it without a reload. The revoke phase refuses a prefix shorter than 4 characters, a prefix matching no token or more than one, and the token in the consumer file. The container path passes the old token to `ntfy token remove` on standard input rather than the command line; the native CLI has no stdin form, so that backend passes it as an argument. `-DryRun` in the issue phase prints the planned calls and the prefixes currently held; a revoke `-DryRun` prints only the planned remove call.
 
 A temporary token carries an expiry and is the only kind that may. It serves a test device, a demo, or a one-off client, never the relay or the phone; the issue phase writes no consumer file and refuses `-RestartRelay`, `-RevokeOld`, or the live consumer path.
 
@@ -172,15 +149,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\rotate-token.ps1
 
 `-Expires` takes one unit, `Nm`, `Nh`, `Nd`, or `Nw`, with N from 1 to 9999. The issue phase reads `ntfy token list` back, fails when the server did not apply the expiry, and prints `TOKEN prefix=<8 chars>...` plus the computed UTC end; the full token is not printed. A plain issue asserts `never expires` the same way, so a live token cannot silently acquire an expiry. An expired token stays listed until it is removed and returns `401` like any other invalid token.
 
-The relay holds the token it read at start until it restarts; the MCP re-reads the file on every tool call. A reload of the shared OpenCode service is shared with other sessions and runs only with approval. Rotation is `phone` only.
+The relay holds the token it read at start until it restarts; the MCP re-reads the file on every tool call. A reload of the shared OpenCode service is shared with other sessions and runs only with approval. Rotation targets the auth config's user (`phone` in the shipped config); `-User` overrides it.
 
 Rehearsed on `system` before that user was removed in 0.14.0 (2026-11-18): the new token was written, the relay restarted with it, the probe publish returned `200`, the revoked token returned `401`, and `send_file` delivered after `opencode reload`. Rehearsed on `phone`: the app carries the token as an `Authorization: Bearer` custom header with no user entry, `ntfy token list` showed a fresh access from the phone, and the revoked token returned `401`.
 
 ## 7.3 Startup and repair
 
-`ntfy-deploy install` is the startup and repair step. It places the four binaries and, from the release's `native/` folder, verifies and places the pinned ntfy binary in `<root>\native`, sets `NTFY_RELAY_HOME` on Windows, writes `ntfy-relay.json` and `ntfy-auth.json` when they are missing, and registers one scheduled task from generated XML: `ntfy-relay-startup` at logon runs `<root>\ntfy-relay.exe ensure` directly; it starts no Podman process. A fresh root is native: the relay config names the ntfy child on `127.0.0.1:8811` and the front on `[::1]:8810` on Windows or `127.0.0.1:8810` on Linux, and the auth config names the same binary with `native/data/server.yml`. `install` writes the bootstrap `native\data\server.yml` before it starts the relay, so `ntfy-auth apply` has a config on a fresh root; the relay replaces the file at start with the active base URL. The relay starts its own child, so no machine or container is involved; a container root keeps its files and returns through `unless-stopped` and `podman-restart.service` once the machine starts. It never writes `ntfy-deploy.json`; `init` creates that file once and `mode` rewrites it. `apply` stays a deploy step. A re-run is the upgrade and repair step; it keeps the token, state, log, and any existing config. The install root must sit under `%LOCALAPPDATA%` on Windows or the user's home on Unix: the token, configs, and runtime file rely on inherited per-user ACLs, because Windows has no owner-only mode, and `install` prints a warning when the root is elsewhere. Exit codes: 0 ok, 2 refused or a file failure, 4 a platform command failed.
+`ntfy-deploy install` is the startup and repair step. It places the four binaries and, from the release's `native/` folder, verifies and places the pinned ntfy binary in `<root>\native`, sets `NTFY_RELAY_HOME` on Windows, writes `ntfy-relay.json` and `ntfy-auth.json` when they are missing, and registers one scheduled task from generated XML: `ntfy-relay-startup` at logon runs `<root>\ntfy-relay.exe ensure` directly; it starts no Docker process. A fresh root is native: the relay config names the ntfy child on `127.0.0.1:8811` and the front on `[::1]:8810` on Windows or `127.0.0.1:8810` on Linux, and the auth config names the same binary with `native/data/server.yml`. `install` writes the bootstrap `native\data\server.yml` before it starts the relay, so `ntfy-auth apply` has a config on a fresh root; the relay replaces the file at start with the active base URL. The relay starts its own child, so no container is involved; a container root keeps its files and returns through `unless-stopped` when the Docker daemon starts. It never writes `ntfy-deploy.json`; `init` creates that file once and `mode` rewrites it. `apply` stays a deploy step. A re-run is the upgrade and repair step; it keeps the token, state, log, and any existing config. The install root must sit under `%LOCALAPPDATA%` on Windows or the user's home on Unix: the token, configs, and runtime file rely on inherited per-user ACLs, because Windows has no owner-only mode, and `install` prints a warning when the root is elsewhere. Exit codes: 0 ok, 2 refused or a file failure, 4 a platform command failed.
 
-An existing container root moves to native with `ntfy-deploy install --migrate-native`. The flag moves `ntfy.server` to `127.0.0.1:8811`, adds the `native` and `front` blocks, and rewrites the auth config to the native block, keeping every other key. Stop the `ntfy` container first, because it publishes the front port; then run the migration, then `ntfy-auth apply`. The native auth database is new, so `apply` creates the principal and a new token, and the app needs that token. A second install reports the configs as kept. After the migration `ntfy-deploy apply`, `status` and `mode` read the record and run no podman command.
+An existing container root moves to native with `ntfy-deploy install --migrate-native`. The flag moves `ntfy.server` to `127.0.0.1:8811`, adds the `native` and `front` blocks, and rewrites the auth config to the native block, keeping every other key. Stop the `ntfy` container first, because it publishes the front port; then run the migration, then `ntfy-auth apply`. The native auth database is new, so `apply` creates the principal and a new token, and the app needs that token. A second install reports the configs as kept. After the migration `ntfy-deploy apply`, `status` and `mode` read the record and run no docker command.
 
 A 0.7.4 root migrates its deploy file once with `ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url>` while the network is connected. `init` keeps the container block, finds the interface for a direct address, and writes the record. The old portproxy rows are retired; delete them once, elevated, before the new relay binds the interface address. The new tool never runs `netsh`.
 
@@ -210,7 +187,7 @@ Verified 2026-11-11: the daemon logged `event stream subscribed`; one turn produ
 
 The publisher plugin `opencode-ntfy-with-questions@0.2.1` is removed; the patched copy was deleted in 0.7.0 and survives only in git history. The behavior text below describes the contract the Rust port implements.
 
-Payload: project folder name, session id, error type and message, permission action and patterns, and the full question text plus options. Subagent idle and error events are suppressed. Permission notifications wait 15 seconds and are cancelled when the request is answered in time. A published permission ask is written to the ask registry with its session id, request id, title, and push time, plus a short code derived from the request id. The push ends with `Reply /allow <code>, /always <code>, or /deny <code>; with one ask, /allow is enough.` `/allow`, `/always`, and `/deny` resolve that record; the routing target is never consulted for a permission reply.
+Fields: project folder name, session id, error type and message, permission action and patterns, and the full question text plus options. Subagent idle and error events are suppressed. Permission notifications wait 15 seconds and are cancelled when the request is answered in time. A published permission ask is written to the ask registry with its session id, request id, title, and push time, plus a short code derived from the request id. The push ends with `Reply /allow <code>, /always <code>, or /deny <code>; with one ask, /allow is enough.` `/allow`, `/always`, and `/deny` resolve that record; the routing target is never consulted for a permission reply.
 
 A published question form is written to the form registry with its session id, form id, topic, title, and visible fields before the push. The push carries the question and its options and ends with `Reply with /answer and your answer in your own words.` The relay does not interpret the answer: `/answer` followed by any text cancels the newest pushed form with that text as the reason through `DELETE /api/session/{session}/form/{form}?message=<reason>` (`session.form.cancel`), so the desktop form closes at once and the assistant reads the free text. A 404 or 409 removes the record and answers `that question in <title> was already answered`; any other 4xx keeps the record and pushes the server reason. The registry is `ntfy-relay-forms.json` in the relay root, holds 64 forms, and prunes quarantined copies after 7 days.
 
@@ -220,7 +197,7 @@ Link safety: the Android client linkifies any token that looks like a domain, so
 
 Files: new media and document files created during a run are auto-attached at the terminal. The allowlist is png jpg jpeg webp gif bmp tiff svg avif heic mp3 wav ogg flac m4a aac opus mp4 webm mov mkv pdf txt md csv docx xlsx pptx epub zip 7z tar gz. `.git`, `node_modules`, `.cache`, `.ntfy-inbox`, `.opencode`, `logs`, `dist`, `build`, `bin`, `target`, `venv`, `.venv`, `__pycache__`, `temp`, `resources`, and `.scratch` are excluded. Caps default to 8 files, 10 MB each, and 30 MB per turn; the accepted range is 1 to 16 files, 1 to 20 MB per file, and 40 MB per turn. Cap skips produce one summary line at min priority. Each file is one push tagged `oc-out,oc-attach` with title `<project> - <filename>` and message `<bytes> bytes`. New source files and modified existing files are not attached. OpenCode's native `filesystem.changed` event only fires for files watched through the API, and the server's recursive watcher does not report nested directories reliably, so the daemon scans the project at the terminal for files whose creation time falls inside the run; a root-level watcher is a real-time supplement. The scan costs one project walk per turn and is capped at 20000 entries. The MCP tool `ntfy_send_file` sends one existing file on explicit request: `path` plus optional `message`, project-confined, 15 MB limit, tags `oc-out,oc-manual`, never throws; a refusal returns `isError: true`.
 
-Verified 2026-11-08: the idle probe arrived after a restart; an induced `session.execution.failed` push arrived on the phone. That probe exposed duplicate idle and error pushes from two loaded locations. The first gate read the wrong field and failed open; it now reads `location.directory`, covers idle and error, and passes offline assertions including the native session shape. Live re-check after the second restart: one `session error` push at 19:38:52 and one `session idle` push at 19:39:18, with both locations loaded.
+Verified 2026-11-08: the idle probe arrived after a restart; an induced `session.execution.failed` push arrived on the phone. That probe exposed duplicate idle and error pushes from two loaded locations. The first gate read the wrong field and failed open; it now reads `location.directory`, covers idle and error, and passes offline assertions including the native session JSON fields. Live re-check after the second restart: one `session error` push at 19:38:52 and one `session idle` push at 19:39:18, with both locations loaded.
 
 Phase 2 verified 2026-11-08 with the real handler and ntfy client against the live server: one inline turn push and one long turn push arrived on `ntfy-proj` with `oc-out`; the `.md` attachment content matched the source exactly. Offline assertions cover topic derivation, assembly order, debounce, subagent suppression, the 3400-byte threshold, the attachment name, the client topic override, and the phone config sections.
 
@@ -242,9 +219,9 @@ The ntfy version is pinned at 2.38.2; re-audit the server and the Android client
 
 Status: the Rust daemon is the live path in both directions since 0.5.0. Inbound text and attachments, outbound turn text, auto-attach, `ntfy_send_file`, the phone permission commands, and question forms are verified live. Round 2 hardening is implemented: atomic lock, compact state with quarantine, a separate replay cursor, publish timeouts, a transport rule that uses HTTPS except on a loopback host, case-insensitive commands, and a 150-topic subscription cap. Command and control is table-driven with a capability gate and a 60 s confirm hold. The Rust port in `rust\crates\inbound`, `rust\crates\outbound`, and `rust\crates\app` is the only implementation; the Node relay was deleted in 0.8.0. Section 7.9 covers the build, smoke, and cutover.
 
-The topic is the project canonical path's folder name, unchanged: no prefix and no slug. Names outside `[-_A-Za-z0-9]{1,64}` are skipped with a warning. The daemon holds one SSE subscription for all project topics, ignores messages tagged `oc-out`, and routes accepted text into an existing session; free text never creates one. A JSON command table at `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-control.json` supplies the control verbs (`new`, `sessions`, `to`, `auto`, plus `help` and `status`), with built-in defaults when the file is missing; `/steer`, `/compact`, `/allow`, `/always`, `/deny`, and `/answer` stay native. Commands are matched case-insensitively; text starting with `/` that is not a command or a desktop-only verb, such as `/usr/bin/env is missing`, is delivered as a prompt, while a desktop-only verb such as `/btw` answers the unknown-action ack. The subscription covers at most 150 topics; above that it keeps the 150 with the newest activity and logs the rest. Inbound attachments are saved to `.ntfy-inbox` under the project; the relay prunes that directory at startup and every 6 hours, deleting only `<epoch>-<name>` regular files older than 7 days. The Rust inbound path adds a 200 MB per-project byte budget: the oldest matching files are pruned first, and a message that still does not fit gets one error push and no prompt. It limits prompts to 30 per minute per topic with a burst of 10; `/steer` counts, and a burst above 10 gets one `rate limited` error push and no prompt. It also requires attachment URLs to use the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) on every hop. Acks and error pushes pass through the same link filter, so a session title or a `/to` argument that contains a file name cannot become a link.
+The topic is the project canonical path's folder name, unchanged: no prefix and no slug. Names outside `[-_A-Za-z0-9]{1,64}` are skipped with a warning. The daemon holds one SSE subscription for all project topics, ignores messages tagged `oc-out`, and routes accepted text into an existing session; free text never creates one. A JSON command table at `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-control.json` supplies the control verbs (`new`, `sessions`, `to`, `auto`, plus `help` and `status`), with built-in defaults when the file is missing; `/steer`, `/compact`, `/allow`, `/always`, `/deny`, and `/answer` stay native. Commands are matched case-insensitively; text starting with `/` that is not a command or a desktop-only verb, such as `/usr/bin/env is missing`, is delivered as a prompt, while a desktop-only verb such as `/btw` answers the unknown-action ack. The subscription covers at most 150 topics; above that it keeps the 150 with the newest activity and logs the rest. Inbound attachments are saved to `.ntfy-inbox` under the project; the relay prunes that directory at startup and every 6 hours, deleting only `<epoch>-<name>` regular files older than 7 days. The Rust inbound path adds a 200 MB per-project byte budget: the oldest matching files are pruned first, and a message that still does not fit gets one error push and no prompt. It limits prompts to 30 per minute per topic with a burst of 10; `/steer` counts, and a burst above 10 gets one `rate limited` error push and no prompt. It also requires attachment URLs to use the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) at each step. Acks and error pushes pass through the same link filter, so a session title or a `/to` argument that contains a file name cannot become a link.
 
-Routing needs no command. Every text resolves against a live snapshot of the project's sessions. A one-shot target set by `/new` or `/to` wins, then the session that accepted the previous prompt inside 10 minutes while no other non-child session was active after it, then the session with the newest activity where activity is the later of `time.viewed` (desktop use) and `time.updated` (any message). A running session breaks an activity tie, then the previous target, then the id. Child sessions are never targets. A stored hint outside its window is ignored, so no decision outlives the evidence and a stale target cannot capture traffic. `/sessions` and `/to` list numbers and titles; no command takes a session id. Permissions resolve the ask that was pushed, never the target. Free text never creates a session: start one on the host, or send `/new` to create one and send the next message to it.
+Routing needs no command. Every text resolves against the session list fetched from OpenCode for that project. A one-shot target set by `/new` or `/to` wins, then the session that accepted the previous prompt inside 10 minutes while no other non-child session was active after it, then the session with the newest activity where activity is the later of `time.viewed` (desktop use) and `time.updated` (any message). A running session breaks an activity tie, then the previous target, then the id. Child sessions are never targets. A stored hint outside its window is ignored, so no decision outlives the evidence and a stale target cannot capture messages. `/sessions` and `/to` list numbers and titles; no command takes a session id. Permissions resolve the ask that was pushed, never the target. Free text never creates a session: start one on the host, or send `/new` to create one and send the next message to it.
 
 Local configuration, not committed, in the relay root `%LOCALAPPDATA%\ntfy-relay\`:
 
@@ -255,7 +232,7 @@ Local configuration, not committed, in the relay root `%LOCALAPPDATA%\ntfy-relay
 - `%LOCALAPPDATA%\ntfy-relay\ntfy-relay.log`: log, rotates at 5 MB, default level `info`, prompt text never written. The heartbeat line carries topic count, last event age, and queue depth.
 - `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock`: single-instance lock, created atomically with `open('wx')`, carrying the pid, start time, start phase, and image path.
 
-Round 2 behavior: an unreadable lock fails closed instead of being deleted; the replay cursor and the processed id are recorded once a message is accepted, before delivery, so a queue drop never skips messages; publish calls abort after 10 seconds; an attachment URL must name the `ntfy.server` host or the active profile's host, HTTPS on every hop except a loopback host, with at most 3 followed redirects; acks are capped at 3400 bytes; at shutdown the relay aborts the SSE stream, waits up to 5 s for each task (a 6 s bound), logs the dropped count, then releases the lock.
+Round 2 behavior: an unreadable lock fails closed instead of being deleted; the replay cursor and the processed id are recorded once a message is accepted, before delivery, so a queue drop never skips messages; publish calls abort after 10 seconds; an attachment URL must name the `ntfy.server` host or the active profile's host, HTTPS at every redirect except a loopback host, with at most 3 followed redirects; acks are capped at 3400 bytes; at shutdown the relay aborts the SSE stream, waits up to 5 s for each task (a 6 s bound), logs the dropped count, then releases the lock.
 
 Run it detached through `ensure`. The command is idempotent: with a live lock it prints `running pid=<n>` once the relay is subscribed and `starting pid=<n>` while it waits for its token, and it exits without spawning a second process either way. A config with `enabled: false` stops a live relay and prints `disabled`. Otherwise it starts the binary hidden, waits up to 60 seconds for the lock, and reports the new pid. The root is `NTFY_RELAY_HOME`, else the binary's directory; the state, log, asks, and journal paths come from the relay config.
 
@@ -280,9 +257,9 @@ Verified 2026-11-09 for phase 4: with the relay already running, the wrapper rep
 
 Modern standby verified 2026-11-09: the host entered S0 Low Power Idle at 12:36:18 and resumed at 12:37:27, 69 seconds later, exit reason keyboard, no login. Connectivity in standby is disconnected by policy, yet the frozen SSE stream resumed without a reconnect line; the 45-second keepalive ticks show a 113-second gap. The phone message `wake-ok` was accepted 27 seconds after the resume and routed to the same session. While the host is in standby the network is off, so a phone publish fails and nothing is stored; resend after resume. A message accepted just before the standby transition is recovered by the relay replay window.
 
-## 7.6 Message flow and inbound surface
+## 7.6 Message flow and inbound requests
 
-The host accepts phone traffic only on the active profile: a direct profile binds the interface address on the profile port; a proxy profile leaves the public path to the VPN client's forwarder and keeps the front on loopback. The relay reaches ntfy on loopback in both shapes.
+The host accepts phone publishes only on the active profile: a direct profile binds the interface address on the profile port; a proxy profile leaves the public path to the VPN client's forwarder and keeps the front on loopback. The relay reaches ntfy on loopback with both backends.
 
 Host to phone: the Rust outbound task publishes to the ntfy child on loopback; ntfy stores the message and the phone's subscription receives it. The base URL the phone uses is derived from the active profile.
 
@@ -292,20 +269,20 @@ Consequences:
 
 - The phone is the only client that crosses the private network; the relay's ntfy connection stays on loopback.
 - On a proxy route the host listener is the client's forwarder or terminator on the private interface plus the loopback front. On a direct route the relay edge binds the profile's interface address; the loopback front stays. Neither path adds a firewall rule; the OS prompt and the tight rule are covered in [Firewall and the relay](firewall.md).
-- A proxy profile accepts no traffic on the home LAN. A direct LAN profile accepts it on the interface address and port; a LAN link probe then reports the host as reachable.
+- A proxy profile accepts no publishes on the home LAN. A direct LAN profile accepts them on the interface address and port; a LAN link probe then reports the host as reachable.
 - Wake-on-LAN is the one path that is not client-initiated. The magic packet is L2 and must reach the NIC from the home LAN; the private network is L3, so the phone cannot deliver it over the VPN.
 
 ## 7.7 Host sleep and resume
 
-Host sleep stops the relay, the front and the native ntfy child; a container root also stops the container and, on Windows, the Podman machine. This is not the idle sleep of the native child, which stops only ntfy and leaves the relay and front up. The network is off, so a phone publish during host sleep fails and is not stored; resend after resume. A short sleep can leave the relay's TCP stream intact, in which case no `subscribed` line appears after resume; a longer sleep drops the socket, and the relay reconnects with backoff up to 60 seconds and logs `subscribed`. A message accepted just before sleep is recovered by the replay window, which outlives the heartbeat and the turn buffer but not the cache. Long sleeps can require a login.
+Host sleep stops the relay, the front and the native ntfy child; a container root also stops the container with the Docker daemon. This is not the idle sleep of the native child, which stops only ntfy and leaves the relay and front up. The network is off, so a phone publish during host sleep fails and is not stored; resend after resume. A short sleep can leave the relay's TCP stream intact, in which case no `subscribed` line appears after resume; a longer sleep drops the socket, and the relay reconnects with backoff up to 60 seconds and logs `subscribed`. A message accepted just before sleep is recovered by the replay window, which outlives the heartbeat and the turn buffer but not the cache. Long sleeps can require a login.
 
 Remote host wake stays a future goal: local input and wake timers exist, and the Intel Wi-Fi 7 NIC is wake-armed for a LAN magic packet, but WoL is L2 and the private network is L3, so the phone cannot resume the host. No inbound rule is allowed.
 
 ## 7.8 Remote host wake: parked
 
-Wake-on-LAN over Wi-Fi is not a reliable remote path. The NIC can capture a magic packet and stay associated through modern standby while the host still exits standby only on local input, and a laptop BIOS usually exposes no wake control. Hibernate may be blocked outright by the virtualization driver behind the Podman VM.
+Wake-on-LAN over Wi-Fi is not a reliable remote path. The NIC can capture a magic packet and stay associated through modern standby while the host still exits standby only on local input, and a laptop BIOS usually exposes no wake control. Hibernate may be blocked outright by the virtualization driver Docker Desktop uses.
 
-Conclusion: remote host wake needs a host where the platform supports it, which in practice means Ethernet WoL from S4 or S5 on a desktop board; test Wi-Fi wake only where the card and access point both support it. The phone side needs no change: the verified sender already emits a standard magic packet, and its status probe cannot work against a host that exposes nothing on the LAN ([section 7.6](#76-message-flow-and-inbound-surface)).
+Conclusion: remote host wake needs a host where the platform supports it, which in practice means Ethernet WoL from S4 or S5 on a desktop board; test Wi-Fi wake only where the card and access point both support it. The phone side needs no change: the verified sender already emits a standard magic packet, and its status probe cannot work against a host that exposes nothing on the LAN ([section 7.6](#76-message-flow-and-inbound-requests)).
 
 ## 7.9 Rust daemon: build, smoke, cutover
 
@@ -335,7 +312,7 @@ Smoke checks:
 - one text prompt reaches a session;
 - one attachment lands in `.ntfy-inbox`;
 - on Linux, Ctrl+C finishes the current message, drops queued messages with one log line, joins the outbound and SSE tasks with a 5 s grace and a 6 s bound per task, and removes the lock; the Windows build is windowless and is stopped by pid, which leaves the lock for the next start to replace;
-- `ntfy-relay status` prints the config, lock pid and liveness, state counts, and the last log line, then the read-only platform rows of the startup check (podman, container, native, front, edge, forwarder, legacy files, health, elevated, ACL). It starts nothing, a FAIL line does not change the exit code, and it does not prove the subscription.
+- `ntfy-relay status` prints the config, lock pid and liveness, state counts, and the last log line, then the read-only platform rows of the startup check (docker, container, native, front, edge, forwarder, legacy files, health, elevated, ACL). It starts nothing, a FAIL line does not change the exit code, and it does not prove the subscription.
 
 Cutover (done 2026-11-11): `ntfy-relay.exe` moved to the install root, then `bin\ntfy-relay\`; it now lives at `%LOCALAPPDATA%\ntfy-relay\`, and `ensure` starts it. The outbound cutover followed on the same day: set `outbound.enabled: true`, remove plugin 0.2.1 from `opencode.jsonc`, register `mcp.servers.ntfy` with `codemode: false`, and restart the relay through `ensure`. Rollback: run a previous `ntfy-relay.exe` build from the same folder. The Node relay was deleted in 0.8.0, so there is no implementation switch; `relay.implementation` in an old config is ignored. Do not restore the deleted publisher plugin. Do not run two relays against the same state file: the lock rejects the second with exit 4. Do not run both publishers: every push would double.
 

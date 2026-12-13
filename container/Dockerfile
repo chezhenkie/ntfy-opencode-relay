@@ -39,8 +39,8 @@ COPY server.yml /etc/ntfy/server.yml
 RUN mkdir -p /var/cache/ntfy/attachments \
  && chown -R 1000:1000 /var/cache/ntfy
 
-# Rootless Podman already maps container root to an unprivileged subuid; a named
-# user is defense in depth. An existing cache volume must be chowned once.
+# A named user keeps the process unprivileged in the container. An existing
+# cache volume must be chowned once.
 USER 1000:1000
 VOLUME /var/cache/ntfy
 EXPOSE 8080

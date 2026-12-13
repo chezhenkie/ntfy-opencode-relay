@@ -4,7 +4,7 @@
 
 - Status: standard, decided; the profile record replaced the portproxy model in 0.7.5.
 - Scope: any application on a host whose network changes between VPNs and the local network; this repository and the related repositories.
-- Related: `10-deploy-mode.md` (current deploy shape), `docs\network.md`, `docs\switching-networks-user-manual.md`, `docs\https.md`, `14-security-firewall.md`.
+- Related: `10-deploy-mode.md` (current deploy record and backend), `docs\network.md`, `docs\switching-networks-user-manual.md`, `docs\https.md`, `14-security-firewall.md`.
 
 ## Scope
 
@@ -102,7 +102,7 @@ Nord Meshnet gives the host an address on its VPN interface; the name differs by
 
 ## Local network - direct example
 
-The profile is `direct` with the LAN interface; examples include `Wi-Fi` or `Ethernet` on Windows and `wlan0` or `eth0` on Linux. The edge binds the LAN address. The OS firewall may block inbound traffic on that profile; the framework reports the listener and health and adds no rule. With no rule the phone cannot reach a LAN profile on a Public profile. A per-program allow admits every LAN peer that can reach the host to the token-gated port while that profile is active, with or without the VPN; that is the exposure it buys, so the default record is VPN-only and the LAN profile is opt-in. If the environment needs a guaranteed path with a stable URL, use a `proxy` profile that carries the traffic over the local network, such as Tailscale peers connecting directly on the LAN. Do not use a wildcard bind and do not add a firewall rule.
+The profile is `direct` with the LAN interface; examples include `Wi-Fi` or `Ethernet` on Windows and `wlan0` or `eth0` on Linux. The edge binds the LAN address. The OS firewall may block inbound publishes on that profile; the framework reports the listener and health and adds no rule. With no rule the phone cannot reach a LAN profile on a Public profile. A per-program allow admits every LAN peer that can reach the host to the token-gated port while that profile is active, with or without the VPN; that is the exposure it buys, so the default record is VPN-only and the LAN profile is opt-in. If the environment needs a guaranteed path with a stable URL, use a `proxy` profile that carries the publishes over the local network, such as Tailscale peers connecting directly on the LAN. Do not use a wildcard bind and do not add a firewall rule.
 
 ## Other VPNs
 
@@ -130,6 +130,6 @@ A client that provides a forwarder uses `proxy`. A client that gives the host an
 6. Is the active profile the only source of truth? If not, remove the second source.
 7. Can a new VPN be added by adding a profile, with no code change? If not, the design is not generic.
 
-## Public surface
+## Public repository
 
 This document is public. It carries placeholders, not real addresses, host names, machine interface names, paths or tokens. Examples use `<name>`, `<address>`, `<port>` and `<interface>`.

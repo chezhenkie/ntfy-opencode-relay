@@ -1,19 +1,19 @@
 # ntfy over a private network - setup manual
 
-Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, on Windows or Ubuntu, native by default with an optional container route under Podman. A Rust relay carries OpenCode turns and files to the phone and phone replies back to the session.
+Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, on Windows or Ubuntu, native by default with an optional container route under Docker. A Rust relay carries OpenCode turns and files to the phone and phone replies back to the session.
 
 ## Start
 
 - [Zero Google baseline](zero-google.md): the three paths that can leak to Google or ntfy.sh, and how each is disabled. Read it before installing anything.
-- [Windows path: Podman](windows-podman.md): the optional container route: Podman machine, image build, container, local verification.
+- [Windows path: Docker](windows-docker.md): the optional container route: Docker daemon, image build, container, local verification.
 - [Ubuntu/Xubuntu path](ubuntu.md): the relay install with one systemd user unit, or the optional container root.
-- Container engine: the image builds from one standard Dockerfile and the release tarball is a docker-archive; `podman load` and `docker load` restore the same image. For a container root the deploy CLI drives Podman; a native root runs no container command.
+- Container engine: the image builds from one standard Dockerfile and the release tarball is a docker-archive; `docker load` restores the image. For a container root the deploy CLI drives Docker; a native root runs no container command.
 - [Startup, stop and restart](startup.md): one page for the check, the start, the stop, the restart, and the logs.
 
 ## Network and TLS
 
 - [Private network](network.md): the private network, the loopback binding, the TLS terminator, the base URL matrix.
-- [TLS front end and firewall surface](https.md): the HTTPS switch, forwarder check, firewall surface, rollback.
+- [TLS front listener and firewall rules](https.md): the HTTPS switch, forwarder check, firewall rules, rollback.
 - [Firewall and the relay](firewall.md): the Windows prompt, the tightest Windows and Linux rule, and the LAN exposure.
 - [Network and VPN switching standard](specsheet/13-network-vpn-switching.md): the no-entanglement design: profile record, direct and proxy profiles, Tailscale, Nord Meshnet and LAN.
 - [Host firewall and security boundary](specsheet/14-security-firewall.md): the Windows prompt, the optional tight rule, the exposure and the threat model.

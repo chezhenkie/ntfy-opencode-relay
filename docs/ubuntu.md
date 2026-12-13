@@ -1,6 +1,6 @@
 # 3. Ubuntu/Xubuntu path
 
-The Linux install is the native relay: one relay daemon, the pinned ntfy binary as its child, and one systemd user unit. A host that already runs the container shape keeps it; a fresh install is native, and the container is proxy-only.
+The Linux install is the native relay: one relay daemon, the pinned ntfy binary as its child, and one systemd user unit. A host that already runs the container backend keeps it; a fresh install is native, and the container is proxy-only.
 
 ## 3.1 Install the relay
 
@@ -33,35 +33,34 @@ Check:
 curl -sS http://127.0.0.1:8810/v1/health
 ```
 
-`apply` exits 0 when the active profile answers; `status` prints the profile, interface, listener and health. Exit 3 means no health; 2 means an invalid record.
+`apply` exits 0 when the active profile answers; `status` prints the profile, interface, listener and health. Exit 3 means the profile check failed (no health answer, a listener not answering, or an unreachable forwarder); 2 means an invalid record.
 
 ## 3.2 Optional container root
 
-A host that already runs the container shape keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client's forwarder reaches it. `ntfy-deploy apply` reuses a matching running container or recreates it.
+A host that already runs the container backend keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client's forwarder reaches it. `ntfy-deploy apply` reuses a matching running container or recreates it.
 
 The manual equivalent, from the repository root:
 
 ```bash
-podman build --format docker -t localhost/ntfy:server container
-podman run -d --name ntfy --publish 127.0.0.1:8810:8080 \
+docker build -t localhost/ntfy:server container
+docker run -d --name ntfy --publish 127.0.0.1:8810:8080 \
   -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only \
   --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges \
-  --log-driver=k8s-file --log-opt max-size=10m \
+  --log-driver=json-file --log-opt max-size=10m \
   -e NTFY_BASE_URL=<https-url> -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
 ```
 
 The base URL is the proxy name the phone uses. Do not publish the container on a LAN address or add an inbound rule; the listener is loopback only.
 
-Keep the container running without an active login and restore it on boot:
+The Docker daemon is a host service, independent of a login session. Enable it at boot so an `unless-stopped` container returns after a reboot:
 
 ```bash
-sudo loginctl enable-linger $USER
-systemctl --user enable --now podman-restart.service
+sudo systemctl enable --now docker
 ```
 
 Verify:
 
 ```bash
-podman ps --format '{{.Names}} {{.Status}} {{.Ports}}'
-podman logs --tail 5 ntfy
+docker ps --format '{{.Names}} {{.Status}} {{.Ports}}'
+docker logs --tail 5 ntfy
 ```

@@ -7,7 +7,7 @@
 # Temporary: -Expires issues a token that expires and writes no consumer file;
 #            it is refused for a relay restart or the live consumer path.
 # The backend comes from ntfy-auth.json in the relay root: a container runs the
-# CLI through `podman exec`, a native root runs the pinned binary with
+# CLI through `docker exec`, a native root runs the pinned binary with
 # NTFY_CONFIG_FILE. The container path keeps the token off the host command
 # line; the native remove passes it as an argument because that CLI has no
 # stdin form.
@@ -161,7 +161,7 @@ function Invoke-Ntfy([string[]]$NtfyArgs) {
         }
         return [pscustomobject]@{ Output = $out; Code = [int]$code }
     }
-    $out = & podman exec $Container ntfy @NtfyArgs 2>&1 | Out-String
+    $out = & docker exec $Container ntfy @NtfyArgs 2>&1 | Out-String
     return [pscustomobject]@{ Output = $out; Code = [int]$LASTEXITCODE }
 }
 
@@ -218,7 +218,7 @@ if ($RevokeOld) {
         if ($NativeBinary) {
             Write-Host "DRY-RUN ntfy token remove $User $($Old.Substring(0, 8))... config=$NativeConfig"
         } else {
-            Write-Host "DRY-RUN podman exec $Container ntfy token remove $User $($Old.Substring(0, 8))..."
+            Write-Host "DRY-RUN docker exec $Container ntfy token remove $User $($Old.Substring(0, 8))..."
         }
         exit 0
     }
@@ -227,7 +227,7 @@ if ($RevokeOld) {
         if ($result.Code -ne 0) { Fail "token-remove user=$User exit=$($result.Code)" }
     } else {
         $payload = $Old + "`n"
-        $payload | & podman exec -i $Container sh -c 'IFS= read -r t; ntfy token remove "$1" "$(printf %s "$t" | tr -d "\r")"' sh $User 2>&1 | Out-Null
+        $payload | & docker exec -i $Container sh -c 'IFS= read -r t; ntfy token remove "$1" "$(printf %s "$t" | tr -d "\r")"' sh $User 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { Fail "token-remove user=$User exit=$LASTEXITCODE" }
     }
     $After = Get-UserTokens $User
@@ -239,7 +239,7 @@ if ($RevokeOld) {
 
 if ($DryRun) {
     if ($NativeBinary) { $plan = "DRY-RUN ntfy token add --label=$Label config=$NativeConfig" }
-    else { $plan = "DRY-RUN podman exec $Container ntfy token add --label=$Label" }
+    else { $plan = "DRY-RUN docker exec $Container ntfy token add --label=$Label" }
     if ($Expires) { $plan += " --expires=$Expires" }
     Write-Host "$plan $User"
     if ($Expires) {

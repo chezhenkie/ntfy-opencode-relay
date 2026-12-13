@@ -1,4 +1,4 @@
-# 08-comms-and-mcp.md - surfaces, MCP topology, and the command layer
+# 08-comms-and-mcp.md - interfaces, MCP topology, and the command layer
 
 ## Header
 
@@ -6,12 +6,12 @@
 - Status: decisions from the 2026-11-13 design discussion. The protocol table is verified against the live relay; the rest is forward-looking.
 - Related: `00-overview.md` (standalone boundary), `06-rust-crate-split.md` (current crates), `README.md` (protocol table for readers).
 
-## 1. Surfaces today
+## 1. Interfaces today
 
-| Surface | Where | Direction |
+| Interface | Where | Direction |
 |---|---|---|
 | REST | ntfy server: `POST /<topic>` to publish, `PUT` for files, `GET /v1/health` | relay to ntfy |
-| REST | OpenCode server: `POST /api/session` to create, `/api/session/<id>/prompt`, `/api/session/<id>/permission`, `/api/session/<id>/permission/<pid>/reply`, `DELETE /api/session/<id>/form/<fid>`, `/api/session/<id>/compact`, `/api/skill` | relay to OpenCode |
+| REST | OpenCode server: `POST /api/session` to create, `/api/session/<id>/prompt`, `GET /api/session/<id>/permission` (pending list), `/api/session/<id>/permission/<pid>/reply`, `DELETE /api/session/<id>/form/<fid>`, `/api/session/<id>/compact`, `GET /api/skill` | relay to OpenCode |
 | REST | OpenCode server reads: `GET /api/project`, `GET /api/session?project=...`, `GET /api/session/<id>`, `GET /api/session/active`, `GET /api/session/<id>/message` | relay to OpenCode |
 | Loopback control endpoint | `127.0.0.1:<port>` `/v1/...` (16 paths, spec 12) with the endpoint bearer | manager to relay |
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
@@ -30,7 +30,7 @@ Reasons:
 - The OpenAI API is a model API. It models prompts, tokens, streaming deltas, and tool calls. It has no concept of a job, a device, an ack, an idempotency key, a cursor, a permission, or replayable history.
 - Modeling command and control as "tool calls inside a chat loop" turns every operation into a prompt: latency, token cost, nondeterminism, and no retry semantics.
 - Compatibility is unbounded past the happy path: partial tool-call JSON, parallel calls, structured outputs, reasoning fields, and `/responses` versus `/chat/completions`. A compatibility claim would be a permanent maintenance contract.
-- The system needs deterministic verbs and state, not a chat API. Clients that only speak OpenAI shapes are not the target.
+- The system needs deterministic verbs and state, not a chat API. Clients that only speak OpenAI request formats are not the target.
 
 What would reopen the decision: a concrete client that cannot be served otherwise and whose value exceeds the adapter's cost, or voice tooling that only ships OpenAI-shaped STT/TTS. Until then, none of this is built, and no code may assume it.
 
@@ -60,7 +60,7 @@ Status: agreed.
 The MCP protocol skeleton and the command layer become versioned crates, consumed by dependency, never copied freehand.
 
 - `mcp-core`: newline-delimited JSON-RPC framing, `initialize`/`ping`/`tools/list`/`tools/call`, revision negotiation, line cap, stdout discipline. No policy, no config, no domain.
-- Command layer: verbs, events, permission checks, idempotency, ack and result shapes. Shared by the daemon, the MCP servers, and any future transport adapter.
+- Command layer: verbs, events, permission checks, idempotency, ack and result fields. Shared by the daemon, the MCP servers, and any future transport adapter.
 - Domain crates: tool definitions and their policy, one per domain.
 
 Copies are forbidden because the relay already had drift once: the Node and Rust paths diverged until a port and a gate were needed to reconcile them. Every protocol fix and permission change would otherwise be manual work in N repositories, diverging silently.
@@ -79,7 +79,7 @@ The long-term direction is a deterministic command layer over ntfy transport:
 - One event stream for state changes, with cursors so a client can resume.
 - Adapters at the edge translate REST or MCP calls into the same core calls. MCP is not a second implementation of policy.
 
-What belongs where: state and verbs in the core; transport shapes in adapters; delivery and retries in whichever entity owns the action.
+What belongs where: state and verbs in the core; request formats in adapters; delivery and retries in whichever entity owns the action.
 
 ## 6. Naming
 

@@ -440,7 +440,7 @@ netsh advfirewall firewall show rule name=&quot;ntfy-relay.exe&quot;</code></pre
 <div class="rule"></div>
 <p>The 0.7.4 file used <code>mode</code> and <code>baseUrl</code>; the profile-record build uses the record. With the network connected and the old file present, run:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;</code></pre>
-<p><code>init</code> detects the old shape, keeps the container block, stores the interface name for a direct path, and prints <code>config migrated: &lt;path&gt;</code>. The old <code>vpn.ip</code> and <code>baseUrl</code> are not stored; the record holds the interface name.</p>
+<p><code>init</code> detects the old fields, keeps the container block, stores the interface name for a direct path, and prints <code>config migrated: &lt;path&gt;</code>. The old <code>vpn.ip</code> and <code>baseUrl</code> are not stored; the record holds the interface name.</p>
 <p>A 0.7.4 root may still have the retired Windows portproxy rows. The new edge binds the interface address directly, so delete the old rows once, elevated, before the new relay starts:</p>
 <pre><code class="language-powershell">netsh interface portproxy delete v4tov6 listenaddress=&lt;address&gt; listenport=8810
 netsh interface portproxy show all</code></pre>

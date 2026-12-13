@@ -323,13 +323,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>Rust relay merge plan</h1>
   </header>
   <main>
-<p>Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the wire (<code>ntfy</code>) and OpenCode API (<code>opencode</code>) crates and the <code>app</code> composition root: 897 tests passed and 1 ignored on Linux at the 0.7.9 gate. Service discovery reads <code>~/.local/state/opencode/service.json</code> and re-reads it after a transport error or HTTP 401; <code>opencode.baseUrl</code> remains an override. Outbound is live (<code>outbound.enabled: true</code>); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an <code>/api/event</code> gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the config examples below record the earlier layout. See <code>10-deploy-mode.md</code>.</p>
+<p>Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the ntfy client (<code>ntfy</code>) and OpenCode API (<code>opencode</code>) crates and the <code>app</code> composition root: 897 tests passed and 1 ignored on Linux at the 0.7.9 gate. Service discovery reads <code>~/.local/state/opencode/service.json</code> and re-reads it after a transport error or HTTP 401; <code>opencode.baseUrl</code> remains an override. Outbound is live (<code>outbound.enabled: true</code>); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an <code>/api/event</code> gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the config examples below record the earlier layout. See <code>10-deploy-mode.md</code>.</p>
 <h2><span class="num">1</span>Phase status</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Step</th><th>State</th><th>Evidence</th></tr></thead><tbody>
 <tr><td>1. Freeze and fixtures</td><td>done</td><td>seven fixtures under <code>rust\crates\opencode\tests\fixtures</code>; permission responses are not captured</td></tr>
 <tr><td>2. Core</td><td>done</td><td><code>rust\crates\core</code></td></tr>
-<tr><td>Wire and API clients</td><td>done</td><td><code>rust\crates\ntfy</code>, <code>rust\crates\opencode</code></td></tr>
+<tr><td>ntfy and OpenCode API clients</td><td>done</td><td><code>rust\crates\ntfy</code>, <code>rust\crates\opencode</code></td></tr>
 <tr><td>3. Inbound</td><td>done</td><td><code>rust\crates\inbound</code></td></tr>
 <tr><td>App composition</td><td>done</td><td><code>rust\crates\app</code>; <code>run</code>, <code>mcp</code>, <code>status</code>, and the task supervisor</td></tr>
 <tr><td>4. Outbound</td><td>done</td><td><code>rust\crates\outbound</code>; question asks map from <code>form.created</code>; the MCP loop ships in <code>rust\crates\app</code></td></tr>
@@ -365,21 +365,21 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>session.created</code>, <code>session.updated</code>-class events for session metadata</li>
 <li><code>rpc.*</code> for plugin RPC</li>
 </ul>
-<p>The OpenAPI surface is marked experimental and the stream is volatile by contract: a slow consumer overflows and fails the stream, and events during a disconnect are missed. Both points drive the failure model in section 8.</p>
-<h2><span class="num">5</span>4. Target shape</h2>
+<p>The OpenAPI description is marked experimental and the stream is volatile by contract: a slow consumer overflows and fails the stream, and events during a disconnect are missed. Both points drive the failure model in section 8.</p>
+<h2><span class="num">5</span>4. Target structure</h2>
 <div class="rule"></div>
-<p>The target shape is one Cargo workspace, one binary, and two tasks.</p>
+<p>The target structure is one Cargo workspace, one binary, and two tasks. That was the merge-era target; the shipped workspace has 11 crates (core, inbound, ntfy, opencode, outbound, control, native, app, deploy, auth, admin) and four binaries.</p>
 <pre><code>rust/
   Cargo.toml, Cargo.lock, rust-toolchain.toml
   crates/
     core/       config, topic derivation, link filter, state, text budgets, adapter traits
-    ntfy/       wire client: publish, SSE parser, attachment fetch
+    ntfy/       ntfy client: publish, SSE parser, attachment fetch
     opencode/   API client, event types, adapter
     inbound/    ntfy SSE, filter, routing, prompting, permission replies, file download
     outbound/   OpenCode event subscription, turn buffer, file scan, send_file library
     app/        binary: config load, supervision, logging, lock file</code></pre>
 <ul>
-<li><code>core</code> has no async task of its own. It owns the topic rule, <code>link_safe</code>, the config schema, the state file, and the text budgets. The wire client is <code>ntfy</code>; the OpenCode client is <code>opencode</code>.</li>
+<li><code>core</code> has no async task of its own. It owns the topic rule, <code>link_safe</code>, the config schema, the state file, and the text budgets. The client for ntfy is the <code>ntfy</code> crate; the OpenCode client is <code>opencode</code>.</li>
 <li><code>inbound</code> ports the current relay semantics one to one. The Node inbound suite in <code>ntfy-opencode-incoming-relay\tests\</code> was the porting gate and was deleted in 0.8.0; the Rust suites in <code>rust\crates\inbound</code> and <code>rust\crates\app</code> are the acceptance gate.</li>
 <li><code>outbound</code> replaces the plugin. It needs no location gate because one subscriber sees every location; the topic comes from the session&#39;s project canonical.</li>
 <li><code>app</code> is the composition root. It starts the inbound task with one token, one config, one log, and the outbound task. It also serves the MCP stdio server. The supervisor restarts a failed task in place since 0.6.0.</li>
@@ -410,7 +410,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2><span class="num">8</span>7. Configuration</h2>
 <div class="rule"></div>
-<p>One file, one token, both directions. The implemented file keeps the Node shape so existing configs load unchanged:</p>
+<p>One file, one token, both directions. The implemented file keeps the Node config fields so existing configs load unchanged:</p>
 <pre><code class="language-json">{
   &quot;enabled&quot;: true,
   &quot;ntfy&quot;: {
@@ -452,7 +452,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <ol>
 <li>Freeze. No new plugin patches beyond link safety. Record real <code>/api/event</code> captures for fixtures.</li>
-<li><code>core</code> and <code>ntfy</code>. Config, topic, <code>link_safe</code> (port the existing allowlist and tests), wire client with text, file, tags, priority, auth. Parity test: publish from Rust, compare wire bytes with the current client.</li>
+<li><code>core</code> and <code>ntfy</code>. Config, topic, <code>link_safe</code> (port the existing allowlist and tests), ntfy client with text, file, tags, priority, auth. Parity test: publish from Rust, compare exact request bytes with the current client.</li>
 <li><code>inbound</code> and <code>opencode</code>. Port the relay with the inbound test suite; the OpenCode client talks HTTP directly. Run it beside the Node relay only in offline tests. Live gate: one scripted session on <code>ntfy-proj</code> during a quiet window, same commands and acks.</li>
 <li><code>outbound</code>. Replay the recorded fixtures through the new assembler and compare pushes field by field with the plugin output. Live gate: one turn, one long turn, one file set, one permission ask, one question.</li>
 <li>Cutover. Remove the plugin from <code>opencode.jsonc</code>, stop the Node relay, start the Rust binary, verify turn text, files, permissions, and phone replies. Keep the Node relay in the last known good commit as rollback at the time; it was deleted in 0.8.0.</li>

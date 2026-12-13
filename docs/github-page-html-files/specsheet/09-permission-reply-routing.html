@@ -328,7 +328,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>Scope: how <code>/allow</code>, <code>/always</code>, and <code>/deny</code> from the phone select the OpenCode session and permission request they answer.</li>
 <li>Status: implemented and live-verified on 2026-11-13; the UI-driven ask case passed on 2026-11-18. The local audit holds the matrix.</li>
-<li>Related: <code>01-phone-continuation.md</code> (permission contract), <code>08-comms-and-mcp.md</code> (surfaces), <code>../operations.md</code> (notification behavior), <code>../phone-app-user-manual.md</code> (phone commands), <code>../open-work.md</code> item 10.2.</li>
+<li>Related: <code>01-phone-continuation.md</code> (permission contract), <code>08-comms-and-mcp.md</code> (interfaces), <code>../operations.md</code> (notification behavior), <code>../phone-app-user-manual.md</code> (phone commands), <code>../open-work.md</code> item 10.2.</li>
 </ul>
 <h2><span class="num">2</span>1. Problem</h2>
 <div class="rule"></div>
@@ -381,7 +381,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>Code allocation: sha256 of <code>request</code>, first 4 lowercase hex characters; if the code already exists in the registry, extend to 5, then 6, then 7; a failure to find a unique code is an error that skips the push and logs. The same request keeps one code while registered.</p>
 <p>File: <code>&lt;state file directory&gt;\ntfy-relay-asks.json</code>, beside the state file, compact JSON:</p>
 <pre><code class="language-json">{&quot;version&quot;:1,&quot;asks&quot;:[{&quot;code&quot;:&quot;3f2a&quot;,&quot;request&quot;:&quot;per_1d4e...&quot;,&quot;session&quot;:&quot;ses_e2b1...&quot;,&quot;topic&quot;:&quot;oc-proj&quot;,&quot;title&quot;:&quot;phone round&quot;,&quot;pushed&quot;:1794573661000}]}</code></pre>
-<p>Write path: serialize, write a temporary file in the same directory, <code>sync_all</code>, rename, fsync the parent on Unix, mode 0600. Read path: missing file is an empty registry; a file that is unreadable, larger than 1 MiB, not UTF-8, invalid JSON, or a version other than 1 moves the file to <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> and starts empty.</p>
+<p>Write path: serialize, write a temporary file in the same directory, <code>sync_all</code>, rename, fsync the parent on Unix, mode 0600 on Unix. Read path: missing file is an empty registry; a file that is unreadable, larger than 1 MiB, not UTF-8, invalid JSON, or a version other than 1 moves the file to <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> and starts empty.</p>
 <p>The registry stores no tokens, command text, or file paths. Titles are the same text already published to the phone.</p>
 <h2><span class="num">7</span>6. Reply resolution</h2>
 <div class="rule"></div>

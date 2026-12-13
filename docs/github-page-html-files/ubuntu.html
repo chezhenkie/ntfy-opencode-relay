@@ -323,7 +323,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1>3. Ubuntu/Xubuntu path</h1>
   </header>
   <main>
-<p>The Linux install is the native relay: one relay daemon, the pinned ntfy binary as its child, and one systemd user unit. A host that already runs the container shape keeps it; a fresh install is native, and the container is proxy-only.</p>
+<p>The Linux install is the native relay: one relay daemon, the pinned ntfy binary as its child, and one systemd user unit. A host that already runs the container backend keeps it; a fresh install is native, and the container is proxy-only.</p>
 <h2><span class="num">1</span>3.1 Install the relay</h2>
 <div class="rule"></div>
 <p>Download the release archive for the architecture, unpack it, and run the installer from the folder that holds the four binaries:</p>
@@ -340,24 +340,23 @@ tar xzf ntfy-relay-0.7.9-x86_64-linux-gnu.tar.gz
 <pre><code class="language-bash">~/.local/share/ntfy-relay/ntfy-deploy apply
 ~/.local/share/ntfy-relay/ntfy-deploy status
 curl -sS http://127.0.0.1:8810/v1/health</code></pre>
-<p><code>apply</code> exits 0 when the active profile answers; <code>status</code> prints the profile, interface, listener and health. Exit 3 means no health; 2 means an invalid record.</p>
+<p><code>apply</code> exits 0 when the active profile answers; <code>status</code> prints the profile, interface, listener and health. Exit 3 means the profile check failed (no health answer, a listener not answering, or an unreachable forwarder); 2 means an invalid record.</p>
 <h2><span class="num">2</span>3.2 Optional container root</h2>
 <div class="rule"></div>
-<p>A host that already runs the container shape keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client&#39;s forwarder reaches it. <code>ntfy-deploy apply</code> reuses a matching running container or recreates it.</p>
+<p>A host that already runs the container backend keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client&#39;s forwarder reaches it. <code>ntfy-deploy apply</code> reuses a matching running container or recreates it.</p>
 <p>The manual equivalent, from the repository root:</p>
-<pre><code class="language-bash">podman build --format docker -t localhost/ntfy:server container
-podman run -d --name ntfy --publish 127.0.0.1:8810:8080 \
+<pre><code class="language-bash">docker build -t localhost/ntfy:server container
+docker run -d --name ntfy --publish 127.0.0.1:8810:8080 \
   -v ntfy-cache:/var/cache/ntfy --restart unless-stopped --read-only \
   --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges \
-  --log-driver=k8s-file --log-opt max-size=10m \
+  --log-driver=json-file --log-opt max-size=10m \
   -e NTFY_BASE_URL=&lt;https-url&gt; -e NTFY_BEHIND_PROXY=true localhost/ntfy:server</code></pre>
 <p>The base URL is the proxy name the phone uses. Do not publish the container on a LAN address or add an inbound rule; the listener is loopback only.</p>
-<p>Keep the container running without an active login and restore it on boot:</p>
-<pre><code class="language-bash">sudo loginctl enable-linger $USER
-systemctl --user enable --now podman-restart.service</code></pre>
+<p>The Docker daemon is a host service, independent of a login session. Enable it at boot so an <code>unless-stopped</code> container returns after a reboot:</p>
+<pre><code class="language-bash">sudo systemctl enable --now docker</code></pre>
 <p>Verify:</p>
-<pre><code class="language-bash">podman ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;
-podman logs --tail 5 ntfy</code></pre>
+<pre><code class="language-bash">docker ps --format &#39;{{.Names}} {{.Status}} {{.Ports}}&#39;
+docker logs --tail 5 ntfy</code></pre>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

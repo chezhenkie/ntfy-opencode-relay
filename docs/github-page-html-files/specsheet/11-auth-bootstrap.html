@@ -360,7 +360,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   &quot;tokenLabel&quot;: &quot;owner&quot;,
   &quot;tokenFile&quot;: &quot;ntfy-token.txt&quot;
 }</code></pre>
-<p><code>ntfy-deploy install</code> writes the native shape on a fresh root, and <code>install --migrate-native</code> moves an existing container file to it. Spec 10 carries the installer rules.</p>
+<p><code>ntfy-deploy install</code> writes the native backend on a fresh root, and <code>install --migrate-native</code> moves an existing container file to it. Spec 10 carries the installer rules.</p>
 <ul>
 <li>Strict JSON: unknown fields, another version, and a missing field fail with exit 2.</li>
 <li>Exactly one of <code>container</code> and <code>native</code> is required; both or neither is exit 2.</li>
@@ -390,12 +390,12 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <p>The tool runs exactly these forms, directly, never through a shell.</p>
 <p>Container:</p>
-<pre><code class="language-text">podman exec &lt;container&gt; ntfy user list
-podman exec -e NTFY_PASSWORD &lt;container&gt; ntfy user add --role=user &lt;user&gt;
-podman exec &lt;container&gt; ntfy access &lt;user&gt;
-podman exec &lt;container&gt; ntfy access &lt;user&gt; &lt;topic&gt; &lt;permission&gt;
-podman exec &lt;container&gt; ntfy token list &lt;user&gt;
-podman exec &lt;container&gt; ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
+<pre><code class="language-text">docker exec &lt;container&gt; ntfy user list
+docker exec -e NTFY_PASSWORD &lt;container&gt; ntfy user add --role=user &lt;user&gt;
+docker exec &lt;container&gt; ntfy access &lt;user&gt;
+docker exec &lt;container&gt; ntfy access &lt;user&gt; &lt;topic&gt; &lt;permission&gt;
+docker exec &lt;container&gt; ntfy token list &lt;user&gt;
+docker exec &lt;container&gt; ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 <p>Native:</p>
 <pre><code class="language-text">ntfy user list
 NTFY_PASSWORD=... ntfy user add --role=user &lt;user&gt;
@@ -429,12 +429,12 @@ ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 <li>The native start uses the relay&#39;s own server config and data folder; the tool writes no server config and no cache file.</li>
 <li>The tool reads no relay config, deploy config, or OpenCode file, and never restarts the relay. The relay does not run this tool either: it waits for the token file and attaches it on its own.</li>
 <li>It does not create a user with a password that anything uses, and it does not print a secret.</li>
-<li>Rotation, expiry, and revocation stay in <code>tools\rotate-token.ps1</code>, which rotates the configured user (phone in the shipped config) since 0.14.0. It reads <code>container</code> or <code>native</code> from <code>ntfy-auth.json</code>: a container runs the CLI through <code>podman exec</code>, a native root runs the pinned binary with <code>NTFY_CONFIG_FILE</code>. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so <code>server.yml</code> and <code>auth.db</code> exist.</li>
+<li>Rotation, expiry, and revocation stay in <code>tools\rotate-token.ps1</code>, which rotates the configured user (phone in the shipped config) since 0.14.0. It reads <code>container</code> or <code>native</code> from <code>ntfy-auth.json</code>: a container runs the CLI through <code>docker exec</code>, a native root runs the pinned binary with <code>NTFY_CONFIG_FILE</code>. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so <code>server.yml</code> and <code>auth.db</code> exist.</li>
 <li>The relay stays the only publisher; this tool writes auth state and the token file, nothing else.</li>
 </ul>
 <h2><span class="num">10</span>Tests</h2>
 <div class="rule"></div>
-<p>The crate uses a fake <code>CommandRunner</code> and a fake server bootstrap; CI runs no podman and no ntfy. The suite covers config parsing and every rejected shape, exactly one backend, native path resolution, a first apply that creates all three, a second apply with no mutating command, a kept token file, a restored missing file, a replaced stale file, dry run, status in each token state, a command failure, missing token output, an unwritable file, <code>0600</code> on Unix, the CLI table parsers, the password shape, the native binary and <code>NTFY_CONFIG_FILE</code> calls, the native bootstrap start and guard drop, and a native dry run and status that start nothing. The server module covers the <code>auth-file</code> line in single quotes, double quotes, bare and escaped, a relative path, a missing key, missing binary and config, and a real one-shot start on Unix.</p>
+<p>The crate tests use a fake <code>CommandRunner</code> and a fake server bootstrap, so they run no docker and no ntfy; the CI container job builds and runs the image separately. The suite covers config parsing and every rejected malformed config, exactly one backend, native path resolution, a first apply that creates all three, a second apply with no mutating command, a kept token file, a restored missing file, a replaced stale file, dry run, status in each token state, a command failure, missing token output, an unwritable file, <code>0600</code> on Unix, the CLI table parsers, the password format, the native binary and <code>NTFY_CONFIG_FILE</code> calls, the native bootstrap start and guard drop, and a native dry run and status that start nothing. The server module covers the <code>auth-file</code> line in single quotes, double quotes, bare and escaped, a relative path, a missing key, missing binary and config, and a real one-shot start on Unix.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

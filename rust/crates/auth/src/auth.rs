@@ -4,7 +4,7 @@
 //! wildcard row, and a token that is written to the install root. A second run
 //! issues no command that changes state and never rewrites a valid token file.
 //!
-//! Two backends share the sequence. A container runs the CLI with `podman
+//! Two backends share the sequence. A container runs the CLI with `docker
 //! exec`. A native server runs the same CLI directly, pointed at its own
 //! server config; because ntfy creates its auth database on the first start,
 //! a missing database makes `apply` start the server once and stop it again
@@ -19,7 +19,7 @@ use crate::config::{AuthConfig, Backend, ConfigError, Permission};
 use crate::runner::{CommandOutput, CommandRunner};
 use crate::server::{BackendServer, NativeServer, ServerGuard, SystemServer};
 
-const PODMAN: &str = "podman";
+const DOCKER: &str = "docker";
 const PASSWORD_ENV: &str = "NTFY_PASSWORD";
 const CONFIG_ENV: &str = "NTFY_CONFIG_FILE";
 
@@ -396,7 +396,7 @@ impl<'a, R: CommandRunner> Session<'a, R> {
         let output = match self.config.backend() {
             Backend::Container(name) => {
                 let mut args = vec!["exec".to_string()];
-                // Podman forwards only the variables named with -e from its own
+                // Docker forwards only the variables named with -e from its own
                 // environment; the value never enters the argument list.
                 for (name, _value) in env {
                     args.push("-e".to_string());
@@ -405,7 +405,7 @@ impl<'a, R: CommandRunner> Session<'a, R> {
                 args.push(name.to_string());
                 args.push("ntfy".to_string());
                 args.extend(rest.iter().map(|value| value.to_string()));
-                self.engine.runner.run(PODMAN, &args, env)?
+                self.engine.runner.run(DOCKER, &args, env)?
             }
             Backend::Native(_) => {
                 let server = self.native();
@@ -431,7 +431,7 @@ impl<'a, R: CommandRunner> Session<'a, R> {
     fn user_add_plan(&self) -> String {
         match self.config.backend() {
             Backend::Container(name) => format!(
-                "podman exec -e {PASSWORD_ENV}=<random> {name} ntfy user add --role=user {}",
+                "docker exec -e {PASSWORD_ENV}=<random> {name} ntfy user add --role=user {}",
                 self.config.user
             ),
             Backend::Native(_) => {
@@ -448,7 +448,7 @@ impl<'a, R: CommandRunner> Session<'a, R> {
             self.config.permission.as_str()
         );
         match self.config.backend() {
-            Backend::Container(name) => format!("podman exec {name} ntfy {rest}"),
+            Backend::Container(name) => format!("docker exec {name} ntfy {rest}"),
             Backend::Native(_) => self.native_plan(&rest),
         }
     }
@@ -459,7 +459,7 @@ impl<'a, R: CommandRunner> Session<'a, R> {
             self.config.token_label, self.config.user
         );
         match self.config.backend() {
-            Backend::Container(name) => format!("podman exec {name} ntfy {rest}"),
+            Backend::Container(name) => format!("docker exec {name} ntfy {rest}"),
             Backend::Native(_) => self.native_plan(&rest),
         }
     }
@@ -1061,7 +1061,7 @@ mod tests {
         let plan = report.plan.join("\n");
         assert!(plan.contains("user add --role=user phone"), "{plan}");
         assert!(plan.contains(&format!("{CONFIG_ENV}=")), "{plan}");
-        assert!(!plan.contains("podman"), "{plan}");
+        assert!(!plan.contains("docker"), "{plan}");
     }
 
     #[test]

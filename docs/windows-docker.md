@@ -1,55 +1,34 @@
-# 2. Windows path: Podman
+# 2. Windows path: Docker
 
-A fresh install is native and needs no machine or container; this chapter documents the optional container route. The image and its tarball are engine-neutral: one standard Dockerfile, one docker-archive. This page uses Podman, the tested path on Windows. Docker Desktop takes the same `build`, `load`, and `run` commands with `docker` in place of `podman` and has no machine step; `ntfy-deploy` currently drives Podman, so a Docker user runs the container from `compose.yml` or the `docker run` line below.
+A fresh install is native and needs no container; this chapter documents the optional container route. The image is built from one standard Dockerfile and the release tarball is a docker-archive. `ntfy-deploy` drives the `docker` CLI for a container root.
 
-## 2.1 Install Podman
+## 2.1 Install Docker
 
-Install Podman for Windows from the official release, either the current MSI from the `podman-container-tools/podman` release page or the winget package:
-
-```powershell
-winget install --id RedHat.Podman --exact --silent --accept-package-agreements --accept-source-agreements
-```
-
-The installer appends its directory to the user PATH, and a shell opened before the install does not see it:
+Install Docker Desktop for Windows from Docker, or with winget:
 
 ```powershell
-$env:Path += ";$env:LOCALAPPDATA\Programs\Podman"
+winget install --id Docker.DockerDesktop --exact --silent --accept-package-agreements --accept-source-agreements
 ```
+
+The installer adds the `docker` CLI to the PATH for new shells; a shell opened before the install does not see it, so open a new shell after installing.
 
 Verify:
 
 ```powershell
-where.exe podman
-podman --version
+where.exe docker
+docker --version
 ```
 
-## 2.2 Initialize the Podman machine
+## 2.2 Check the Docker daemon
 
-Podman on Windows runs containers in a WSL2 VM. The container is a process inside that VM, so `podman machine stop` shuts the VM down and takes the ntfy container with it, and no client can reach ntfy while the machine is down. Keep the machine running whenever the phone must reach the server. This pulls the VM image, so run it detached with logs:
+Docker Desktop owns the daemon on Windows and starts it at login when configured. No machine step belongs to this setup: start Docker Desktop, then check that the daemon answers:
 
 ```powershell
-Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Podman\podman.exe" `
-  -ArgumentList 'machine','init','--now' `
-  -RedirectStandardOutput "C:\work\ntfy-proj\resources\machine-init.out.log" `
-  -RedirectStandardError "C:\work\ntfy-proj\resources\machine-init.err.log" `
-  -WindowStyle Hidden
+docker info --format '{{.ServerVersion}} {{.OSType}}'
+docker ps --format '{{.Names}} {{.Status}}'
 ```
 
-Check state:
-
-```powershell
-podman machine list
-podman info --format '{{.Host.Arch}} {{.Host.OS}} {{.Store.GraphDriverName}}'
-```
-
-```
-NAME                     VM TYPE     CREATED         LAST UP             CPUS   MEMORY   DISK SIZE
-podman-machine-default*  wsl         10 minutes ago  Currently running   4      2GiB     100GiB
-
-amd64 linux overlay
-```
-
-The machine is rootless. Ports below 1024 would need `podman machine set --rootful`; this setup uses 8080 inside and 8810 on the host.
+Keep the daemon running whenever the phone must reach a container root. A container created with `--restart unless-stopped` returns when the daemon starts. This setup uses 8080 inside the container and 8810 on the host.
 
 ## 2.3 Build context
 
@@ -111,8 +90,8 @@ COPY server.yml /etc/ntfy/server.yml
 RUN mkdir -p /var/cache/ntfy/attachments \
  && chown -R 1000:1000 /var/cache/ntfy
 
-# Rootless Podman already maps container root to an unprivileged subuid; a named
-# user is defense in depth. An existing cache volume must be chowned once.
+# A named user keeps the process unprivileged in the container. An existing
+# cache volume must be chowned once.
 USER 1000:1000
 VOLUME /var/cache/ntfy
 EXPOSE 8080
@@ -133,10 +112,10 @@ The base needs no packages. BusyBox provides `wget` and `grep` for the healthche
 `USER 1000:1000` needs a cache volume owned by that uid. A fresh volume inherits the directory from the image. An existing volume from the root image needs a one-time chown while the container is stopped:
 
 ```powershell
-podman stop ntfy
-podman rm ntfy
-podman run --user 0:0 -v ntfy-cache:/data --name ntfy-volume-chown alpine:3.24.4 chown -R 1000:1000 /data
-podman rm ntfy-volume-chown
+docker stop ntfy
+docker rm ntfy
+docker run --user 0:0 -v ntfy-cache:/data --name ntfy-volume-chown alpine:3.24.4 chown -R 1000:1000 /data
+docker rm ntfy-volume-chown
 ```
 
 server.yml:
@@ -183,22 +162,18 @@ ntfy_*.tar.gz
 .\tools\build-image.ps1
 ```
 
-The script reads the ntfy version pin from the Dockerfile, then builds `container\` in place and tags `localhost/ntfy:server`, with `localhost/ntfy:latest` as an alias. The tag is stable across ntfy versions: a server bump rebuilds the same tag, and `ntfy-deploy apply` replaces the container because the image ID changed. Nothing has to be downloaded first; the build fetches the pinned release and checks its checksum. A plain `podman build` against `container` also works:
+The script reads the ntfy version pin from the Dockerfile, then builds `container\` in place and tags `localhost/ntfy:server`, with `localhost/ntfy:latest` as an alias. The tag is stable across ntfy versions: a server bump rebuilds the same tag, and `ntfy-deploy apply` replaces the container because the image ID changed. Nothing has to be downloaded first; the build fetches the pinned release and checks its checksum. A plain `docker build` against `container` also works:
 
 ```powershell
-podman build --format docker -t localhost/ntfy:server -t localhost/ntfy:latest container
+docker build -t localhost/ntfy:server -t localhost/ntfy:latest container
 ```
 
-The file is a standard Dockerfile. Podman builds it directly, so there is no second Podmanfile and no Docker-only build path; `--format docker` selects the output image format, not the build language. It is required because the default OCI format drops `HEALTHCHECK`:
-
-```
-level=warning msg="HEALTHCHECK is not supported for OCI image format and will be ignored. Must use `docker` format"
-```
+The file is a standard Dockerfile and `docker build` keeps its `HEALTHCHECK`.
 
 Confirm:
 
 ```powershell
-podman images localhost/ntfy
+docker images localhost/ntfy
 ```
 
 ```
@@ -213,8 +188,8 @@ Most of the size is the 76.6 MB static binary; the base contributes 8.7 MB.
 `ntfy-deploy mode` detects the paths, rewrites `ntfy-deploy.json` in the relay root, and runs the container with the mode values; the file must already exist. `ntfy-deploy apply` runs an existing config without changing it. The manual equivalent:
 
 ```powershell
-podman run -d --name ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=k8s-file --log-opt max-size=10m -p 8810:8080 -v ntfy-cache:/var/cache/ntfy -e NTFY_BASE_URL=https://ntfy.example.ts.net -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
-podman ps --format '{{.Names}} {{.Status}} {{.Ports}}'
+docker run -d --name ntfy --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt no-new-privileges --log-driver=json-file --log-opt max-size=10m -p 8810:8080 -v ntfy-cache:/var/cache/ntfy -e NTFY_BASE_URL=https://ntfy.example.ts.net -e NTFY_BEHIND_PROXY=true localhost/ntfy:server
+docker ps --format '{{.Names}} {{.Status}} {{.Ports}}'
 ```
 
 ```
@@ -228,14 +203,14 @@ The named volume `ntfy-cache` survives container replacement. `--read-only` is s
 ```powershell
 $token = "tk_..."   # user token, see section 7.2
 curl.exe -sS http://localhost:8810/v1/health
-curl.exe -sS -H "Authorization: Bearer $token" -d "hello from podman" http://localhost:8810/testtopic
+curl.exe -sS -H "Authorization: Bearer $token" -d "hello from docker" http://localhost:8810/testtopic
 curl.exe -sS -H "Authorization: Bearer $token" "http://localhost:8810/testtopic/json?poll=1"
 curl.exe -sS -o NUL -w "web ui http=%{http_code}`n" http://localhost:8810/
 ```
 
 ```json
 {"healthy":true,"role":"active"}
-{"id":"FXL2Q0jAlZ8k","time":1794133719,"expires":1794392919,"event":"message","topic":"testtopic","message":"hello from podman"}
+{"id":"FXL2Q0jAlZ8k","time":1794133719,"expires":1794392919,"event":"message","topic":"testtopic","message":"hello from docker"}
 web ui http=200
 ```
 
@@ -244,7 +219,7 @@ web ui http=200
 Cache persistence:
 
 ```powershell
-podman restart ntfy
+docker restart ntfy
 Start-Sleep -Seconds 3
 curl.exe -sS -H "Authorization: Bearer $token" "http://localhost:8810/testtopic/json?poll=1"
 ```

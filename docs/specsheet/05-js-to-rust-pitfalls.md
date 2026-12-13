@@ -27,7 +27,7 @@ Read the section for a module before porting that module. Each row is JS behavio
 | JS behavior | Rust trap | Mitigation |
 | --- | --- | --- |
 | The `(?!$)` alternative holds a bare trailing `\r` until the next chunk, so a CRLF split at any byte is one event. | `BufRead::lines`, `str::lines`, or a per-chunk split treats the trailing CR as a line end and emits an empty line or a second event. | Keep a byte buffer with the same lookahead; test "sse parser: CRLF split at every byte" as the acceptance case. |
-| `TextDecoder` with `{stream:true}` carries a multi-byte code point across `push`, and `decode()` at `end` flushes it. | `String::from_utf8` per chunk errors on a split code point; `from_utf8_lossy` emits U+FFFD and changes the payload. | Buffer bytes, decode only complete lines, and validate UTF-8 at dispatch. |
+| `TextDecoder` with `{stream:true}` carries a multi-byte code point across `push`, and `decode()` at `end` flushes it. | `String::from_utf8` per chunk errors on a split code point; `from_utf8_lossy` emits U+FFFD and changes the bytes. | Buffer bytes, decode only complete lines, and validate UTF-8 at dispatch. |
 | Only `data` fields are used; `event`, `id`, and `retry` are ignored, and a bad JSON frame is dropped silently. | `serde_json` returns an error that aborts the read loop if the `?` is not handled. | Match on the parse result, log at debug, and continue; one malformed frame must not kill the subscription. |
 | `subscribe` computes `since` as `lastProcessed - 60` when set, else `now/1000 - replayWindowMinutes*60`; `lastProcessed` is in-memory and advances only for accepted messages at handle time. | Persisting `lastProcessed` or deriving it from `state.topics[topic].lastTime` changes the replay window after restart. | Keep the global cursor for `since` and the per-topic `lastTime` for filtering; test "queue: dropping the oldest message does not move the replay cursor". |
 | A 30 s `SSE_HEADER_TIMEOUT_MS` timer is cleared when `fetch` resolves; the body has no read timeout. | `reqwest`'s total timeout would also cut a healthy long-lived body if applied to the stream. | Time out only until headers; monitor `lastEventAge` for stalls, as the heartbeat does. |
@@ -41,7 +41,7 @@ At capture time two publishers existed. `publishNtfy` in `ntfy-inbox-relay.mjs` 
 
 | JS behavior | Rust trap | Mitigation |
 | --- | --- | --- |
-| Header-style POST and JSON-style POST are not wire-compatible. | One `core` client cannot be byte-identical to both; 03 step 2 said "compare wire bytes with the current client" without naming which one. | Decided (04 row 11): header POST for relay acks, JSON POST for outbound text, PUT for files; `rust\crates\ntfy` exposes all three. |
+| Header-style POST and JSON-style POST are not byte-identical. | One `core` client cannot be byte-identical to both; 03 step 2 said "compare exact request bytes with the current client" without naming which one. | Decided (04 row 11): header POST for relay acks, JSON POST for outbound text, PUT for files; `rust\crates\ntfy` exposes all three. |
 | `withRetry` retries `status === undefined` (spawn failure, timeout, unparsed error) and `status >= 500`, twice, with 1 s and 2 s delays; 4xx and 3xx are never retried. | A typed error enum with `Retryable` defaults retries a 401 or gives up on a transport error. | Classify explicitly (current rule): a connect failure and 429 retry twice; 5xx and every other status are terminal, because a lost response may already have run the prompt and there is no idempotency key. |
 | `parseHttpStatus` extracts the status from `opencode api` output with `/HTTP\s+(\d{3})/i`. | Direct HTTP makes the parser unnecessary, but it also changes which failures were retried before. | The Rust client retries a connect failure and 429 twice; 5xx is terminal; the adapter tests pin it. |
 | `opencode.timeoutMs` (30 s) is per CLI attempt; 3 attempts plus 3 s of sleeps bounds one prompt at about 93 s. | One timeout wrapped around the retry loop, or one around the whole prompt, cuts the budget differently. | Per attempt: `opencode.timeoutMs` wraps each request; retries add 1 s and 2 s, so one prompt is bounded at about 93 s. |
@@ -63,7 +63,7 @@ Every window in `Relay` and `Control` uses `Date.now()` through the injected `no
 | `Relay.pause` sleeps in 250 ms slices and re-reads `this.now()`, so `stop()` interrupts it. | Plain `tokio::time::sleep` waits to the end. | `select!` on a shutdown token in every backoff and pause. |
 | `phone-outbound` calls `.unref?.()` on the debounce and TTL timers so the plugin process can exit. | Rust timers always keep the runtime alive; there is no unref. | Cancel turn timers on shutdown and cap the drain wait. |
 | `jitter` reads `Math.random`. | A seeded global RNG makes retry tests order-dependent. | Inject a jitter source, as the relay injects `now` and `sleep`. |
-| Log lines use `toISOString()` (UTC, milliseconds); the lock uses the same; `corruptStatePath` and attachment names use epoch seconds, with a millisecond fallback on name collision. | Mixing second and millisecond precision shifts names and replay arithmetic. | Keep one helper per unit and test the exact string shape. |
+| Log lines use `toISOString()` (UTC, milliseconds); the lock uses the same; `corruptStatePath` and attachment names use epoch seconds, with a millisecond fallback on name collision. | Mixing second and millisecond precision shifts names and replay arithmetic. | Keep one helper per unit and test the exact string format. |
 
 ## Filesystem
 
@@ -100,7 +100,7 @@ Every window in `Relay` and `Control` uses `Date.now()` through the injected `no
 | `validateControlTable` rejects unknown fields inside an action but drops unknown top-level fields. | A derived struct with `deny_unknown_fields` at both levels changes the contract. | Keep the asymmetry, or change both and record it. |
 | `helpText` iterates `Object.entries(actions)` in file order. | `serde_json::Map` without `preserve_order` is a `BTreeMap` and sorts verbs alphabetically, so `/help` reorders. | Use `indexmap`/`preserve_order` or a `Vec` of actions. |
 | `normalizeState` accepts a string `lastIds`, which turns into a character set in `new Set(topicStateEntry.lastIds)` and disables duplicate detection. | A typed state rejects the file; a lenient one may reproduce the character-set bug. | Reject a non-array `lastIds` and quarantine the file; record the recovery change. |
-| `readState` quarantines only invalid JSON, not a wrong shape. | A typed `serde` error on shape sends every malformed state to the same path. | Split the error: parse failure quarantines, shape failure follows the current in-memory behavior or is quarantined by decision. |
+| `readState` quarantines only invalid JSON, not JSON with wrong fields. | A typed `serde` error on fields sends every malformed state to the same path. | Split the error: parse failure quarantines, wrong-fields failure follows the current in-memory behavior or is quarantined by decision. |
 
 ## Process model and lifecycle
 
@@ -124,7 +124,7 @@ Every window in `Relay` and `Control` uses `Date.now()` through the injected `no
 | Rotation removes `.1`, renames the current file, and resets size even if the rename failed. | A failed rename in Rust returns an error that aborts the log path if unwrapped. | Swallow and reset exactly as `rotate` does; test "logger: rotates at the size limit and keeps one old file". |
 | `echo` sends warn and error to stderr, everything else to stdout; the default config sets `echo: false`. | `tracing` to stderr by default changes what the launcher captures. | Match the stream split or make it config-driven. |
 | Heartbeat is a log line: `heartbeat topics=N lastEventAge=age queue=N`; `age` is -1 before the first event. `ntfy-relay status` prints the last log line. | A structured logger changes the field syntax and breaks the status report. | Keep the exact field names and the -1 sentinel. |
-| No prompt text is logged by convention: `deliverPrompt` logs `textBytes`, but failure paths interpolate `error.message`, which can contain CLI stderr. | A retry logger that dumps the request body leaks prompts to disk. | Keep payload logging out of the client; log byte counts and statuses only. |
+| No prompt text is logged by convention: `deliverPrompt` logs `textBytes`, but failure paths interpolate `error.message`, which can contain CLI stderr. | A retry logger that dumps the request body leaks prompts to disk. | Keep request-body logging out of the client; log byte counts and statuses only. |
 | `clip` slices by UTF-16 code units and can split a surrogate pair. | `str` slicing by chars cannot reproduce the replacement character. | Log a lossy, valid UTF-8 string; do not claim byte parity for clipped error text. |
 
 ## Text and encoding
@@ -155,12 +155,12 @@ The generated table in `rust\crates\core\src\tlds.rs` is the only link-safety TL
 
 ## Testing
 
-The 94 `node --test` cases pin exact reason strings, ack text, header names, byte caps, lock behavior, the queue cap, and the SSE split-by-byte case. They do not pin real ntfy frames, publish wire bytes beyond a fake `fetchImpl`, the reconnect schedule, or the backoff sequence.
+The 94 `node --test` cases pin exact reason strings, ack text, header names, byte caps, lock behavior, the queue cap, and the SSE split-by-byte case. They do not pin real ntfy frames, publish exact request bytes beyond a fake `fetchImpl`, the reconnect schedule, or the backoff sequence.
 
-| JS test shape | Rust equivalent | Note |
+| JS test | Rust equivalent | Note |
 | --- | --- | --- |
 | Pure functions (`shouldAcceptMessage`, `parseControl`, `linkSafe`, `topicForProject`) called directly. | Unit tests on the same functions. | Keep the reason strings; the tests assert them. |
-| Injected `fetchImpl`, `sleep`, `now`, `apiRequest`, `writeState` through the `Relay` deps object. | Traits or function pointers for the clock and HTTP; `wiremock` for wire assertions. | Do not bind a port for parser tests; `createSSEParser` is exported for that reason. |
+| Injected `fetchImpl`, `sleep`, `now`, `apiRequest`, `writeState` through the `Relay` deps object. | Traits or function pointers for the clock and HTTP; `wiremock` for request assertions. | Do not bind a port for parser tests; `createSSEParser` is exported for that reason. |
 | `node --test` on `tests/*.mjs`, temp dirs under `tests/.tmp-*`. | `cargo test`; unique directories under the system temp, removed on drop. | The repo rule bans committed temp paths, not the system temp. |
 | Time is injected (`Control({now})`, `Relay({deps.now})`, `withRetry({sleep})`, `phone-outbound` `now` and `timers`). | `tokio::time::pause` covers tokio timers only, not `SystemTime::now()` inside logic. | Decided (04 row 10): inject `Clock::now_ms`; replay uses wall time, control windows use the monotonic source. |
 | Concurrency: two `acquireLock` calls with different pids in one process. | Two tasks or two processes; the pid is a parameter in JS. | Keep `pid` injectable in the Rust signature. |
@@ -180,7 +180,7 @@ The 94 `node --test` cases pin exact reason strings, ack text, header names, byt
 | `phone-outbound.js` `createTurnTracker` | Debounce plus TTL, key dedupe, cap drops the tail once, partial flush, unref timers | Rust turn tracker tests in `outbound`; the PASS checks were in the verifier deleted in 0.7.0 | high |
 | `phone-files.js` `createFileOutbound` | Birthtime sentinel, LIFO scan cap, allowlist versus tool, caps summary, read-time regrowth check | Rust file scan tests in `outbound`; the PASS checks were in the verifier deleted in 0.7.0 | high |
 | `ntfy-inbox-relay.mjs` `acquireLock` and `writeStateAtomic` | `wx` semantics, unreadable lock left in place, temp plus rename | "lock: concurrent acquire yields exactly one winner", "lock: unreadable lock fails closed and is not deleted" | medium |
-| `ntfy-inbox-relay.mjs` `downloadAttachment` | HTTPS on every hop, 3 redirects, declared versus streamed size, filename sanitization | "attachment: a redirect downgrade to HTTP is rejected", "attachment: oversize download is rejected and removed" | medium |
+| `ntfy-inbox-relay.mjs` `downloadAttachment` | HTTPS on every redirect, at most 3, declared versus streamed size, filename sanitization | "attachment: a redirect downgrade to HTTP is rejected", "attachment: oversize download is rejected and removed" | medium |
 | `ntfy-inbox-relay.mjs` `Logger` | Rotation at a byte size with one old file and UTC millisecond lines | "logger: rotates at the size limit and keeps one old file" | low |
 | `ntfy-inbox-relay.mjs` `loadConfigFromText` | Merge leniency, BOM, floats, and error text | "config: invalid documents are rejected", "config: home expansion and relative roots" | medium |
 
@@ -201,21 +201,21 @@ General, from the Python and autocache ports; no artefact of those ports exists 
 
 | Pattern | Where it would bite here | Rust countermeasure |
 | --- | --- | --- |
-| Truthiness and coercion | `validateConfig` never checks `enabled`; `Number(msg.time)` accepts strings; `?? 0` only covers null. | Typed newtypes and explicit `Option`; parse at the wire boundary. |
+| Truthiness and coercion | `validateConfig` never checks `enabled`; `Number(msg.time)` accepts strings; `?? 0` only covers null. | Typed newtypes and explicit `Option`; parse at the HTTP boundary. |
 | Exceptions as control flow | `ControlError` for cooldowns, `error.status` on `apiRequest` errors, `EINVALIDSTATE` for state. | An enum per failure class, matched exhaustively. |
 | Stringly-typed config | `adapter.name`, `handler`, `logging.level`, `routing.delivery`. | Parse into enums at load time, not at use time. |
 | Implicit `this` and default arguments | `Relay` deps defaults, `now = Date.now` passed unbound (works today because it is called as a function). | Explicit struct fields and injected trait objects; no method values passed as callbacks. |
 | Date arithmetic | Confirm, cooldown, replay, shutdown, and log timestamps all use `Date.now()`. | One clock abstraction per unit; never subtract a `SystemTime` from an `Instant`. |
 | Integer width and overflow | `Number.isInteger` accepts values above 2^53; byte caps and queue lengths are floats in principle. | `u64`/`usize` with checked conversions at parse, saturating at the cap. |
 | Mutation shared across async boundaries | `Relay.projects` is replaced during discovery while `handleMessage` runs; `state` is mutated and written from `setPin` inside a command. | One owner task for state, or a mutex with a write-through API; no lock held across an await. |
-| Silent fallbacks that hide a misconfiguration | `createSSEParser` drops bad JSON, `Logger` swallows rotation errors, `normalizeState` accepts a bad shape, `safeLog` swallows everything. | Keep the fallback but emit one log line with a stable field, and count it in tests. |
+| Silent fallbacks that hide a misconfiguration | `createSSEParser` drops bad JSON, `Logger` swallows rotation errors, `normalizeState` accepts a bad fields, `safeLog` swallows everything. | Keep the fallback but emit one log line with a stable field, and count it in tests. |
 
 ## Evidence gaps
 
-- Test counts drifted during the port: `00-overview.md` said 69 and this file said 89 at the time of the audit; `npm test` reported 94 at that time. The inbound acceptance gate is the `rust\crates\inbound` test suite plus the wire and adapter fixtures, not a count in prose.
+- Test counts drifted during the port: `00-overview.md` said 69 and this file said 89 at the time of the audit; `npm test` reported 94 at that time. The inbound acceptance gate is the `rust\crates\inbound` test suite plus the publish and adapter fixtures, not a count in prose.
 - `01-phone-continuation.md` originally said every publish includes a "heartbeat push"; the heartbeat is a log line, which the status report shows. There is no heartbeat publish call in the tree.
-- `03` step 2 said "compare wire bytes with the current client", but there are two clients: `publishNtfy` posts headers to `/{topic}`, `ntfy-client.js` posts JSON to the base URL and PUTs files with query parameters. `rust\crates\ntfy` implements all three and tests each style.
+- `03` step 2 said "compare exact request bytes with the current client", but there are two clients: `publishNtfy` posts headers to `/{topic}`, `ntfy-client.js` posts JSON to the base URL and PUTs files with query parameters. `rust\crates\ntfy` implements all three and tests each style.
 - `03` says "3400 UTF-8 bytes inline"; the plugin also has `MAX_MESSAGE_BYTES` 4096 and `boundQuestionMessage` with a `(truncated)` marker. `core::text` carries the 3400 ack budget; `ntfy::header` carries the plugin 1024/4096 caps.
-- `04` covers the clock choice (row 10) and the wire format (row 11), but has no row for duplicate-key policy or unknown-field strictness. Config parses through `serde_json::Value`, so a duplicate key takes the last value; typed state rejects a duplicate field.
+- `04` covers the clock choice (row 10) and the request format (row 11), but has no row for duplicate-key policy or unknown-field strictness. Config parses through `serde_json::Value`, so a duplicate key takes the last value; typed state rejects a duplicate field.
 - `03` section 6 says the OpenCode calls go through HTTP directly. The Rust adapter retries a connect failure and a 429 twice, 1 s then 2 s; the parser is gone.
 - The 94 Node tests cover inbound, control, and the inbox prune. Outbound turn, file, gap, and backfill behavior is pinned by the outbound suite in `rust\crates\outbound` and the app MCP test; outbound and the MCP tool are live, and the publisher plugin is deleted.

@@ -380,9 +380,9 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>phone</code>: the only principal since 0.14.0, with one row, <code>*</code> read-write. Any topic works from the phone; anonymous stays denied. The <code>admin</code> and <code>system</code> users and the per-topic rows were removed on 2026-11-18.</li>
 </ul>
 <p>Setup, no container rebuild, is <code>ntfy-auth apply</code> (<code>11-auth-bootstrap.md</code>). On a container root the equivalent commands are:</p>
-<pre><code class="language-powershell">podman exec -e &quot;NTFY_PASSWORD=&lt;random&gt;&quot; ntfy ntfy user add --role=user phone
-podman exec ntfy ntfy access phone &quot;*&quot; rw
-podman exec ntfy ntfy token add --label=owner phone</code></pre>
+<pre><code class="language-powershell">docker exec -e &quot;NTFY_PASSWORD=&lt;random&gt;&quot; ntfy ntfy user add --role=user phone
+docker exec ntfy ntfy access phone &quot;*&quot; rw
+docker exec ntfy ntfy token add --label=owner phone</code></pre>
 <p>The token is written to <code>%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt</code> on Windows, or the install directory on Linux, in the <code>tk_</code> form ntfy returns, never in git. The bootstrap password is random and discarded, so no stored password exists; the web UI is out of scope. Tokens inherit user access, and the wildcard row covers every topic.</p>
 <p><code>ntfy-auth</code> keeps an existing file token only when the server lists it; a missing, empty, malformed or unlisted file token is replaced from the <code>ntfy token add</code> output, with no post-add list check, and it does not inspect expiry; a token from <code>ntfy token add</code> has none. Expiry is only for a temporary token: a test device, a demo, or a one-off client. <code>tools\rotate-token.ps1 -Expires</code> issues it, writes no consumer file, and refuses a relay restart or the consumer path. Remove a temporary token by prefix when it is no longer needed; an expired token stays listed and returns <code>401</code>.</p>
 <p>A destructive handler needs its own user, token, topic, and local activation. Nothing on a project topic can destroy state with the phone token alone, and the control registry stays closed.</p>
@@ -418,9 +418,9 @@ podman exec ntfy ntfy token add --label=owner phone</code></pre>
 <li>Debounce terminal events per session for 3 seconds so <code>session.idle</code> plus <code>session.execution.succeeded</code> cannot publish twice.</li>
 <li>Publish and clear the buffer at the terminal event; after 10 minutes without one, flush the buffered text as a partial and clear it.</li>
 <li>Suppress subagent sessions.</li>
-<li>Cap the buffered text per turn at 2 MB of UTF-8. Once the cap is reached, drop later parts and log one line per turn.</li>
+<li>Cap the buffered text per turn at 2 MB of UTF-8. The part that crosses the cap is truncated to the remaining bytes and marked truncated; later parts are dropped and one line per turn is logged.</li>
 </ul>
-<p>Payload:</p>
+<p>Fields:</p>
 <ul>
 <li>Inline: title <code>&lt;project&gt;</code>, body the assembled text, priority default, tags <code>oc-out</code>.</li>
 <li>Long: if UTF-8 length exceeds 3400 bytes, publish one PUT:</li>
@@ -429,7 +429,7 @@ podman exec ntfy ntfy token add --label=owner phone</code></pre>
 <li><code>Message</code>: first 500 characters plus <code>Full response attached.</code></li>
 <li><code>Title</code>: <code>&lt;project&gt;</code>.</li>
 <li>Tags: <code>oc-out</code>.</li>
-<li>The attachment carries the buffered text up to the 2 MB turn cap; nothing else is cut.</li>
+<li>The attachment carries the buffered text up to the 2 MB turn cap; only the part that crosses the cap is truncated and marked, and nothing else is cut.</li>
 </ul>
 <h3>5.3 Files</h3>
 <p>Auto-attach:</p>
@@ -563,7 +563,7 @@ zip 7z tar gz</code></pre>
 <li>Build a map topic -&gt; <code>{canonical, projectIDs, lastActivity}</code>.</li>
 <li>Skip a project whose folder name is not a valid ntfy topic, with a warning.</li>
 <li>On duplicate folder name, log <code>WARN duplicate topic</code> with both canonicals and keep the project with the newest <code>time.active</code>. Re-evaluate the winner on every refresh.</li>
-<li>Compare topic, canonical and sorted project IDs on every refresh for the change log; replace the project map wholesale with the new snapshot.</li>
+<li>Compare topic, canonical and sorted project IDs on every refresh for the change log; replace the project map wholesale with the newly fetched map.</li>
 <li>Close and reopen the subscription only when the subscribed topic set changes.</li>
 <li>Keep at most 150 topics: above that, subscribe to the 150 with the newest <code>lastActivity</code> and log each skipped topic.</li>
 </ul>
@@ -585,8 +585,10 @@ zip 7z tar gz</code></pre>
 <li>Tags do not contain <code>oc-out</code>.</li>
 <li>Body is non-empty, or an attachment exists.</li>
 <li>Body is at most <code>maxMessageBytes</code>.</li>
+<li>Tag count, tag length, and attachment name and URL length are within the filter caps.</li>
+<li>Message time is present, not in the future beyond the skew allowance, and not older than the topic&#39;s <code>lastTime</code> minus 60 seconds.</li>
 <li>Message time is at least now minus <code>replayWindowMinutes</code>, measured against the enqueue time (<code>receivedAt</code>), not the drain time, so a backlog does not make accepted messages stale.</li>
-<li>Message ID has not been processed.</li>
+<li>Message ID is non-empty and has not been processed.</li>
 </ul>
 <p>Reject silently with a debug log line. Keep a bounded processed set of the last 500 IDs per topic. The replay cursor (<code>lastProcessed</code>) and the processed id are recorded once the message is accepted, before control or prompt delivery; a queue drop never moves the cursor, so a dropped message can be replayed.</p>
 <h3>6.6 State</h3>
@@ -600,8 +602,8 @@ zip 7z tar gz</code></pre>
 <li>Atomic writes: write a temp file in the same directory, then rename.</li>
 <li>The file is compact JSON, no pretty printing.</li>
 <li>On restart, do not execute a message that is already in <code>lastIds</code> or older than <code>lastTime</code> minus 60 seconds.</li>
-<li>Hints are advisory: <code>last</code> and <code>pending</code> are validated against the live snapshot on every message, and both expire. There is no pin. A 0.10.0 <code>pins</code> field is ignored and dropped on the first write.</li>
-<li>Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512, and target rows are trimmed on write, so the map cannot grow past the cap between reads. A temporarily missing project must not replay its messages.</li>
+<li>Hints are advisory: <code>last</code> and <code>pending</code> are validated against the session list fetched from OpenCode on every message, and both expire. There is no pin. A 0.10.0 <code>pins</code> field is ignored and dropped on the first write.</li>
+<li>Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512. Target rows are trimmed on write, so the target map cannot grow past the cap between reads; topic rows are trimmed when the state file is loaded, so the topic map can grow past the cap in memory between loads. A temporarily missing project must not replay its messages.</li>
 <li>A state file that is oversized, not UTF-8, invalid JSON, or another version is quarantined as <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> (a second fault in the same millisecond adds <code>-&lt;n&gt;</code>) and the relay starts empty; another read error fails the start instead. Backups older than 7 days are removed at startup.</li>
 </ul>
 <h3>6.7 Session routing</h3>
@@ -609,11 +611,11 @@ zip 7z tar gz</code></pre>
 <ol>
 <li>Resolve project IDs for the topic.</li>
 <li>Read the hints: <code>last</code>/<code>lastAt</code> and <code>pending</code>/<code>pendingAt</code>.</li>
-<li>Fetch the snapshot: <code>/api/session?project=&lt;id&gt;&amp;limit=20&amp;order=desc&amp;archived=false</code> for each project ID, merged, carrying <code>time.updated</code>, <code>time.viewed</code>, and <code>parentID</code>; plus <code>/api/session/active</code> for the running flag.</li>
+<li>Fetch the session lists: <code>/api/session?project=&lt;id&gt;&amp;limit=20&amp;order=desc&amp;archived=false</code> for each project ID, merged, carrying <code>time.updated</code>, <code>time.viewed</code>, and <code>parentID</code>; plus <code>/api/session/active</code> for the running flag.</li>
 <li>Drop child sessions; a subagent is never a target, including when a pending or continuity hint names one.</li>
-<li>If <code>pending</code> is at most 10 minutes old and its id is in the snapshot, use it.</li>
-<li>Else if <code>last</code> is at most 10 minutes old and its id is in the snapshot, use it, but only while no other non-child session was active after <code>lastAt</code>; a newer desktop view or message in another session wins.</li>
-<li>Else use the highest activity, where activity is <code>max(time.viewed, time.updated)</code>. Ties break on running, then <code>last</code>, then id.</li>
+<li>If <code>pending</code> is at most 10 minutes old and its id is in the fetched session list, use it.</li>
+<li>Else if <code>last</code> is at most 10 minutes old and its id is in the fetched session list, use it, but only while no other non-child session was active after <code>lastAt</code>; a newer desktop view or message in another session wins.</li>
+<li>Else use the highest activity, where activity is <code>max(time.viewed, time.updated)</code>. With <code>routing.preferRunning</code> true, ties break on running, then <code>last</code>, then id; with it false, the running flag does not break ties.</li>
 <li>If there is no session, publish an error push and stop. Never create one for free text.</li>
 </ol>
 <p>Resolution failures are delivery failures: a failed lookup publishes an error push and a log line with the message ID, so the phone sees the problem.</p>
@@ -642,7 +644,7 @@ zip 7z tar gz</code></pre>
 <ul>
 <li>Use <code>attachment.url</code>, <code>attachment.name</code>, <code>attachment.size</code>.</li>
 <li>Download without a token, over HTTPS except on a loopback host. Cap at the configured <code>files.maxFileBytes</code> (default 15 MiB; the loader accepts up to 16 MiB) and verify the size when present.</li>
-<li>Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the <code>ntfy.server</code> host or a host of the active profile (the <code>url</code> host for a proxy profile, an interface address for a direct profile) on every hop.</li>
+<li>Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist at every redirect. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the <code>ntfy.server</code> host or a host of the active profile (the <code>url</code> host for a proxy profile, an interface address for a direct profile) on every hop.</li>
 <li>Sanitize the name: basename only, strip control characters, keep <code>[A-Za-z0-9._-]</code>, limit to 120 characters, fallback <code>file-&lt;epoch ms&gt;</code>.</li>
 <li>Save to <code>&lt;project canonical&gt;/&lt;inboxDir&gt;/&lt;unix&gt;-&lt;name&gt;</code>. Create the directory.</li>
 <li>On collision, prefix with unix milliseconds.</li>
@@ -681,7 +683,7 @@ zip 7z tar gz</code></pre>
 <tr><td><code>/no</code></td><td>Cancel a held action</td></tr>
 <tr><td><code>/answer &lt;text&gt;</code></td><td>Cancel the newest live question form with the text as its reason</td></tr>
 </tbody></table>
-<p><code>/usr/bin/env is missing</code> is a prompt. <code>/nope</code> is a prompt. A command without its required argument gets a usage ack.</p>
+<p><code>/usr/bin/env is missing</code> is a prompt. <code>/nope</code> is a prompt. A command without its required argument gets a usage ack, except <code>/answer</code>: with no text it cancels the newest live form with the built-in empty answer as its reason.</p>
 <p>These OpenCode desktop commands, with their aliases, answer the unknown-action ack: <code>/agent</code>, <code>/agents</code>, <code>/auth</code>, <code>/automation</code>, <code>/btw</code>, <code>/cd</code>, <code>/clear</code>, <code>/connect</code>, <code>/continue</code>, <code>/copy</code>, <code>/debug</code>, <code>/diff</code>, <code>/editor</code>, <code>/effort</code>, <code>/exit</code>, <code>/export</code>, <code>/fast</code>, <code>/find</code>, <code>/fork</code>, <code>/goal</code>, <code>/highlights</code>, <code>/init</code>, <code>/login</code>, <code>/mcp</code>, <code>/mcps</code>, <code>/model</code>, <code>/models</code>, <code>/open</code>, <code>/pair</code>, <code>/plugins</code>, <code>/project</code>, <code>/projects</code>, <code>/q</code>, <code>/quit</code>, <code>/redo</code>, <code>/reload</code>, <code>/rename</code>, <code>/restart</code>, <code>/resume</code>, <code>/review</code>, <code>/settings</code>, <code>/skills</code>, <code>/speed</code>, <code>/stats</code>, <code>/terminal</code>, <code>/themes</code>, <code>/thinking</code>, <code>/timeline</code>, <code>/undo</code>, <code>/update</code>, <code>/usage</code>, <code>/variants</code>, <code>/web</code>, and <code>/worktrees</code>. A user-defined command is not in the list and is delivered as a prompt.</p>
 <h2><span class="num">7</span>7. Message formats</h2>
 <div class="rule"></div>

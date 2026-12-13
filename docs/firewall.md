@@ -6,7 +6,7 @@ The relay opens one inbound path: the edge binds the active direct profile's int
 
 Host side means the firewall on the machine that runs the relay, not the relay config and not this repository. The relay listens on the active VPN address; the VPN client's own allowance carries the phone; Windows still raises its prompt because the program is new and no program rule names it. The project writes no rule, requests none and depends on none; the rule belongs to the administrator.
 
-The rule has two jobs. Program, protocol, port, interface and profile decide whether the program may listen and whether the prompt is suppressed. The source address decides which client traffic the rule admits. The source is the phone's exact VPN address, so another peer is not admitted by this rule.
+The rule has two jobs. Program, protocol, port, interface and profile decide whether the program may listen and whether the prompt is suppressed. The source address decides which client requests the rule admits. The source is the phone's exact VPN address, so another peer is not admitted by this rule.
 
 The prompt's Allow writes a wide program allow for any source, TCP and UDP; Cancel writes block rules that override the VPN client's allowance and cut the phone. The tight rule is the administrator's narrow alternative: one program, one protocol, one port, one source, one adapter. The VPN client's allowance may still carry the phone when the tight rule's source is stale; update the rule for the intended scope, and if the tight rule is the only allow, a changed source fails closed.
 
@@ -21,7 +21,7 @@ The prompt's Allow writes a wide program allow for any source, TCP and UDP; Canc
 
 The prompt is the operating system, not the relay. Windows raises it when a program starts listening on an address other than loopback and no inbound rule names that program. A direct profile makes the relay edge bind the active interface address, so the first bind can ask; the loopback front never does.
 
-The project adds no inbound rule in any path. The VPN client owns the private allowance: on a mesh the client's rule names the peer addresses and carries the phone. The prompt appears anyway, because it names the program, not the traffic.
+The project adds no inbound rule in any path. The VPN client owns the private allowance: on a mesh the client's rule names the peer addresses and carries the phone. The prompt appears anyway, because it names the program, not the requests.
 
 Windows writes the answer as rules named after the executable, `ntfy-relay.exe`, for TCP and UDP, any local port, any remote address, on the profiles checked in the dialog.
 
@@ -35,7 +35,7 @@ Allow and Cancel both persist across a reboot. Neither set is written by `ntfy-d
 
 ## The tightest rule
 
-The shape is the same on every firewall: inbound allow, program `ntfy-relay.exe`, TCP only, local port `<port>` (8810 in the shipped profiles), source the phone's exact private address, inbound interface the VPN adapter, the profile that adapter is in, no edge traversal, enabled. Everything else stays under the default deny. Do not use the prompt's Allow: it writes TCP and UDP, any port, any remote, on the checked profiles.
+The rule fields are the same on every firewall: inbound allow, program `ntfy-relay.exe`, TCP only, local port `<port>` (8810 in the shipped profiles), source the phone's exact private address, inbound interface the VPN adapter, the profile that adapter is in, no edge traversal, enabled. Everything else stays under the default deny. Do not use the prompt's Allow: it writes TCP and UDP, any port, any remote, on the checked profiles.
 
 A tight rule is tied to the network it describes. If the phone's address changes, or another VPN with another adapter or peer range is used, the rule needs that address or a second rule; if it does not match, the default deny blocks the phone, which is the safe failure. The only portable rule is the prompt's any-remote rule, and that is the wide one.
 
@@ -52,6 +52,8 @@ If the address is not known, read it from the live connection and use the result
 ```powershell
 Get-NetTCPConnection -LocalPort 8810 -State Established | Where-Object RemoteAddress -like "100.*" | Select-Object -ExpandProperty RemoteAddress -Unique
 ```
+
+The `100.*` filter matches a CGNAT-range mesh peer. On a VPN with another private range, drop the filter and take the established remote address on the profile port.
 
 `-Profile Public` is an example; check the adapter with `Get-NetConnectionProfile -InterfaceAlias "<vpn-interface>"` and use the profile it reports. A wrong profile means the rule does not match and the prompt can return. `-InterfaceAlias` pins the adapter, so a different VPN needs its own rule. On Windows the shipped root is `%LOCALAPPDATA%\ntfy-relay`; the docs use `<root>` for the generic path.
 
@@ -117,7 +119,7 @@ The show command answers `No rules match the specified criteria.` after the dele
 
 ## The LAN profile
 
-A direct LAN profile binds `<lan-address>:<port>`. On Windows the LAN interface is normally in the Public profile, where inbound is blocked by default; without a rule the listener and local health report but the phone cannot connect. With an allow rule that changes: while the LAN profile is active, any peer on the LAN, with or without the VPN connected, can reach the token-gated port. The token blocks reads and writes, and the front caps connections at 256, but the service is visible and can be flooded. That is the exposure the rule buys. A LAN profile is an option, not the default shape; a proxy profile is the way to a LAN path without a host rule.
+A direct LAN profile binds `<lan-address>:<port>`. On Windows the LAN interface is normally in the Public profile, where inbound is blocked by default; without a rule the listener and local health report but the phone cannot connect. With an allow rule that changes: while the LAN profile is active, any peer on the LAN, with or without the VPN connected, can reach the token-gated port. The token blocks reads and writes, and the front caps connections at 256, but the service is visible and can be flooded. That is the exposure the rule buys. A LAN profile is an option, not the default setup; a proxy profile is the way to a LAN path without a host rule.
 
 ## Tailscale and Nord
 

@@ -70,9 +70,9 @@ Users:
 Setup, no container rebuild, is `ntfy-auth apply` (`11-auth-bootstrap.md`). On a container root the equivalent commands are:
 
 ```powershell
-podman exec -e "NTFY_PASSWORD=<random>" ntfy ntfy user add --role=user phone
-podman exec ntfy ntfy access phone "*" rw
-podman exec ntfy ntfy token add --label=owner phone
+docker exec -e "NTFY_PASSWORD=<random>" ntfy ntfy user add --role=user phone
+docker exec ntfy ntfy access phone "*" rw
+docker exec ntfy ntfy token add --label=owner phone
 ```
 
 The token is written to `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, or the install directory on Linux, in the `tk_` form ntfy returns, never in git. The bootstrap password is random and discarded, so no stored password exists; the web UI is out of scope. Tokens inherit user access, and the wildcard row covers every topic.
@@ -115,9 +115,9 @@ Rules:
 - Debounce terminal events per session for 3 seconds so `session.idle` plus `session.execution.succeeded` cannot publish twice.
 - Publish and clear the buffer at the terminal event; after 10 minutes without one, flush the buffered text as a partial and clear it.
 - Suppress subagent sessions.
-- Cap the buffered text per turn at 2 MB of UTF-8. Once the cap is reached, drop later parts and log one line per turn.
+- Cap the buffered text per turn at 2 MB of UTF-8. The part that crosses the cap is truncated to the remaining bytes and marked truncated; later parts are dropped and one line per turn is logged.
 
-Payload:
+Fields:
 
 - Inline: title `<project>`, body the assembled text, priority default, tags `oc-out`.
 - Long: if UTF-8 length exceeds 3400 bytes, publish one PUT:
@@ -126,7 +126,7 @@ Payload:
   - `Message`: first 500 characters plus `Full response attached.`
   - `Title`: `<project>`.
   - Tags: `oc-out`.
-- The attachment carries the buffered text up to the 2 MB turn cap; nothing else is cut.
+- The attachment carries the buffered text up to the 2 MB turn cap; only the part that crosses the cap is truncated and marked, and nothing else is cut.
 
 ### 5.3 Files
 
@@ -286,7 +286,7 @@ Both blocks are opt-in; an install that omits them keeps an external ntfy.
 - Build a map topic -> `{canonical, projectIDs, lastActivity}`.
 - Skip a project whose folder name is not a valid ntfy topic, with a warning.
 - On duplicate folder name, log `WARN duplicate topic` with both canonicals and keep the project with the newest `time.active`. Re-evaluate the winner on every refresh.
-- Compare topic, canonical and sorted project IDs on every refresh for the change log; replace the project map wholesale with the new snapshot.
+- Compare topic, canonical and sorted project IDs on every refresh for the change log; replace the project map wholesale with the newly fetched map.
 - Close and reopen the subscription only when the subscribed topic set changes.
 - Keep at most 150 topics: above that, subscribe to the 150 with the newest `lastActivity` and log each skipped topic.
 
@@ -309,8 +309,10 @@ Accept only when all are true:
 - Tags do not contain `oc-out`.
 - Body is non-empty, or an attachment exists.
 - Body is at most `maxMessageBytes`.
+- Tag count, tag length, and attachment name and URL length are within the filter caps.
+- Message time is present, not in the future beyond the skew allowance, and not older than the topic's `lastTime` minus 60 seconds.
 - Message time is at least now minus `replayWindowMinutes`, measured against the enqueue time (`receivedAt`), not the drain time, so a backlog does not make accepted messages stale.
-- Message ID has not been processed.
+- Message ID is non-empty and has not been processed.
 
 Reject silently with a debug log line. Keep a bounded processed set of the last 500 IDs per topic. The replay cursor (`lastProcessed`) and the processed id are recorded once the message is accepted, before control or prompt delivery; a queue drop never moves the cursor, so a dropped message can be replayed.
 
@@ -329,8 +331,8 @@ Reject silently with a debug log line. Keep a bounded processed set of the last 
 - Atomic writes: write a temp file in the same directory, then rename.
 - The file is compact JSON, no pretty printing.
 - On restart, do not execute a message that is already in `lastIds` or older than `lastTime` minus 60 seconds.
-- Hints are advisory: `last` and `pending` are validated against the live snapshot on every message, and both expire. There is no pin. A 0.10.0 `pins` field is ignored and dropped on the first write.
-- Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512, and target rows are trimmed on write, so the map cannot grow past the cap between reads. A temporarily missing project must not replay its messages.
+- Hints are advisory: `last` and `pending` are validated against the session list fetched from OpenCode on every message, and both expire. There is no pin. A 0.10.0 `pins` field is ignored and dropped on the first write.
+- Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512. Target rows are trimmed on write, so the target map cannot grow past the cap between reads; topic rows are trimmed when the state file is loaded, so the topic map can grow past the cap in memory between loads. A temporarily missing project must not replay its messages.
 - A state file that is oversized, not UTF-8, invalid JSON, or another version is quarantined as `<name>.corrupt-<ms>` (a second fault in the same millisecond adds `-<n>`) and the relay starts empty; another read error fails the start instead. Backups older than 7 days are removed at startup.
 
 ### 6.7 Session routing
@@ -339,11 +341,11 @@ For each message:
 
 1. Resolve project IDs for the topic.
 2. Read the hints: `last`/`lastAt` and `pending`/`pendingAt`.
-3. Fetch the snapshot: `/api/session?project=<id>&limit=20&order=desc&archived=false` for each project ID, merged, carrying `time.updated`, `time.viewed`, and `parentID`; plus `/api/session/active` for the running flag.
+3. Fetch the session lists: `/api/session?project=<id>&limit=20&order=desc&archived=false` for each project ID, merged, carrying `time.updated`, `time.viewed`, and `parentID`; plus `/api/session/active` for the running flag.
 4. Drop child sessions; a subagent is never a target, including when a pending or continuity hint names one.
-5. If `pending` is at most 10 minutes old and its id is in the snapshot, use it.
-6. Else if `last` is at most 10 minutes old and its id is in the snapshot, use it, but only while no other non-child session was active after `lastAt`; a newer desktop view or message in another session wins.
-7. Else use the highest activity, where activity is `max(time.viewed, time.updated)`. Ties break on running, then `last`, then id.
+5. If `pending` is at most 10 minutes old and its id is in the fetched session list, use it.
+6. Else if `last` is at most 10 minutes old and its id is in the fetched session list, use it, but only while no other non-child session was active after `lastAt`; a newer desktop view or message in another session wins.
+7. Else use the highest activity, where activity is `max(time.viewed, time.updated)`. With `routing.preferRunning` true, ties break on running, then `last`, then id; with it false, the running flag does not break ties.
 8. If there is no session, publish an error push and stop. Never create one for free text.
 
 Resolution failures are delivery failures: a failed lookup publishes an error push and a log line with the message ID, so the phone sees the problem.
@@ -378,7 +380,7 @@ Observed 2026-11-08: the prompt renderer shows the attachment path itself, so th
 
 - Use `attachment.url`, `attachment.name`, `attachment.size`.
 - Download without a token, over HTTPS except on a loopback host. Cap at the configured `files.maxFileBytes` (default 15 MiB; the loader accepts up to 16 MiB) and verify the size when present.
-- Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist on every hop. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) on every hop.
+- Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist at every redirect. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) on every hop.
 - Sanitize the name: basename only, strip control characters, keep `[A-Za-z0-9._-]`, limit to 120 characters, fallback `file-<epoch ms>`.
 - Save to `<project canonical>/<inboxDir>/<unix>-<name>`. Create the directory.
 - On collision, prefix with unix milliseconds.
@@ -420,7 +422,7 @@ A command is a known name, matched case-insensitively after trim. Leading-slash 
 | `/no` | Cancel a held action |
 | `/answer <text>` | Cancel the newest live question form with the text as its reason |
 
-`/usr/bin/env is missing` is a prompt. `/nope` is a prompt. A command without its required argument gets a usage ack.
+`/usr/bin/env is missing` is a prompt. `/nope` is a prompt. A command without its required argument gets a usage ack, except `/answer`: with no text it cancels the newest live form with the built-in empty answer as its reason.
 
 These OpenCode desktop commands, with their aliases, answer the unknown-action ack: `/agent`, `/agents`, `/auth`, `/automation`, `/btw`, `/cd`, `/clear`, `/connect`, `/continue`, `/copy`, `/debug`, `/diff`, `/editor`, `/effort`, `/exit`, `/export`, `/fast`, `/find`, `/fork`, `/goal`, `/highlights`, `/init`, `/login`, `/mcp`, `/mcps`, `/model`, `/models`, `/open`, `/pair`, `/plugins`, `/project`, `/projects`, `/q`, `/quit`, `/redo`, `/reload`, `/rename`, `/restart`, `/resume`, `/review`, `/settings`, `/skills`, `/speed`, `/stats`, `/terminal`, `/themes`, `/thinking`, `/timeline`, `/undo`, `/update`, `/usage`, `/variants`, `/web`, and `/worktrees`. A user-defined command is not in the list and is delivered as a prompt.
 

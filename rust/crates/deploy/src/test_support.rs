@@ -1,4 +1,4 @@
-//! Shared fakes: no podman, netsh, or socket runs in CI.
+//! Shared fakes: no docker, netsh, or socket runs in CI.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -104,10 +104,10 @@ impl FakeRunner {
         ) {
             return program.to_string();
         }
-        if program == "podman" && args.first().map(String::as_str) == Some("image") {
+        if program == "docker" && args.first().map(String::as_str) == Some("image") {
             return "image".to_string();
         }
-        if program == "podman" && args.first().map(String::as_str) == Some("inspect") {
+        if program == "docker" && args.first().map(String::as_str) == Some("inspect") {
             return "inspect".to_string();
         }
         args.first().cloned().unwrap_or_else(|| program.to_string())

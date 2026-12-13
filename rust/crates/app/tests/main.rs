@@ -19,7 +19,7 @@ fn run(root: &Path, args: &[&str]) -> Output {
     binary()
         .args(args)
         .env("NTFY_RELAY_CONFIG", root.join("ntfy-relay.json"))
-        .env("NTFY_PODMAN_BIN", root.join("missing-podman"))
+        .env("NTFY_DOCKER_BIN", root.join("missing-docker"))
         .env("NTFY_TAILSCALE_BIN", root.join("missing-tailscale"))
         .env("NTFY_HEALTH_URL", "http://127.0.0.1:1/v1/health")
         .output()

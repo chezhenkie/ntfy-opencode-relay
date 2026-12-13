@@ -166,7 +166,7 @@ The 0.7.4 file used `mode` and `baseUrl`; the profile-record build uses the reco
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" init --mode <tailscale|nord|lan> --base-url <url>
 ```
 
-`init` detects the old shape, keeps the container block, stores the interface name for a direct path, and prints `config migrated: <path>`. The old `vpn.ip` and `baseUrl` are not stored; the record holds the interface name.
+`init` detects the old fields, keeps the container block, stores the interface name for a direct path, and prints `config migrated: <path>`. The old `vpn.ip` and `baseUrl` are not stored; the record holds the interface name.
 
 A 0.7.4 root may still have the retired Windows portproxy rows. The new edge binds the interface address directly, so delete the old rows once, elevated, before the new relay starts:
 

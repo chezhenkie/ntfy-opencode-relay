@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>08-comms-and-mcp.md - surfaces, MCP topology, and the command layer</title>
+<title>08-comms-and-mcp.md - interfaces, MCP topology, and the command layer</title>
 <style>
 #tb{
   position:fixed;top:0;left:0;right:0;height:24px;z-index:10;
@@ -320,7 +320,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>08-comms-and-mcp.md - surfaces, MCP topology, and the command layer</h1>
+    <h1>08-comms-and-mcp.md - interfaces, MCP topology, and the command layer</h1>
   </header>
   <main>
 <h2><span class="num">1</span>Header</h2>
@@ -330,11 +330,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Status: decisions from the 2026-11-13 design discussion. The protocol table is verified against the live relay; the rest is forward-looking.</li>
 <li>Related: <code>00-overview.md</code> (standalone boundary), <code>06-rust-crate-split.md</code> (current crates), <code>README.md</code> (protocol table for readers).</li>
 </ul>
-<h2><span class="num">2</span>1. Surfaces today</h2>
+<h2><span class="num">2</span>1. Interfaces today</h2>
 <div class="rule"></div>
-<table><thead><tr><th>Surface</th><th>Where</th><th>Direction</th></tr></thead><tbody>
+<table><thead><tr><th>Interface</th><th>Where</th><th>Direction</th></tr></thead><tbody>
 <tr><td>REST</td><td>ntfy server: <code>POST /&lt;topic&gt;</code> to publish, <code>PUT</code> for files, <code>GET /v1/health</code></td><td>relay to ntfy</td></tr>
-<tr><td>REST</td><td>OpenCode server: <code>POST /api/session</code> to create, <code>/api/session/&lt;id&gt;/prompt</code>, <code>/api/session/&lt;id&gt;/permission</code>, <code>/api/session/&lt;id&gt;/permission/&lt;pid&gt;/reply</code>, <code>DELETE /api/session/&lt;id&gt;/form/&lt;fid&gt;</code>, <code>/api/session/&lt;id&gt;/compact</code>, <code>/api/skill</code></td><td>relay to OpenCode</td></tr>
+<tr><td>REST</td><td>OpenCode server: <code>POST /api/session</code> to create, <code>/api/session/&lt;id&gt;/prompt</code>, <code>GET /api/session/&lt;id&gt;/permission</code> (pending list), <code>/api/session/&lt;id&gt;/permission/&lt;pid&gt;/reply</code>, <code>DELETE /api/session/&lt;id&gt;/form/&lt;fid&gt;</code>, <code>/api/session/&lt;id&gt;/compact</code>, <code>GET /api/skill</code></td><td>relay to OpenCode</td></tr>
 <tr><td>REST</td><td>OpenCode server reads: <code>GET /api/project</code>, <code>GET /api/session?project=...</code>, <code>GET /api/session/&lt;id&gt;</code>, <code>GET /api/session/active</code>, <code>GET /api/session/&lt;id&gt;/message</code></td><td>relay to OpenCode</td></tr>
 <tr><td>Loopback control endpoint</td><td><code>127.0.0.1:&lt;port&gt;</code> <code>/v1/...</code> (16 paths, spec 12) with the endpoint bearer</td><td>manager to relay</td></tr>
 <tr><td>SSE</td><td>ntfy <code>GET /&lt;topics&gt;/sse?since=</code>, and the OpenCode <code>GET /api/event</code> stream</td><td>long-lived read inside REST</td></tr>
@@ -350,7 +350,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The OpenAI API is a model API. It models prompts, tokens, streaming deltas, and tool calls. It has no concept of a job, a device, an ack, an idempotency key, a cursor, a permission, or replayable history.</li>
 <li>Modeling command and control as &quot;tool calls inside a chat loop&quot; turns every operation into a prompt: latency, token cost, nondeterminism, and no retry semantics.</li>
 <li>Compatibility is unbounded past the happy path: partial tool-call JSON, parallel calls, structured outputs, reasoning fields, and <code>/responses</code> versus <code>/chat/completions</code>. A compatibility claim would be a permanent maintenance contract.</li>
-<li>The system needs deterministic verbs and state, not a chat API. Clients that only speak OpenAI shapes are not the target.</li>
+<li>The system needs deterministic verbs and state, not a chat API. Clients that only speak OpenAI request formats are not the target.</li>
 </ul>
 <p>What would reopen the decision: a concrete client that cannot be served otherwise and whose value exceeds the adapter&#39;s cost, or voice tooling that only ships OpenAI-shaped STT/TTS. Until then, none of this is built, and no code may assume it.</p>
 <p>Consequence for publication: the project does not advertise chat-UI compatibility. Agents integrate through MCP, applications through REST and SSE.</p>
@@ -373,7 +373,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The MCP protocol skeleton and the command layer become versioned crates, consumed by dependency, never copied freehand.</p>
 <ul>
 <li><code>mcp-core</code>: newline-delimited JSON-RPC framing, <code>initialize</code>/<code>ping</code>/<code>tools/list</code>/<code>tools/call</code>, revision negotiation, line cap, stdout discipline. No policy, no config, no domain.</li>
-<li>Command layer: verbs, events, permission checks, idempotency, ack and result shapes. Shared by the daemon, the MCP servers, and any future transport adapter.</li>
+<li>Command layer: verbs, events, permission checks, idempotency, ack and result fields. Shared by the daemon, the MCP servers, and any future transport adapter.</li>
 <li>Domain crates: tool definitions and their policy, one per domain.</li>
 </ul>
 <p>Copies are forbidden because the relay already had drift once: the Node and Rust paths diverged until a port and a gate were needed to reconcile them. Every protocol fix and permission change would otherwise be manual work in N repositories, diverging silently.</p>
@@ -389,7 +389,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>One event stream for state changes, with cursors so a client can resume.</li>
 <li>Adapters at the edge translate REST or MCP calls into the same core calls. MCP is not a second implementation of policy.</li>
 </ul>
-<p>What belongs where: state and verbs in the core; transport shapes in adapters; delivery and retries in whichever entity owns the action.</p>
+<p>What belongs where: state and verbs in the core; request formats in adapters; delivery and retries in whichever entity owns the action.</p>
 <h2><span class="num">7</span>6. Naming</h2>
 <div class="rule"></div>
 <p>Status: decided 2026-11-18, public name fixed.</p>

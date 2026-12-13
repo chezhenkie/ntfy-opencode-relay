@@ -3,14 +3,14 @@
 ## Header
 
 - Status: standard, decided. The application writes no host firewall state; a user or administrator may add one tight rule, specified here.
-- Scope: the relay's host firewall surface on Windows and Linux, the OS prompt, the optional tight rule, the LAN exposure, and the hardware and third-party firewall limits.
+- Scope: host firewall rules on Windows and Linux, the OS prompt, the optional tight rule, the LAN exposure, and the hardware and third-party firewall limits.
 - Related: `13-network-vpn-switching.md`, `11-auth-bootstrap.md`, `docs/firewall.md`, `docs/network.md`, `docs/https.md`, `docs/switching-networks-user-manual.md`.
 
 ## Boundary
 
 The application never writes, requests or depends on a host firewall rule. It binds one unprivileged listener per current address of the active direct interface and keeps the front on loopback; a proxy profile opens no interface listener. The VPN client owns the private allowance. A switch never elevates. The OS prompt belongs to the operating system, and the project's standard is no rule.
 
-The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter `docs/firewall.md` carries the commands; this spec fixes the shape and the boundary.
+The project accepts one optional exception: a single tight inbound rule, created and maintained by the administrator, never by the application, the installer, a switch or a repair script. The manual chapter `docs/firewall.md` carries the commands; this spec fixes the rule fields and the boundary.
 
 ## Responsibilities
 
@@ -21,7 +21,7 @@ The project accepts one optional exception: a single tight inbound rule, created
 
 ## The Windows prompt
 
-Windows raises the prompt when a program listens on an address other than loopback and no inbound rule names that program. The prompt is per program path and profile, not per port or per traffic flow.
+Windows raises the prompt when a program listens on an address other than loopback and no inbound rule names that program. The prompt is per program path and profile, not per port or per request.
 
 | answer | writes | consequence |
 |---|---|---|
