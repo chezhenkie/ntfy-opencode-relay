@@ -12,6 +12,7 @@
 * 905 workspace tests passed on Linux, one ignored; deploy 102; fmt and clippy pass; links, secrets, pins and site pass.
 * Live install: the seven checksummed assets match `SHA256SUMS`, the four executables are hash-equal to the Windows archive and the relay is PE subsystem 2. `ntfy-deploy status` exits 0 and health answers 200. The live carrier proof passed 32/32: `stats`, `wake` and `sessions` answers wrapped with the hash verified over the exact bytes; wrapped and bare invalid `prompt` and `reply` bodies and wrong or lone carriers refused `400`; wrapped and bare unknown `wake/ack` and `bridge/ack` `404`; lane queue accepted bare and wrapped envelopes with bare answers, the inbox answered bare with both entries, both acks cleared, and the inbox was empty after. Smoke passes 10/10 with cleanup left=0 and front 2/2, with the front topic cleaned left=0.
 * Reboot and phone checks: the logon task ran with result 0, the relay reached ready, the edge rebound on the VPN address, `ntfy-deploy status` exited 0 and health answered 200; a phone message before the reboot and one after it both prompted the routed session.
+* Reboot and phone checks repeated after the docs syncs: the logon task result was 0, `ntfy-deploy status` exited 0 with health 200 and the edge listener up, and a phone test message was accepted and prompted.
 
 ## 0.7.10
 
