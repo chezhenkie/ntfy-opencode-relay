@@ -69,7 +69,7 @@ The same file may carry a `container` block. `init` and migration always write t
 }
 ```
 
-The network record is the source of the host port and the phone URL. The container block holds the container name, image reference, and cache volume.
+The network record is the source of the host port and the phone URL. The container block holds the container name, image reference, and cache volume. `name` and `cacheVolume` are 1 to 64 characters of letters, digits, dot, dash or underscore and start alphanumeric; `image` is a non-empty reference without whitespace and without a leading dash.
 
 ## Backend from the config file
 
@@ -151,10 +151,10 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 - A container root is ok when the container runs, the loopback target answers HTTP 200 with `"healthy":true`, and the proxy forwarder is reachable.
 - Exit codes: `0` ok, `2` invalid config, `3` unhealthy, `4` a platform command could not be run.
 
-`ntfy-deploy profile list|add|remove`
+`ntfy-deploy profile list|add|remove [--config <path>]`
 
 - `list` prints `id kind detail` for every profile.
-- `add --id <id> --kind <direct|proxy>` takes `--interface` and `--port` for a direct profile, `--url` and `--target` for a proxy profile. The target defaults to the front's loopback listener.
+- `add --id <id> --kind <direct|proxy>` takes `--interface` and `--port` (default 8810) for a direct profile, `--url` and `--target` for a proxy profile. The target defaults to the front's loopback listener.
 - `remove <id>` refuses the active profile and the last profile.
 
 ## Installer

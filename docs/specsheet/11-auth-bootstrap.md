@@ -71,6 +71,7 @@ Default path: `NTFY_RELAY_HOME`, else the directory holding `ntfy-auth.exe`, plu
 
 - `apply` reads the state, then runs only the commands whose result is absent.
 - `--dry-run` prints `plan:` lines for the commands it would run and changes nothing.
+- `--config <path>` selects another auth config for either command; `--dry-run` is accepted by `apply` only.
 - `status` reads the same state and creates nothing.
 - Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command or file failure.
 

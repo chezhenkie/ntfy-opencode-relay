@@ -37,13 +37,13 @@ A subscription created from a pasted URL or an `ntfy://host/topic` link can stor
 
 ## 3. Commands
 
-Type commands in the message bar the same way as a normal message. A message without a leading slash is delivered to the routed session as a prompt.
+Type commands in the message bar the same way as a normal message. A message without a leading slash is delivered to the routed session as a prompt. The table commands (`/new`, `/sessions`, `/to`, `/auto`, `/help`, `/status`) also work after a `hey relay` prefix, for example `hey relay new link fix`; text after the phrase that matches no verb gets the unknown-action reply instead of a prompt. The native replies (`/steer`, `/compact`, `/allow`, `/always`, `/deny`, `/answer`) need the slash form.
 
 | command | what it does |
 | --- | --- |
 | `/help` | list the commands |
-| `/status` | relay status: topics, queue, target, pending asks, uptime |
-| `/new [title]` | create a session in the project and send the next message to it; the title is optional and capped at 200 UTF-16 code units |
+| `/status` | relay status: topics, queue, target, pending asks, uptime, and an `sse refused` line while the event stream is refused |
+| `/new [title]` | create a session in the project and send the next message to it; the title is optional and capped at 200 UTF-16 code units; `/start` is an alias |
 | `/sessions [count]` | list recent sessions with numbers and titles |
 | `/to` | list up to five sessions with numbers, for the next message |
 | `/to 2` | send the next message to entry 2 of that list |

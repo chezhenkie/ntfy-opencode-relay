@@ -94,7 +94,7 @@ The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, name
 
 ## *phone commands*
 
-Plain text goes to the chat last typed in on the desktop. `/new <title>` creates a session and targets it. `/to` lists five numbered sessions; `/to 2` or a title fragment targets one message. `/auto` drops a pending target. `/sessions` prints numbers and titles. `/status` prints the target and the open asks. `/steer <text>` injects text into the running turn instead of queueing a prompt. `/compact` compacts the routed session before its next model call. `/help` lists the commands. A held command confirms with `/yes` or cancels with `/no` within 60 seconds.
+Plain text goes to the chat last typed in on the desktop. `/new <title>` creates a session and targets it. `/to` lists five numbered sessions; `/to 2` or a title fragment targets one message. `/auto` drops a pending target. `/sessions` prints numbers and titles. `/status` prints topics, queue, target, asks and uptime. `/steer <text>` injects text into the running turn instead of queueing a prompt. `/compact` compacts the routed session before its next model call. `/help` lists the commands. A held command confirms with `/yes` or cancels with `/no` within 60 seconds.
 
 Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A permission ask carries a short code, four characters unless a collision extends it, and stays answerable until it is answered or evicted. A question form arrives on the phone as a `question` push; answer it with `/answer` followed by any text. The relay closes the desktop form with that text and the assistant asks again when the answer is not enough.
 

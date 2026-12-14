@@ -176,7 +176,7 @@ ntfy-proj\
     check-doc-links.mjs           relative links and ASCII over every tracked markdown file
     build-docs-site.mjs           regenerates the published pages and checks their links
     update-ntfy-pin.mjs           rewrites the ntfy version and checksums in the native pin
-    stage-release.sh              builds the three archives with the native archive
+    stage-release.sh              stages the three archives with the pinned ntfy archive and its license
     verify-release.sh             checks archive members and checksums
     secret-scan.mjs               scans tracked files for tokens, hosts, and absolute paths
     secret-scan.allow             allowlisted fixture matches

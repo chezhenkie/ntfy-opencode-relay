@@ -215,7 +215,7 @@ Change `ntfy.token` to `{file:~/.config/opencode/ntfy-token.txt}`.
 - Process `ntfy-relay run`, built from `rust\crates\app`. The Node relay this section originally specified was deleted in 0.8.0.
 - Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with `create_new(true)`. On `EEXIST` the relay reads the owner: a live PID that runs the relay image exits with code 4 after `relay already running with pid <n>`, an unreadable lock fails closed, and a readable lock with a dead PID or a live PID that does not run the relay image is removed before one retry.
 - Signals abort the SSE stream, wait up to 5 s for each task to stop (a 6 s bound), log the number of dropped queued messages, then release the lock.
-- Writes its own log with timestamp, level, message. Default level `info`, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MB, keep one old file. `logging.echo` may be enabled for a manual console run.
+- Writes its own log with timestamp, level, message. Default level `info`, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MiB, keep one old file. `logging.echo` may be enabled for a manual console run.
 - Heartbeat every 5 minutes with `topics=`, `lastEventAge=`, and `queue=`. A large age is a warning, not a restart condition.
 - Config load failures and fatal errors exit non-zero with a clear log line.
 - A state file that is oversized, not UTF-8, invalid JSON, or another version is renamed to `.corrupt-<ms>` and the relay starts with empty state instead of crash-looping; another read error fails the start instead.
@@ -256,6 +256,8 @@ Change `ntfy.token` to `{file:~/.config/opencode/ntfy-token.txt}`.
 - `opencode.command` is accepted for compatibility and ignored: the relay calls the OpenCode HTTP API directly, so it needs no binary and no PATH.
 - There is no OpenCode binary override; the API base URL comes from the service registration or `opencode.baseUrl`.
 - `logging.level` is `debug`, `info`, `warn`, or `error`. `logging.echo` defaults to false because stdout is redirected to a non-rotating file; enable it only for a manual console run.
+- Bounded values reject the config at load when out of range or not integers: `replayWindowMinutes` 1 to 10080, `maxMessageBytes` 1 to 1048576, `opencode.timeoutMs` 1 to 600000, `files.maxFileBytes` 1 to 16777216, `logging.heartbeatMinutes` 1 to 1440, `front.wakeTimeoutMs` 1000 to 120000, and `ntfy.native.idleMinutes` 0 to 1440.
+- `outbound` defaults: `enabled` false in the loader (an installer-written config sets true), all four events on, subagent suppression on for both, `permissionNotificationDelayMs` 15000 (0 to 300000), `turnText` inline 3400 bytes (1 to 4096) with prefix `turn`, and `autoAttach` on with the 5.5 extension list, at most 8 files (1 to 16), 10485760 bytes per file (1 to 20971520) and 31457280 per turn (the per-file cap to 41943040). Unknown keys at the top level and inside `ntfy`, `opencode`, `adapter`, `adapter.model`, `routing`, `files` and `logging` are ignored with one startup warning naming them; unknown keys inside `ntfy.native`, `front`, `outbound.events`, `outbound.suppressSubagents` and `outbound.turnText` reject the config. Other keys inside `outbound` and `outbound.autoAttach` are ignored without a warning.
 
 ### 6.2.1 Native backend and front
 

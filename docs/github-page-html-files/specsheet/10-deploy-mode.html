@@ -385,7 +385,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   &quot;image&quot;: &quot;localhost/ntfy:server&quot;,
   &quot;cacheVolume&quot;: &quot;ntfy-cache&quot;
 }</code></pre>
-<p>The network record is the source of the host port and the phone URL. The container block holds the container name, image reference, and cache volume.</p>
+<p>The network record is the source of the host port and the phone URL. The container block holds the container name, image reference, and cache volume. <code>name</code> and <code>cacheVolume</code> are 1 to 64 characters of letters, digits, dot, dash or underscore and start alphanumeric; <code>image</code> is a non-empty reference without whitespace and without a leading dash.</p>
 <h2><span class="num">5</span>Backend from the config file</h2>
 <div class="rule"></div>
 <p>The backend comes from <code>ntfy-relay.json</code> in the install root, read once per run:</p>
@@ -464,10 +464,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>A container root is ok when the container runs, the loopback target answers HTTP 200 with <code>&quot;healthy&quot;:true</code>, and the proxy forwarder is reachable.</li>
 <li>Exit codes: <code>0</code> ok, <code>2</code> invalid config, <code>3</code> unhealthy, <code>4</code> a platform command could not be run.</li>
 </ul>
-<p><code>ntfy-deploy profile list|add|remove</code></p>
+<p><code>ntfy-deploy profile list|add|remove [--config &lt;path&gt;]</code></p>
 <ul>
 <li><code>list</code> prints <code>id kind detail</code> for every profile.</li>
-<li><code>add --id &lt;id&gt; --kind &lt;direct|proxy&gt;</code> takes <code>--interface</code> and <code>--port</code> for a direct profile, <code>--url</code> and <code>--target</code> for a proxy profile. The target defaults to the front&#39;s loopback listener.</li>
+<li><code>add --id &lt;id&gt; --kind &lt;direct|proxy&gt;</code> takes <code>--interface</code> and <code>--port</code> (default 8810) for a direct profile, <code>--url</code> and <code>--target</code> for a proxy profile. The target defaults to the front&#39;s loopback listener.</li>
 <li><code>remove &lt;id&gt;</code> refuses the active profile and the last profile.</li>
 </ul>
 <h2><span class="num">11</span>Installer</h2>

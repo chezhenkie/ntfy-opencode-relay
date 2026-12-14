@@ -18,7 +18,7 @@ Linux:
 bash e2e-smoke-tests/run-linux.sh
 ```
 
-`run-linux.sh` accepts `--base-url`, `--token-file`, `--topic`, and `--timeout`; `run-windows.ps1` takes `-BaseUrl`, `-TokenFile`, `-Topic`, and `-TimeoutMs` and forwards them as those options. `node e2e-smoke-tests/smoke.mjs` runs the same suite directly.
+`run-linux.sh` accepts `--base-url`, `--token-file`, `--topic`, and `--timeout`; `run-windows.ps1` takes `-BaseUrl`, `-TokenFile`, `-Topic`, and `-TimeoutMs` and forwards them as those options. `node e2e-smoke-tests/smoke.mjs` runs the same suite directly. Both wrappers honour `NTFY_NODE` when `node` is not on PATH (the Windows wrapper falls back to `%ProgramFiles%\nodejs\node.exe`).
 
 The base URL defaults to the platform loopback: `http://[::1]:8810` on Windows and `http://127.0.0.1:8810` on Linux. Pass `-BaseUrl` or `--base-url` only for a proxy name or another listener. The token file defaults to `$NTFY_TOKEN_FILE`, else `$NTFY_RELAY_HOME/ntfy-token.txt`, else `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, else `bin/ntfy-relay/ntfy-token.txt` under the repository. On Linux the installer leaves `NTFY_RELAY_HOME` unset and the root is `~/.local/share/ntfy-relay`; pass `--token-file ~/.local/share/ntfy-relay/ntfy-token.txt` or set the variable.
 

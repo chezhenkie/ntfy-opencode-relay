@@ -358,11 +358,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>A subscription created from a pasted URL or an <code>ntfy://host/topic</code> link can store the whole URL as its display name, so the drawer shows the URL instead of the topic. Delivery is unaffected; the topic is still the last path segment. To set the name, open the topic, open its subscription settings, and use <code>Display name</code>; an empty field shows the topic. The same screen sets a display icon. The link form <code>ntfy://&lt;host&gt;/&lt;topic&gt;?display=&lt;name&gt;</code> sets a custom label directly.</p>
 <h2><span class="num">3</span>3. Commands</h2>
 <div class="rule"></div>
-<p>Type commands in the message bar the same way as a normal message. A message without a leading slash is delivered to the routed session as a prompt.</p>
+<p>Type commands in the message bar the same way as a normal message. A message without a leading slash is delivered to the routed session as a prompt. The table commands (<code>/new</code>, <code>/sessions</code>, <code>/to</code>, <code>/auto</code>, <code>/help</code>, <code>/status</code>) also work after a <code>hey relay</code> prefix, for example <code>hey relay new link fix</code>; text after the phrase that matches no verb gets the unknown-action reply instead of a prompt. The native replies (<code>/steer</code>, <code>/compact</code>, <code>/allow</code>, <code>/always</code>, <code>/deny</code>, <code>/answer</code>) need the slash form.</p>
 <table><thead><tr><th>command</th><th>what it does</th></tr></thead><tbody>
 <tr><td><code>/help</code></td><td>list the commands</td></tr>
-<tr><td><code>/status</code></td><td>relay status: topics, queue, target, pending asks, uptime</td></tr>
-<tr><td><code>/new [title]</code></td><td>create a session in the project and send the next message to it; the title is optional and capped at 200 UTF-16 code units</td></tr>
+<tr><td><code>/status</code></td><td>relay status: topics, queue, target, pending asks, uptime, and an <code>sse refused</code> line while the event stream is refused</td></tr>
+<tr><td><code>/new [title]</code></td><td>create a session in the project and send the next message to it; the title is optional and capped at 200 UTF-16 code units; <code>/start</code> is an alias</td></tr>
 <tr><td><code>/sessions [count]</code></td><td>list recent sessions with numbers and titles</td></tr>
 <tr><td><code>/to</code></td><td>list up to five sessions with numbers, for the next message</td></tr>
 <tr><td><code>/to 2</code></td><td>send the next message to entry 2 of that list</td></tr>

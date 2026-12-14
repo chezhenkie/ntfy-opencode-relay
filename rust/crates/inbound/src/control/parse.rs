@@ -46,7 +46,7 @@ pub const NATIVE_COMMANDS: [NativeCommand; 6] = [
     NativeCommand {
         verb: "allow",
         arg: None,
-        help: "/allow [code] - approve the newest ask, or the ask with that code",
+        help: "/allow [code] - approve the only pending ask, or the ask with that code",
     },
     NativeCommand {
         verb: "always",
@@ -56,7 +56,7 @@ pub const NATIVE_COMMANDS: [NativeCommand; 6] = [
     NativeCommand {
         verb: "deny",
         arg: None,
-        help: "/deny [code] - reject the newest ask, or the ask with that code",
+        help: "/deny [code] - reject the only pending ask, or the ask with that code",
     },
     NativeCommand {
         verb: "answer",
