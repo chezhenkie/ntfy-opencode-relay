@@ -14,8 +14,9 @@ use ntfy_relay_control::policy::{self, PolicyError};
 use ntfy_relay_control::runtime::{new_token, ControlFile};
 use ntfy_relay_control::server::{Handler, Request, Response, Server};
 use ntfy_relay_control::types::{
-    is_valid_body_hash, verify_body_hash, BridgeEnvelope, ErrorCode, Mode, ModePlanData,
-    ModeRequest, PathRequest, PromptRequest, ReplyRequest, TopicsData, WakeAckRequest, WakeData,
+    compute_body_hash, is_valid_body_hash, verify_body_hash, BridgeEnvelope, ErrorCode, Mode,
+    ModePlanData, ModeRequest, PathRequest, PromptRequest, ReplyRequest, TopicsData,
+    WakeAckRequest, WakeData,
 };
 use ntfy_relay_core::adapter::PermissionDecision;
 use ntfy_relay_core::config::Config;
@@ -315,12 +316,31 @@ struct CarrierProbe {
     body: Option<Box<serde_json::value::RawValue>>,
 }
 
-/// Parses one bridge carrier. With a hash, the digest over the exact
-/// `body` bytes is verified before the envelope is parsed, and a
-/// mismatch is refused here, before delivery or queueing. Without one,
-/// the bare envelope is parsed as before. Carrier content is never
-/// logged.
-fn parse_bridge_carrier(body: &[u8]) -> Result<ParsedBridge, Response> {
+/// POST routes that accept the request carrier and answer with the response
+/// carrier: the four control actions the bridge client sends.
+const CARRIER_POST_ROUTES: [&str; 4] =
+    ["/v1/prompt", "/v1/reply", "/v1/wake/ack", "/v1/bridge/ack"];
+
+/// GET routes whose answer carries the response carrier. The lane inbox is
+/// not one: each of its entries carries its own `bodyHash`.
+const CARRIER_GET_ROUTES: [&str; 3] = ["/v1/sessions", "/v1/stats", "/v1/wake"];
+
+/// True for the fixed method and path pairs that carry the control-action
+/// wrappers. Every other route keeps its bare request and answer, and a
+/// wrong method on a carrier path answers bare.
+fn carrier_route(method: &str, path: &str) -> bool {
+    match method {
+        "POST" => CARRIER_POST_ROUTES.contains(&path),
+        "GET" => CARRIER_GET_ROUTES.contains(&path),
+        _ => false,
+    }
+}
+
+/// Splits the optional `{bodyHash, body}` wrapper from a request body.
+/// `Some` holds the sender hash and the exact inner object bytes; `None`
+/// means the bare body. A malformed carrier is refused before any route
+/// acts on it.
+fn split_carrier(body: &[u8]) -> Result<Option<(String, String)>, Response> {
     let invalid = |message: &str| Response::error(ErrorCode::Invalid, message);
     let carrier_keys = serde_json::from_slice::<serde_json::Value>(body)
         .ok()
@@ -351,18 +371,49 @@ fn parse_bridge_carrier(body: &[u8]) -> Result<ParsedBridge, Response> {
             if !verify_body_hash(raw_text.as_bytes(), hash) {
                 return Err(invalid("bodyHash mismatch"));
             }
-            let envelope = parse_bridge_envelope(raw_text.as_bytes())?;
-            return Ok(ParsedBridge {
-                envelope,
-                body: raw_text.to_owned(),
-                body_hash: Some(hash.clone()),
-            });
+            return Ok(Some((hash.clone(), raw_text.to_owned())));
         }
         _ => {}
     }
+    Ok(None)
+}
+
+/// The request bytes a carrier POST route parses: the exact inner `body`
+/// member bytes when a hash was supplied, else the bare body.
+fn request_carrier(body: &[u8]) -> Result<Vec<u8>, Response> {
+    match split_carrier(body)? {
+        Some((_, raw)) => Ok(raw.into_bytes()),
+        None => Ok(body.to_vec()),
+    }
+}
+
+/// Wraps one control-action answer. The digest covers the exact bytes the
+/// relay serialized once, and the wrapper carries those bytes unchanged.
+fn wrap_body_hash(response: Response) -> Response {
+    let hash = compute_body_hash(response.body.as_bytes());
+    Response::new(
+        response.status,
+        format!("{{\"bodyHash\":\"{hash}\",\"body\":{}}}", response.body),
+    )
+}
+
+/// Parses one bridge carrier. With a hash, the digest over the exact
+/// `body` bytes is verified before the envelope is parsed, and a
+/// mismatch is refused here, before delivery or queueing. Without one,
+/// the bare envelope is parsed as before. Carrier content is never
+/// logged.
+fn parse_bridge_carrier(body: &[u8]) -> Result<ParsedBridge, Response> {
+    if let Some((hash, raw_text)) = split_carrier(body)? {
+        let envelope = parse_bridge_envelope(raw_text.as_bytes())?;
+        return Ok(ParsedBridge {
+            envelope,
+            body: raw_text,
+            body_hash: Some(hash),
+        });
+    }
     let envelope = parse_bridge_envelope(body)?;
     let text = std::str::from_utf8(body)
-        .map_err(|_| invalid("body must be a bridge envelope"))?
+        .map_err(|_| Response::error(ErrorCode::Invalid, "body must be a bridge envelope"))?
         .to_owned();
     Ok(ParsedBridge {
         envelope,
@@ -425,6 +476,7 @@ fn parse_bridge_envelope(body: &[u8]) -> Result<BridgeEnvelope, Response> {
 impl Handler for AppHandler {
     fn handle(&self, request: Request) -> Response {
         let path = request.path.as_str();
+        let method = request.method.as_str();
         let known = matches!(
             path,
             "/v1/topics"
@@ -447,26 +499,40 @@ impl Handler for AppHandler {
         if !known {
             return Response::error(ErrorCode::NotFound, "unknown path");
         }
-        match (request.method.as_str(), path) {
+        let carrier = carrier_route(method, path);
+        let body: std::borrow::Cow<'_, [u8]> = if carrier && method == "POST" {
+            match request_carrier(&request.body) {
+                Ok(body) => std::borrow::Cow::Owned(body),
+                Err(error) => return wrap_body_hash(error),
+            }
+        } else {
+            std::borrow::Cow::Borrowed(&request.body)
+        };
+        let response = match (method, path) {
             ("GET", "/v1/topics") => self.ask(ControlCall::Topics),
-            ("POST", "/v1/topics/add") => self.edit(&request.body, true),
-            ("POST", "/v1/topics/remove") => self.edit(&request.body, false),
+            ("POST", "/v1/topics/add") => self.edit(&body, true),
+            ("POST", "/v1/topics/remove") => self.edit(&body, false),
             ("GET", "/v1/status") => self.ask(ControlCall::Status),
             ("POST", "/v1/stop") => self.ask(ControlCall::Stop),
-            ("POST", "/v1/mode/plan") => mode_plan(&request.body, &self.deploy),
+            ("POST", "/v1/mode/plan") => mode_plan(&body, &self.deploy),
             ("GET", "/v1/sessions") => {
                 self.ask_timeout(ControlCall::Sessions, OPENCODE_REPLY_TIMEOUT)
             }
-            ("POST", "/v1/prompt") => self.prompt(&request.body),
-            ("POST", "/v1/reply") => self.reply(&request.body),
+            ("POST", "/v1/prompt") => self.prompt(&body),
+            ("POST", "/v1/reply") => self.reply(&body),
             ("GET", "/v1/stats") => self.ask(ControlCall::Stats),
             ("GET", "/v1/wake") => self.ask(ControlCall::Wake),
-            ("POST", "/v1/wake/ack") => self.wake_ack(&request.body),
-            ("POST", "/v1/bridge") => self.bridge_deliver(&request.body),
+            ("POST", "/v1/wake/ack") => self.wake_ack(&body),
+            ("POST", "/v1/bridge") => self.bridge_deliver(&body),
             ("GET", "/v1/bridge/inbox") => self.ask(ControlCall::BridgeInbox),
-            ("POST", "/v1/bridge/ack") => self.bridge_ack(&request.body),
-            ("POST", "/v1/bridge/reply") => self.bridge_queue(&request.body),
+            ("POST", "/v1/bridge/ack") => self.bridge_ack(&body),
+            ("POST", "/v1/bridge/reply") => self.bridge_queue(&body),
             _ => Response::fail(405, ErrorCode::Invalid, "method not allowed"),
+        };
+        if carrier {
+            wrap_body_hash(response)
+        } else {
+            response
         }
     }
 }
@@ -1082,7 +1148,12 @@ mod tests {
         .await;
         assert_eq!(response.status, 200);
         let value: Value = serde_json::from_str(&response.body).expect("json");
-        assert_eq!(value["data"]["session"], "ses_1");
+        assert!(
+            value["bodyHash"].as_str().is_some_and(is_valid_body_hash),
+            "{}",
+            response.body
+        );
+        assert_eq!(value["body"]["data"]["session"], "ses_1");
         assert_eq!(
             seen.lock().unwrap().as_slice(),
             &[("/srv/app".to_string(), "fix it".to_string(), None)]
@@ -1262,5 +1333,137 @@ mod tests {
         assert!(wakes.ack(&first.id));
         assert!(!wakes.ack(&first.id));
         assert_eq!(wakes.pending(), vec![second]);
+    }
+
+    #[test]
+    fn a_control_request_carrier_verifies_before_the_route_parses() {
+        let body =
+            r#"{"project":"proj-a","text":"hello","session":null,"files":[],"create":false}"#;
+        let hash = compute_body_hash(body.as_bytes());
+        let wrapped = format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#);
+        assert_eq!(
+            request_carrier(wrapped.as_bytes())
+                .expect("wrapped")
+                .as_slice(),
+            body.as_bytes()
+        );
+        assert_eq!(
+            request_carrier(body.as_bytes()).expect("bare").as_slice(),
+            body.as_bytes()
+        );
+
+        let wrong = format!(
+            "{{\"bodyHash\":\"blake3:{}\",\"body\":{body}}}",
+            "0".repeat(64)
+        );
+        let refused = request_carrier(wrong.as_bytes()).expect_err("wrong hash");
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.body.contains("bodyHash mismatch"),
+            "{}",
+            refused.body
+        );
+
+        let lone = format!(r#"{{"bodyHash":"{hash}"}}"#);
+        assert!(request_carrier(lone.as_bytes()).is_err());
+        let nonobject = format!(r#"{{"bodyHash":"{hash}","body":"x"}}"#);
+        assert!(request_carrier(nonobject.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn a_carrier_answer_wraps_the_exact_serialized_bytes() {
+        let inner = Response::ok(json!({"id": "wake-1"})).body;
+        let answer = wrap_body_hash(Response::new(200, inner.clone()));
+        let hash = compute_body_hash(inner.as_bytes());
+        assert_eq!(answer.status, 200);
+        assert_eq!(
+            answer.body,
+            format!(r#"{{"bodyHash":"{hash}","body":{inner}}}"#)
+        );
+    }
+
+    #[test]
+    fn carrier_routes_are_the_fixed_pairs_and_the_inbox_stays_out() {
+        for (method, path) in [
+            ("POST", "/v1/prompt"),
+            ("POST", "/v1/reply"),
+            ("POST", "/v1/wake/ack"),
+            ("POST", "/v1/bridge/ack"),
+            ("GET", "/v1/sessions"),
+            ("GET", "/v1/stats"),
+            ("GET", "/v1/wake"),
+        ] {
+            assert!(carrier_route(method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            ("POST", "/v1/bridge"),
+            ("POST", "/v1/bridge/reply"),
+            ("GET", "/v1/bridge/inbox"),
+            ("GET", "/v1/topics"),
+            ("POST", "/v1/topics/add"),
+            ("GET", "/v1/prompt"),
+        ] {
+            assert!(!carrier_route(method, path), "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn carrier_routes_take_wrapped_requests_and_answer_wrapped() {
+        use ntfy_relay_control::types::WakeAckData;
+        let (tx, mut rx) = call_channel::channel(4);
+        tokio::spawn(async move {
+            while let Some(call) = rx.recv().await {
+                match call {
+                    ControlCall::WakeAck { id, reply } => {
+                        let _ = reply.send(Response::ok(WakeAckData { id, acked: true }));
+                    }
+                    ControlCall::Stats(reply) => {
+                        let _ = reply.send(Response::ok(json!({"pid": 1})));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let handler = AppHandler {
+            calls: tx,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+        };
+        let inner = r#"{"id":"wake-1"}"#;
+        let hash = compute_body_hash(inner.as_bytes());
+        let wrapped = format!(r#"{{"bodyHash":"{hash}","body":{inner}}}"#);
+        let answer = run(&handler, "POST", "/v1/wake/ack", wrapped.as_bytes()).await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        let value: Value = serde_json::from_str(&answer.body).expect("wrapper json");
+        assert!(
+            value["bodyHash"].as_str().is_some_and(is_valid_body_hash),
+            "{}",
+            answer.body
+        );
+        assert_eq!(value["body"]["ok"], true);
+        assert_eq!(value["body"]["data"]["id"], "wake-1");
+
+        let wrong = format!(
+            "{{\"bodyHash\":\"blake3:{}\",\"body\":{inner}}}",
+            "0".repeat(64)
+        );
+        let refused = run(&handler, "POST", "/v1/wake/ack", wrong.as_bytes()).await;
+        assert_eq!(refused.status, 400);
+        let value: Value = serde_json::from_str(&refused.body).expect("refusal wrapper");
+        assert!(
+            value["bodyHash"].as_str().is_some_and(is_valid_body_hash),
+            "{}",
+            refused.body
+        );
+        assert!(
+            value["body"]["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("bodyHash mismatch")),
+            "{}",
+            refused.body
+        );
+
+        let stats = run(&handler, "GET", "/v1/stats", b"").await;
+        let value: Value = serde_json::from_str(&stats.body).expect("stats wrapper");
+        assert_eq!(value["body"]["data"]["pid"], 1);
     }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.11
+
+### Changes
+
+* The control endpoint's bridge-mode actions gained the `bodyHash` carriers. `POST /v1/prompt`, `POST /v1/reply`, `POST /v1/wake/ack` and `POST /v1/bridge/ack` accept the request wrapper `{"bodyHash":"blake3:<64 hex>","body":{...request...}}` or the bare former request; the hash covers the exact `body` member bytes and is verified before parsing, and a lone key, a non-object body, a non-string hash, a missing value or a wrong hash is `400 invalid` before anything acts. Every answer on those four routes and on `GET /v1/sessions`, `GET /v1/stats` and `GET /v1/wake` is the wrapper with `ok` and `data` or `ok` and `error` inside `body`, hashed over the exact serialized bytes the relay emits without re-serialization. The lane routes keep their request and per-entry inbox carriers, `/v1/bridge/inbox` has no outer wrapper, and every other route stays bare.
+
 ## 0.7.10
 
 ### Changes
