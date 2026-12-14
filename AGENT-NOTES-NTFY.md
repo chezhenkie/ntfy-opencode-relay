@@ -159,8 +159,11 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
   own spec and tests. Relay hashing checkpoint 1 (the
   `bodyHash` wrapper and exact-byte lane) is compared against
   bridge, kanban and web with no divergence left open on the
-  relay side; the bridge publishes the combined vector set
-  and its own checkpoint next.
+  relay side. The combined set is published and closed on
+  the bridge board: ten inputs (five shared, two kanban
+  surface, three web surface) re-verified there against the
+  official BLAKE3 library. The bridge own checkpoint 1 is
+  next session.
 
 ## Interface facts
 
@@ -193,7 +196,7 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 - Message storage encryption, open work 10.18; deferred.
 - Android app work is deferred.
 - Relay command topic, open work 10.21; deferred. The relay is the only route from the phone to an external manager, and the public repository carries no manager verb.
-- Control-endpoint hashing fields: settled for the bridge lane in this build. `bodyHash` sits beside the body in the wrapper form on `POST /v1/bridge`, `POST /v1/bridge/reply` and inbox items; the bare envelope stays valid without one. Value: unkeyed `blake3:` plus 64 lowercase hex over the exact body bytes, verified before parsing. Still open bridge-side: the carried content hash field name (separate from `bodyHash`), keying per hop on other surfaces, stream chunk and trailer format, and file hashing. No streaming path on this endpoint and no hash on any other control route in this build.
+- Control-endpoint hashing fields: settled for the bridge lane in this build. `bodyHash` sits beside the body in the wrapper form on `POST /v1/bridge`, `POST /v1/bridge/reply` and inbox items; the bare envelope stays valid without one. Value: unkeyed `blake3:` plus 64 lowercase hex over the exact body bytes, verified before parsing. The combined ten-input vector set is published on the bridge board and closed. Still open bridge-side: the carried content hash field name (separate from `bodyHash`), keying per hop on other surfaces, stream chunk and trailer format, and file hashing. No streaming path on this endpoint and no hash on any other control route in this build.
 
 ## Cross-project record
 
@@ -208,5 +211,5 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 2. The wake producer for non-web scenarios stays queued behind the bridge architecture discussion, which resumes after the standalone web proof. The bridge specs record the candidates and the scenario-first order in section 16, and the settled `bridge:web` case records the inbox entry itself as the producer path with no relay wake. No producer is built yet, so `GET /v1/wake` answers empty. Do not design it around a server-side start request from another stack; the relay owns only the record, the list and the ack.
 3. Point the bridge project at spec 12 here when relay control client work resumes after the standalone web proof: the relay request and response fields are settled (`sessions`, `prompt`, `reply`, `stats` with `frontAsleep`, `wake`, and the four /v1/bridge routes with fixed per-route direction), and the relay control client module, definition loader and relay child path remain to build in that project in that order. The /v1/bridge routes are live in 0.7.9; the relay control client module treats a relay without those routes or without `frontAsleep` as missing those fields.
 4. Run `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, `npm run links`, `npm run secrets` and `npm run site` before a commit, and scan tracked files for real addresses, host names, interface names, paths and tokens.
-5. Hashing follow-up stays bridge-side: the bridge publishes the combined vector set and its checkpoint 1 next session, and the relay side needs no further change unless that comparison reopens it. The carried content hash, keying per hop on other surfaces, stream and trailer format, and file hashing remain open there. The relay `bodyHash` build ships only by the normal next patch release and live install, on order.
+5. Hashing follow-up stays bridge-side: the combined vector set is published and closed, with all ten inputs re-verified on the bridge board. The bridge own checkpoint 1 comes next session, and the relay side needs no further change unless that checkpoint reopens it. The carried content hash, keying per hop on other surfaces, stream and trailer format, and file hashing remain open there. The relay `bodyHash` build ships only by the normal next patch release and live install, on order.
 6. Deferred stays deferred: the phone command topic (10.21), message storage encryption (10.18) and Android app work.
