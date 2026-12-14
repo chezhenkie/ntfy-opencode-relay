@@ -130,10 +130,14 @@ The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the
 ## 10. Status and logs
 
 - `/status` adds `asks <n>` after the `target` line. Additive; no existing field changes.
-- Log lines, one each, no full command text:
+- Log lines, no full command text:
   - `permission ask code=<code> session=<id> request=<id>`
   - `permission reply code=<code> decision=<once|always|reject>`
   - `permission ask removed code=<code> reason=<answered|evicted|publish-failed>`
+  - `permission ask persist failed request=<id> attempt=<n> retry_in=<ms>ms: <error>`, one per persist attempt; on budget exhaustion `permission push dropped request=<id> reason=persist-failed after <elapsed> ms`
+  - `permission push dropped request=<id> reason=code-collision`
+  - `permission push skipped: no session id` and `permission push skipped: no request id`
+  - `permission ask kept request=<id>: <error>` when the desktop-answer removal fails, and `permission ask code=<code> stays: <error>` when a publish failure cannot remove the record
 
 ## 11. Tests
 

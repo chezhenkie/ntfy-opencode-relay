@@ -437,10 +437,14 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <ul>
 <li><code>/status</code> adds <code>asks &lt;n&gt;</code> after the <code>target</code> line. Additive; no existing field changes.</li>
-<li>Log lines, one each, no full command text:</li>
+<li>Log lines, no full command text:</li>
 <li><code>permission ask code=&lt;code&gt; session=&lt;id&gt; request=&lt;id&gt;</code></li>
 <li><code>permission reply code=&lt;code&gt; decision=&lt;once|always|reject&gt;</code></li>
 <li><code>permission ask removed code=&lt;code&gt; reason=&lt;answered|evicted|publish-failed&gt;</code></li>
+<li><code>permission ask persist failed request=&lt;id&gt; attempt=&lt;n&gt; retry_in=&lt;ms&gt;ms: &lt;error&gt;</code>, one per persist attempt; on budget exhaustion <code>permission push dropped request=&lt;id&gt; reason=persist-failed after &lt;elapsed&gt; ms</code></li>
+<li><code>permission push dropped request=&lt;id&gt; reason=code-collision</code></li>
+<li><code>permission push skipped: no session id</code> and <code>permission push skipped: no request id</code></li>
+<li><code>permission ask kept request=&lt;id&gt;: &lt;error&gt;</code> when the desktop-answer removal fails, and <code>permission ask code=&lt;code&gt; stays: &lt;error&gt;</code> when a publish failure cannot remove the record</li>
 </ul>
 <h2><span class="num">12</span>11. Tests</h2>
 <div class="rule"></div>

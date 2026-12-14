@@ -25,7 +25,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 
 ## 2. Before you start
 
-- The relay is running and `curl.exe -sS http://[::1]:8810/v1/health` answers `200`, or `503` with `"healthy":false` while ntfy sleeps. Both mean the front is up. On Linux use `http://127.0.0.1:8810`.
+- On a native root the relay is running and `curl.exe -sS http://[::1]:8810/v1/health` answers `200`, or `503` with `"healthy":false` while ntfy sleeps; both mean the front is up. On a container root the same address answers `200` when the container is up, and there is no front or asleep `503`. On Linux use `http://127.0.0.1:8810`.
 - Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.
 - `ntfy-deploy.json` exists in the relay root. `ntfy-deploy init` creates it once; `mode` and `profile` rewrite it.
 - The phone is on the same private network and you can reach its ntfy settings.

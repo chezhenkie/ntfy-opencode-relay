@@ -441,7 +441,7 @@ run the link check and fix every broken link</code></pre>
 </ul>
 <h2><span class="num">7</span>7. Token handling</h2>
 <div class="rule"></div>
-<p>The token lives on the host in <code>%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt</code> and is rotated with <code>tools\rotate-token.ps1</code>. After a rotation, replace the header value in the app; the old token keeps working until the revoke phase, so there is no outage window. Never send the token as a message or commit it.</p>
+<p>The token lives on the host in the relay root (<code>%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt</code> on Windows, <code>~/.local/share/ntfy-relay/ntfy-token.txt</code> on Linux) and is rotated with <code>tools\rotate-token.ps1</code>. After a rotation, replace the header value in the app; the old token keeps working until the revoke phase, so there is no outage window. Never send the token as a message or commit it.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

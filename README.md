@@ -7,7 +7,7 @@ A self-hosted ntfy relay for OpenCode. Two-way push over one topic per project f
 - Push out: every assistant turn, and any file the agent sends, arrives as a notification.
 - Push back: phone text and files become a prompt in the target session.
 - MCP: the relay is also an MCP server; OpenCode spawns `ntfy-relay mcp` in each project root and the agent calls `send_file` to push a file on request.
-- Commands: `/new`, `/to`, `/sessions`, `/status` and `/auto` run on the host from the phone.
+- Commands: `/new`, `/to`, `/sessions`, `/status`, `/auto`, `/help`, `/steer` and `/compact` run on the host from the phone.
 - Permission asks: a `lock` push carries a short code, four characters unless a collision extends it; `/allow`, `/always` or `/deny` decides it.
 - Questions: a `question` push shows the agent's question; `/answer` followed by any text closes the newest form, and the assistant reads that text.
 - Tags: the relay stamps each push (`oc-out`, `oc-attach`, `oc-manual`, `lock`, `question`, `warning`, `hourglass_done`, `partial`). A phone message carries no `oc-out`, so it becomes a prompt; the relay ignores the pushes it wrote itself. The tag decides the direction, which is how command and control stays inside the relay.
@@ -94,7 +94,7 @@ The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, name
 
 ## *phone commands*
 
-Plain text goes to the chat last typed in on the desktop. `/new <title>` creates a session and targets it. `/to` lists five numbered sessions; `/to 2` or a title fragment targets one message. `/auto` drops a pending target. `/sessions` prints numbers and titles. `/status` prints the target and the open asks.
+Plain text goes to the chat last typed in on the desktop. `/new <title>` creates a session and targets it. `/to` lists five numbered sessions; `/to 2` or a title fragment targets one message. `/auto` drops a pending target. `/sessions` prints numbers and titles. `/status` prints the target and the open asks. `/steer <text>` injects text into the running turn instead of queueing a prompt. `/compact` compacts the routed session before its next model call. `/help` lists the commands. A held command confirms with `/yes` or cancels with `/no` within 60 seconds.
 
 Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A permission ask carries a short code, four characters unless a collision extends it, and stays answerable until it is answered or evicted. A question form arrives on the phone as a `question` push; answer it with `/answer` followed by any text. The relay closes the desktop form with that text and the assistant asks again when the answer is not enough.
 
@@ -116,7 +116,7 @@ The default deployment is VPN-only: the active VPN profile is the only inbound p
 
 ## *development*
 
-The source is a Rust workspace under `rust\`; the Linux suite passes 897 tests and ignores 1. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
+The source is a Rust workspace under `rust\`; the Linux suite passes 905 tests and ignores 1. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
 Build and test from `rust\`:
 

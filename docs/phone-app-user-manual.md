@@ -138,4 +138,4 @@ When a command holds for confirmation, reply `/yes` or `/no` within 60 seconds.
 
 ## 7. Token handling
 
-The token lives on the host in `%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` and is rotated with `tools\rotate-token.ps1`. After a rotation, replace the header value in the app; the old token keeps working until the revoke phase, so there is no outage window. Never send the token as a message or commit it.
+The token lives on the host in the relay root (`%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt` on Windows, `~/.local/share/ntfy-relay/ntfy-token.txt` on Linux) and is rotated with `tools\rotate-token.ps1`. After a rotation, replace the header value in the app; the old token keeps working until the revoke phase, so there is no outage window. Never send the token as a message or commit it.

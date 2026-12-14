@@ -344,7 +344,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2><span class="num">2</span>2. Before you start</h2>
 <div class="rule"></div>
 <ul>
-<li>The relay is running and <code>curl.exe -sS http://[::1]:8810/v1/health</code> answers <code>200</code>, or <code>503</code> with <code>&quot;healthy&quot;:false</code> while ntfy sleeps. Both mean the front is up. On Linux use <code>http://127.0.0.1:8810</code>.</li>
+<li>On a native root the relay is running and <code>curl.exe -sS http://[::1]:8810/v1/health</code> answers <code>200</code>, or <code>503</code> with <code>&quot;healthy&quot;:false</code> while ntfy sleeps; both mean the front is up. On a container root the same address answers <code>200</code> when the container is up, and there is no front or asleep <code>503</code>. On Linux use <code>http://127.0.0.1:8810</code>.</li>
 <li>Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.</li>
 <li><code>ntfy-deploy.json</code> exists in the relay root. <code>ntfy-deploy init</code> creates it once; <code>mode</code> and <code>profile</code> rewrite it.</li>
 <li>The phone is on the same private network and you can reach its ntfy settings.</li>

@@ -370,7 +370,7 @@ The selected session title is used in acks and titles. Fall back to the first 8 
 - On failure, publish an error push with the HTTP status and a short message, and log the same detail; there is no subprocess on the OpenCode path.
 - A retry cannot repeat a delivered prompt: retries run only on a connect failure (which never reached the server) or a 429. A timeout, a reset or a 5xx is not retried, so prompt delivery is at-most-once per phone message; there is no idempotency key.
 - Inbound handling stays at-most-once: the message is marked processed before delivery, every failure produces one error push and one log line with the message ID, and there is no outbox.
-- The Rust path limits prompts to 30 per minute per topic with a burst of 10; `/steer` counts. Above that it publishes one `rate limited` error push and sends no prompt.
+- The Rust path limits prompts to 30 per minute per topic with a burst of 10. Native commands, including `/steer`, do not consume a token. Above that it publishes one `rate limited` error push and sends no prompt.
 - Every relay publish call (ack, error) has a 10 s request timeout (`PUBLISH_TIMEOUT`). A stalled POST must not block the serial drain.
 
 Verified 2026-11-08 on Windows: an absolute path in `files[].uri` is rejected with HTTP 400; `file:///C:/...` is accepted and the prompt is queued. The relay always sends `file://` URIs. Recorded in `docs/operations.md` and the handoff.
