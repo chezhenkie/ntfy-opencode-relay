@@ -1,6 +1,6 @@
 # Bridge routes note: relay to bridge requests
 
-Status: the relay bridge routes are implemented and live in 0.7.11 on the existing loopback control endpoint; the relay control client module is built in the bridge project (`bridge-relay-client`, live carrier check passed on 0.7.11). Spec 12 in this repository is normative for request and response fields. This note is for agents working in this repository. The bridge project is `..\foton-api-bridge-proj`. Keep bridge names, mail, Kanban, web, inference and toolchain semantics out of this repository.
+Status: the relay bridge routes are implemented and live in 0.7.11 on the existing loopback control endpoint; the relay control client module is built in the bridge project (live carrier check passed on 0.7.11). Spec 12 in this repository is normative for request and response fields. This note is for agents working in this repository. The bridge project lives in its own sibling repository. Keep bridge names, mail, Kanban, web, inference and toolchain semantics out of this repository.
 
 ## Two paths
 

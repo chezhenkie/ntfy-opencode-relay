@@ -650,7 +650,7 @@ The version line restarts at 0.2.0; earlier entries keep their numbers.
 * 485 tests, fmt and clippy clean. The auth crate carries 28 of them.
 * New binary: `bin\ntfy-relay\ntfy-auth.exe`, 1,540,385 bytes, sha `a6b81ba8af094fa45506f60fdcdda16ec6e1a19ff31307bec8aaaa27b3c6671f`, reporting 0.14.0 with the icon and version block. Live `status` reports the user, the `*` row, and the token as listed; `apply` and `apply --dry-run` report kept only and change nothing.
 * After one OpenCode reload, both project MCP clients are `connected`. A Foton `send_file` published `README.md` with the `oc-out,oc-manual` tags, and the phone-side ack read `Sent: README[.]md, 12785 bytes.` No auth error was logged.
-* Live: relay 0.14.0 on roots `ntfy-proj` and `fotonfrontend-proj`; two topics subscribed; three queued phone messages accepted and prompted within 80 ms; six recent turn messages backfilled; the replies reached the phone.
+* Live: relay 0.14.0 on roots `ntfy-proj` and a frontend project; two topics subscribed; three queued phone messages accepted and prompted within 80 ms; six recent turn messages backfilled; the replies reached the phone.
 
 ## 0.13.4
 
