@@ -304,9 +304,9 @@ struct ParsedBridge {
     body_hash: Option<String>,
 }
 
-/// Top-level carrier keys used only to detect the wrapper form. A
-/// `bodyHash` string plus a `body` object is the wrapper; anything else
-/// is the bare envelope.
+/// Top-level carrier keys used only to detect the wrapper form. Both
+/// keys together are the wrapper, neither key is the bare envelope, and
+/// exactly one key is a malformed carrier.
 #[derive(serde::Deserialize)]
 struct CarrierProbe {
     #[serde(rename = "bodyHash", default)]
@@ -322,26 +322,43 @@ struct CarrierProbe {
 /// logged.
 fn parse_bridge_carrier(body: &[u8]) -> Result<ParsedBridge, Response> {
     let invalid = |message: &str| Response::error(ErrorCode::Invalid, message);
-    if let Ok(probe) = serde_json::from_slice::<CarrierProbe>(body) {
-        if let (Some(hash), Some(raw)) = (&probe.body_hash, &probe.body) {
-            let raw_text = raw.get();
-            if raw_text.trim_start().starts_with('{') {
-                if !is_valid_body_hash(hash) {
-                    return Err(invalid(
-                        "bodyHash must be blake3: plus 64 lowercase hex characters",
-                    ));
-                }
-                if !verify_body_hash(raw_text.as_bytes(), hash) {
-                    return Err(invalid("bodyHash mismatch"));
-                }
-                let envelope = parse_bridge_envelope(raw_text.as_bytes())?;
-                return Ok(ParsedBridge {
-                    envelope,
-                    body: raw_text.to_owned(),
-                    body_hash: Some(hash.clone()),
-                });
-            }
+    let carrier_keys = serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .as_object()
+                .map(|object| (object.contains_key("bodyHash"), object.contains_key("body")))
+        });
+    match carrier_keys {
+        Some((true, false)) | Some((false, true)) => {
+            return Err(invalid("malformed bodyHash carrier"));
         }
+        Some((true, true)) => {
+            let probe = serde_json::from_slice::<CarrierProbe>(body)
+                .map_err(|_| invalid("malformed bodyHash carrier"))?;
+            let (Some(hash), Some(raw)) = (&probe.body_hash, &probe.body) else {
+                return Err(invalid("malformed bodyHash carrier"));
+            };
+            let raw_text = raw.get();
+            if !raw_text.trim_start().starts_with('{') {
+                return Err(invalid("malformed bodyHash carrier"));
+            }
+            if !is_valid_body_hash(hash) {
+                return Err(invalid(
+                    "bodyHash must be blake3: plus 64 lowercase hex characters",
+                ));
+            }
+            if !verify_body_hash(raw_text.as_bytes(), hash) {
+                return Err(invalid("bodyHash mismatch"));
+            }
+            let envelope = parse_bridge_envelope(raw_text.as_bytes())?;
+            return Ok(ParsedBridge {
+                envelope,
+                body: raw_text.to_owned(),
+                body_hash: Some(hash.clone()),
+            });
+        }
+        _ => {}
     }
     let envelope = parse_bridge_envelope(body)?;
     let text = std::str::from_utf8(body)
@@ -1127,6 +1144,24 @@ mod tests {
         assert_eq!(refused.status, 400);
         assert!(
             refused.body.contains("bodyHash must be"),
+            "{}",
+            refused.body
+        );
+
+        let lone_hash = format!("{{\"bodyHash\":\"{hash}\",{}", &body[1..]);
+        let refused = parse_bridge_carrier(lone_hash.as_bytes()).expect_err("lone bodyHash");
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.body.contains("malformed bodyHash carrier"),
+            "{}",
+            refused.body
+        );
+
+        let lone_body = format!("{{\"body\":{body},{}", &body[1..]);
+        let refused = parse_bridge_carrier(lone_body.as_bytes()).expect_err("lone body");
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.body.contains("malformed bodyHash carrier"),
             "{}",
             refused.body
         );
