@@ -730,7 +730,7 @@ zip 7z tar gz</code></pre>
 </ul>
 <h2><span class="num">10</span>10. Testing</h2>
 <div class="rule"></div>
-<p>Unit and integration tests run with <code>cargo test</code>. At the 0.7.10 gate the workspace ran 901 passed and 1 ignored on Linux, with 102 in <code>deploy</code>; per-crate counts drift as tests land, so the gate line in <code>CHANGELOG.md</code> carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
+<p>Unit and integration tests run with <code>cargo test</code>. At the 0.7.11 gate the workspace ran 905 passed and 1 ignored on Linux, with 102 in <code>deploy</code>; per-crate counts drift as tests land, so the gate line in <code>CHANGELOG.md</code> carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
 <ul>
 <li>Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.</li>
 <li>Filter: <code>oc-out</code>, stale, oversized, empty, attachment-only, duplicate ID.</li>

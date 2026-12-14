@@ -50,4 +50,4 @@ The conditions a host, network and client must meet for the relay to run. Instal
 
 - Tracked markdown is ASCII, and every relative link resolves.
 - No token, tailnet name or real absolute path in a tracked file; `npm run secrets` enforces both.
-- Version 0.7.10, patch releases by default with an optional explicit version, and every action pinned to a commit SHA.
+- Version 0.7.11, patch releases by default with an optional explicit version, and every action pinned to a commit SHA.

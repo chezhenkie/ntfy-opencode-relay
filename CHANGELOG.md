@@ -6,6 +6,12 @@
 
 * The control endpoint's bridge-mode actions gained the `bodyHash` carriers. `POST /v1/prompt`, `POST /v1/reply`, `POST /v1/wake/ack` and `POST /v1/bridge/ack` accept the request wrapper `{"bodyHash":"blake3:<64 hex>","body":{...request...}}` or the bare former request; the hash covers the exact `body` member bytes and is verified before parsing, and a lone key, a non-object body, a non-string hash, a missing value or a wrong hash is `400 invalid` before anything acts. Every answer on those four routes and on `GET /v1/sessions`, `GET /v1/stats` and `GET /v1/wake` is the wrapper with `ok` and `data` or `ok` and `error` inside `body`, hashed over the exact serialized bytes the relay emits without re-serialization. The lane routes keep their request and per-entry inbox carriers, `/v1/bridge/inbox` has no outer wrapper, and every other route stays bare.
 
+### Gate
+
+* `v0.7.11` at `aaf9a43`, eight assets; `v0.7.10` and its remote tag removed. Release workflow run `49299476457` passed.
+* 905 workspace tests passed on Linux, one ignored; deploy 102; fmt and clippy pass; links, secrets, pins and site pass.
+* Live install: the seven checksummed assets match `SHA256SUMS`, the four executables are hash-equal to the Windows archive and the relay is PE subsystem 2. `ntfy-deploy status` exits 0 and health answers 200. The live carrier proof passed 32/32: `stats`, `wake` and `sessions` answers wrapped with the hash verified over the exact bytes; wrapped and bare invalid `prompt` and `reply` bodies and wrong or lone carriers refused `400`; wrapped and bare unknown `wake/ack` and `bridge/ack` `404`; lane queue accepted bare and wrapped envelopes with bare answers, the inbox answered bare with both entries, both acks cleared, and the inbox was empty after. Smoke passes 10/10 with cleanup left=0 and front 2/2, with the front topic cleaned left=0.
+
 ## 0.7.10
 
 ### Changes
