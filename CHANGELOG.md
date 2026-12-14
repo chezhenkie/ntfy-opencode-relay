@@ -13,6 +13,12 @@
 * Docs scan correction: all 38 tracked markdown files re-checked against `rust\`, `container\` and `tools\` after the Docker-only change. Wrong-now, stale and ambiguous claims corrected: the section 6.5 accept list, turn-cap truncation, the `preferRunning` tie condition, the `/answer` empty-text case, the 3400-byte inline boundary, confirm-grace timing, MCP test coverage, backfill retry wording, spec 08 GET rows, the mode 0600 scope, install-root resolution, the install `relay: started` report, CI Docker scope, the status print order and exit-3 meaning, the image tag source, the title cap unit, rotate-token dry-run and user scope, and the historical Podman record in operations. No code changed.
 * Docs scan correction: all 38 tracked markdown files re-checked against `rust\`, `container\` and `tools\` for rules stated as current. Front and edge statements scoped to native roots; the container shape stated in spec 10 and spec 13 (no front or edge, Docker publish forms per platform, direct refused by deploy with exit 2 and the write-before-apply persistence of `active`); wrong-now items corrected in specs 00, 01, 02, 04, 06, 08, 09, 10, 12, 13 and 14, the chapters, compose and the release template. No code changed.
 
+### Gate
+
+* `v0.7.10` at `0cafd30`, eight assets; `v0.7.9` and its remote tag removed. Release workflow run `49291378112` passed.
+* 901 workspace tests passed on Linux, one ignored; deploy 102; fmt and clippy pass; links, secrets, pins and site pass.
+* Live install: the seven checksummed assets match `SHA256SUMS`, the four executables are hash-equal to the Windows archive and the relay is PE subsystem 2. `ntfy-deploy status` exits 0 and health answers 200. The live lane proves the wrapper: bare and wrapped queue accepted, duplicate `409`, the inbox returned both forms byte-exact with the stored hash, a wrong hash and each malformed carrier refused `400 invalid`, unknown ack `404`, ack cleared, `stats.frontAsleep` present and the inbox empty after. Smoke passes 10/10 with cleanup left=0 and front 2/2, with the front topic cleaned left=0.
+
 ## 0.7.9
 
 ### Changes

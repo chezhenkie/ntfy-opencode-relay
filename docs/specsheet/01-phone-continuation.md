@@ -469,7 +469,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 
 ## 10. Testing
 
-Unit and integration tests run with `cargo test`. At the 0.7.9 gate the workspace ran 897 passed and 1 ignored on Linux, with 102 in `deploy`; per-crate counts drift as tests land, so the gate line in `CHANGELOG.md` carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
+Unit and integration tests run with `cargo test`. At the 0.7.10 gate the workspace ran 901 passed and 1 ignored on Linux, with 102 in `deploy`; per-crate counts drift as tests land, so the gate line in `CHANGELOG.md` carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
 
 - Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.
 - Filter: `oc-out`, stale, oversized, empty, attachment-only, duplicate ID.
