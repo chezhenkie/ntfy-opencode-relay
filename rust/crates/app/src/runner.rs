@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 
 use ntfy_relay_control::server::Response;
 use ntfy_relay_control::types::{
-    AskData, BridgeAckData, BridgeIdData, BridgeInboxData, ErrorCode, FormData, PromptData,
-    PromptRequest, ReplyData, SessionData, SessionsData, StatsData, StatusData, TargetData,
-    WakeAckData, WakesData,
+    AskData, BridgeAckData, BridgeIdData, ErrorCode, FormData, PromptData, PromptRequest,
+    ReplyData, SessionData, SessionsData, StatsData, StatusData, TargetData, WakeAckData,
+    WakesData,
 };
 use ntfy_relay_core::adapter::{
     AdapterError, Delivery, FormApi, NewSession, PermissionApi, PromptFile, SessionApi, TargetSink,
@@ -1284,12 +1284,16 @@ async fn handle_control_call(
             }
             false
         }
-        ControlCall::Bridge { envelope, reply } => {
+        ControlCall::Bridge {
+            envelope,
+            body,
+            reply,
+        } => {
             let id = envelope.id.clone();
             let request = PromptRequest {
                 project: envelope.target.project.clone(),
                 session: envelope.target.session.clone(),
-                text: serde_json::to_string(&envelope).unwrap_or_default(),
+                text: body,
                 files: Vec::new(),
                 create: false,
             };
@@ -1310,9 +1314,9 @@ async fn handle_control_call(
             let _ = reply.send(response);
             false
         }
-        ControlCall::BridgeQueue { envelope, reply } => {
-            let id = envelope.id.clone();
-            if actions.bridge_inbox.queue(envelope) {
+        ControlCall::BridgeQueue { entry, reply } => {
+            let id = entry.envelope.id.clone();
+            if actions.bridge_inbox.queue(entry) {
                 logger.info(&format!("control bridge queued id={id}"));
                 let _ = reply.send(Response::ok(BridgeIdData { id }));
             } else {
@@ -1324,9 +1328,9 @@ async fn handle_control_call(
             false
         }
         ControlCall::BridgeInbox(reply) => {
-            let _ = reply.send(Response::ok(BridgeInboxData {
-                inbox: actions.bridge_inbox.pending(),
-            }));
+            let _ = reply.send(control_endpoint::bridge_inbox_response(
+                &actions.bridge_inbox.pending(),
+            ));
             false
         }
         ControlCall::BridgeAck { id, reply } => {
@@ -2138,6 +2142,20 @@ mod tests {
         }
     }
 
+    fn bridge_body(envelope: &ntfy_relay_control::types::BridgeEnvelope) -> String {
+        serde_json::to_string(envelope).expect("envelope json")
+    }
+
+    fn bridge_entry(
+        envelope: ntfy_relay_control::types::BridgeEnvelope,
+    ) -> crate::control_endpoint::BridgeInboxEntry {
+        crate::control_endpoint::BridgeInboxEntry {
+            body: bridge_body(&envelope),
+            envelope,
+            body_hash: None,
+        }
+    }
+
     #[tokio::test]
     async fn sessions_are_listed_per_project() {
         let mut fixture = ControlFixture::new("sessions");
@@ -2445,6 +2463,7 @@ mod tests {
         let envelope = bridge_envelope("a1b2c3d4e5f60718", "request", None, None);
         let response = fixture
             .dispatch(|reply| ControlCall::Bridge {
+                body: bridge_body(&envelope),
                 envelope: envelope.clone(),
                 reply,
             })
@@ -2462,9 +2481,12 @@ mod tests {
         assert_eq!(text["bridge"], "bridge:mail");
         assert_eq!(text["args"]["folder"], "inbox");
 
+        let child_envelope =
+            bridge_envelope("b1b2c3d4e5f60718", "request", None, Some("ses_child"));
         let child = fixture
             .dispatch(|reply| ControlCall::Bridge {
-                envelope: bridge_envelope("b1b2c3d4e5f60718", "request", None, Some("ses_child")),
+                body: bridge_body(&child_envelope),
+                envelope: child_envelope,
                 reply,
             })
             .await;
@@ -2477,9 +2499,16 @@ mod tests {
         let mut fixture = ControlFixture::new("bridge-queue");
         let request_id = "a1b2c3d4e5f60718";
         let first = bridge_envelope("b1b2c3d4e5f60718", "request", None, Some("ses_1"));
+        let first_body = bridge_body(&first);
+        let first_hash = ntfy_relay_control::types::compute_body_hash(first_body.as_bytes());
+        let first_entry = crate::control_endpoint::BridgeInboxEntry {
+            body_hash: Some(first_hash.clone()),
+            body: first_body,
+            envelope: first,
+        };
         let queued = fixture
             .dispatch(|reply| ControlCall::BridgeQueue {
-                envelope: first.clone(),
+                entry: first_entry.clone(),
                 reply,
             })
             .await;
@@ -2489,7 +2518,7 @@ mod tests {
 
         let duplicate = fixture
             .dispatch(|reply| ControlCall::BridgeQueue {
-                envelope: first,
+                entry: first_entry,
                 reply,
             })
             .await;
@@ -2503,7 +2532,7 @@ mod tests {
         );
         let queued_response = fixture
             .dispatch(|reply| ControlCall::BridgeQueue {
-                envelope: response_env,
+                entry: bridge_entry(response_env),
                 reply,
             })
             .await;
@@ -2516,7 +2545,8 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0]["id"], "b1b2c3d4e5f60718");
+        assert_eq!(entries[0]["bodyHash"], first_hash);
+        assert_eq!(entries[0]["body"]["id"], "b1b2c3d4e5f60718");
         assert_eq!(entries[1]["kind"], "response");
         assert_eq!(entries[1]["reply"], request_id);
 

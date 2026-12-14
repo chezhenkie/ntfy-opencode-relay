@@ -246,14 +246,35 @@ pub struct BridgeIdData {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BridgeInboxData {
-    pub inbox: Vec<BridgeEnvelope>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeAckData {
     pub id: String,
     pub acked: bool,
+}
+
+/// `bodyHash` value prefix. The full value is this prefix plus the 64
+/// lowercase hex characters of the unkeyed BLAKE3 digest over the exact
+/// body bytes it covers.
+pub const BODY_HASH_PREFIX: &str = "blake3:";
+
+/// Computes the `bodyHash` value for exact body bytes.
+pub fn compute_body_hash(bytes: &[u8]) -> String {
+    format!("{BODY_HASH_PREFIX}{}", blake3::hash(bytes).to_hex())
+}
+
+/// True when the value is `blake3:` plus 64 lowercase hex characters.
+pub fn is_valid_body_hash(value: &str) -> bool {
+    let Some(hex) = value.strip_prefix(BODY_HASH_PREFIX) else {
+        return false;
+    };
+    hex.len() == 64
+        && hex
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// True when the value is well formed and equals the digest of the bytes.
+pub fn verify_body_hash(bytes: &[u8], value: &str) -> bool {
+    is_valid_body_hash(value) && compute_body_hash(bytes) == value
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -369,5 +390,73 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&body).expect("json");
         assert_eq!(value["data"]["alreadyAnswered"], true);
         assert_eq!(value["data"]["decision"], "once");
+    }
+
+    #[test]
+    fn body_hash_matches_the_shared_vectors() {
+        let tile = concat!(
+            "---\n",
+            "id: 77\n",
+            "title: Vector tile\n",
+            "status: messages\n",
+            "priority: medium\n",
+            "class: standard\n",
+            "created: 2026-12-14T00:00:00Z\n",
+            "---\n",
+            "\n",
+            "Body line one.\n",
+            "Body line two.\n",
+        );
+        assert_eq!(tile.len(), 145);
+        let envelope = concat!(
+            r#"{"v":1,"id":"0123456789abcdef","kind":"request","#,
+            r#""bridge":"bridge:kanban","target":{"project":"proj-a","session":null},"#,
+            r#""action":"read_board","args":{"board":"proj-a"},"reply":null}"#,
+        );
+        assert_eq!(envelope.len(), 179);
+        for (bytes, expected) in [
+            (
+                &[][..],
+                "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+            ),
+            (
+                b"foton bridge".as_slice(),
+                "blake3:0a534f79752a022900660b747bbf5d460f0edc0a7f89644ae5620fcaf74d41e5",
+            ),
+            (
+                tile.as_bytes(),
+                "blake3:9dfa9ebd599518cf6e28512836d4da6f57a04542d24d4a0e75c34e169c331b31",
+            ),
+            (
+                envelope.as_bytes(),
+                "blake3:3d783645fe19b85c229bf7d4798213ec3aaab40062804ca9611badac87d4ce49",
+            ),
+            (
+                &[0x63u8, 0x61, 0x66, 0xc3, 0xa9][..],
+                "blake3:e4e52b2a0ab9d8584bf4b913af316d96865f92f305b17a0d50b6677bd9ec71c0",
+            ),
+        ] {
+            assert_eq!(compute_body_hash(bytes), expected);
+            assert!(verify_body_hash(bytes, expected), "{expected}");
+            assert!(!verify_body_hash(b"tampered", expected), "{expected}");
+        }
+    }
+
+    #[test]
+    fn body_hash_format_is_checked() {
+        let good = compute_body_hash(b"foton bridge");
+        assert!(is_valid_body_hash(&good));
+        for value in [
+            "",
+            "blake3:",
+            "blake3:0a53",
+            "0a534f79752a022900660b747bbf5d460f0edc0a7f89644ae5620fcaf74d41e5",
+            "sha256:0a534f79752a022900660b747bbf5d460f0edc0a7f89644ae5620fcaf74d41e5",
+            "blake3:0A534F79752A022900660B747BBF5D460F0EDC0A7F89644AE5620FCF74D41E5",
+            "blake3:0a534f79752a022900660b747bbf5d460f0edc0a7f89644ae5620fcaf74d41e5x",
+        ] {
+            assert!(!is_valid_body_hash(value), "{value}");
+            assert!(!verify_body_hash(b"foton bridge", value), "{value}");
+        }
     }
 }

@@ -14,8 +14,8 @@ use ntfy_relay_control::policy::{self, PolicyError};
 use ntfy_relay_control::runtime::{new_token, ControlFile};
 use ntfy_relay_control::server::{Handler, Request, Response, Server};
 use ntfy_relay_control::types::{
-    BridgeEnvelope, ErrorCode, Mode, ModePlanData, ModeRequest, PathRequest, PromptRequest,
-    ReplyRequest, TopicsData, WakeAckRequest, WakeData,
+    is_valid_body_hash, verify_body_hash, BridgeEnvelope, ErrorCode, Mode, ModePlanData,
+    ModeRequest, PathRequest, PromptRequest, ReplyRequest, TopicsData, WakeAckRequest, WakeData,
 };
 use ntfy_relay_core::adapter::PermissionDecision;
 use ntfy_relay_core::config::Config;
@@ -68,10 +68,13 @@ pub enum ControlCall {
     },
     Bridge {
         envelope: BridgeEnvelope,
+        /// The exact envelope bytes as received, delivered as prompt text
+        /// without re-serialization.
+        body: String,
         reply: mpsc::Sender<Response>,
     },
     BridgeQueue {
-        envelope: BridgeEnvelope,
+        entry: BridgeInboxEntry,
         reply: mpsc::Sender<Response>,
     },
     BridgeInbox(mpsc::Sender<Response>),
@@ -234,22 +237,31 @@ impl AppHandler {
     }
 
     fn bridge_deliver(&self, body: &[u8]) -> Response {
-        let envelope = match parse_bridge_envelope(body) {
-            Ok(envelope) => envelope,
+        let parsed = match parse_bridge_carrier(body) {
+            Ok(parsed) => parsed,
             Err(error) => return error,
         };
         self.ask_timeout(
-            move |reply| ControlCall::Bridge { envelope, reply },
+            move |reply| ControlCall::Bridge {
+                envelope: parsed.envelope,
+                body: parsed.body,
+                reply,
+            },
             OPENCODE_REPLY_TIMEOUT,
         )
     }
 
     fn bridge_queue(&self, body: &[u8]) -> Response {
-        let envelope = match parse_bridge_envelope(body) {
-            Ok(envelope) => envelope,
+        let parsed = match parse_bridge_carrier(body) {
+            Ok(parsed) => parsed,
             Err(error) => return error,
         };
-        self.ask(move |reply| ControlCall::BridgeQueue { envelope, reply })
+        let entry = BridgeInboxEntry {
+            envelope: parsed.envelope,
+            body: parsed.body,
+            body_hash: parsed.body_hash,
+        };
+        self.ask(move |reply| ControlCall::BridgeQueue { entry, reply })
     }
 
     fn bridge_ack(&self, body: &[u8]) -> Response {
@@ -281,6 +293,65 @@ fn is_envelope_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// One parsed bridge-lane carrier: the validated envelope, the exact
+/// envelope bytes as received, and the sender hash when one was supplied.
+#[derive(Debug)]
+struct ParsedBridge {
+    envelope: BridgeEnvelope,
+    body: String,
+    body_hash: Option<String>,
+}
+
+/// Top-level carrier keys used only to detect the wrapper form. A
+/// `bodyHash` string plus a `body` object is the wrapper; anything else
+/// is the bare envelope.
+#[derive(serde::Deserialize)]
+struct CarrierProbe {
+    #[serde(rename = "bodyHash", default)]
+    body_hash: Option<String>,
+    #[serde(default)]
+    body: Option<Box<serde_json::value::RawValue>>,
+}
+
+/// Parses one bridge carrier. With a hash, the digest over the exact
+/// `body` bytes is verified before the envelope is parsed, and a
+/// mismatch is refused here, before delivery or queueing. Without one,
+/// the bare envelope is parsed as before. Carrier content is never
+/// logged.
+fn parse_bridge_carrier(body: &[u8]) -> Result<ParsedBridge, Response> {
+    let invalid = |message: &str| Response::error(ErrorCode::Invalid, message);
+    if let Ok(probe) = serde_json::from_slice::<CarrierProbe>(body) {
+        if let (Some(hash), Some(raw)) = (&probe.body_hash, &probe.body) {
+            let raw_text = raw.get();
+            if raw_text.trim_start().starts_with('{') {
+                if !is_valid_body_hash(hash) {
+                    return Err(invalid(
+                        "bodyHash must be blake3: plus 64 lowercase hex characters",
+                    ));
+                }
+                if !verify_body_hash(raw_text.as_bytes(), hash) {
+                    return Err(invalid("bodyHash mismatch"));
+                }
+                let envelope = parse_bridge_envelope(raw_text.as_bytes())?;
+                return Ok(ParsedBridge {
+                    envelope,
+                    body: raw_text.to_owned(),
+                    body_hash: Some(hash.clone()),
+                });
+            }
+        }
+    }
+    let envelope = parse_bridge_envelope(body)?;
+    let text = std::str::from_utf8(body)
+        .map_err(|_| invalid("body must be a bridge envelope"))?
+        .to_owned();
+    Ok(ParsedBridge {
+        envelope,
+        body: text,
+        body_hash: None,
+    })
 }
 
 /// Parses and validates one bridge-lane envelope. The relay checks the id,
@@ -448,11 +519,21 @@ impl Default for Wakes {
     }
 }
 
+/// One pending agent-to-bridge entry: the validated envelope for its id,
+/// the exact envelope bytes as received, and the sender hash when one
+/// was supplied. The bytes and hash are returned unchanged on a poll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeInboxEntry {
+    pub envelope: BridgeEnvelope,
+    pub body: String,
+    pub body_hash: Option<String>,
+}
+
 /// Pending agent-to-bridge bridge-lane envelopes, oldest first. An entry
 /// stays until the bridge acks it by its own id or the relay process
 /// restarts. A second entry with an id already pending is refused.
 pub struct BridgeInbox {
-    inner: Mutex<Vec<BridgeEnvelope>>,
+    inner: Mutex<Vec<BridgeInboxEntry>>,
 }
 
 impl BridgeInbox {
@@ -462,17 +543,20 @@ impl BridgeInbox {
         }
     }
 
-    /// Queues one envelope. False means an entry with its id is already pending.
-    pub fn queue(&self, envelope: BridgeEnvelope) -> bool {
+    /// Queues one entry. False means an entry with its id is already pending.
+    pub fn queue(&self, entry: BridgeInboxEntry) -> bool {
         let mut pending = self.lock();
-        if pending.iter().any(|entry| entry.id == envelope.id) {
+        if pending
+            .iter()
+            .any(|queued| queued.envelope.id == entry.envelope.id)
+        {
             return false;
         }
-        pending.push(envelope);
+        pending.push(entry);
         true
     }
 
-    pub fn pending(&self) -> Vec<BridgeEnvelope> {
+    pub fn pending(&self) -> Vec<BridgeInboxEntry> {
         self.lock().clone()
     }
 
@@ -480,15 +564,39 @@ impl BridgeInbox {
     pub fn ack(&self, id: &str) -> bool {
         let mut pending = self.lock();
         let before = pending.len();
-        pending.retain(|entry| entry.id != id);
+        pending.retain(|entry| entry.envelope.id != id);
         pending.len() != before
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<BridgeEnvelope>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<BridgeInboxEntry>> {
         self.inner
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
     }
+}
+
+/// Builds the `GET /v1/bridge/inbox` response. Each item is inserted
+/// verbatim from its stored bytes: the wrapper form with its stored
+/// `bodyHash` beside the body, or the bare envelope bytes.
+pub fn bridge_inbox_response(entries: &[BridgeInboxEntry]) -> Response {
+    let mut out = String::from("{\"ok\":true,\"data\":{\"inbox\":[");
+    for (index, entry) in entries.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        match &entry.body_hash {
+            Some(hash) => {
+                out.push_str("{\"bodyHash\":");
+                out.push_str(&serde_json::to_string(hash).unwrap_or_else(|_| "\"\"".to_string()));
+                out.push_str(",\"body\":");
+                out.push_str(&entry.body);
+                out.push('}');
+            }
+            None => out.push_str(&entry.body),
+        }
+    }
+    out.push_str("]}}");
+    Response::new(200, out)
 }
 
 impl Default for BridgeInbox {
@@ -989,6 +1097,87 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapper_carrier_verifies_before_the_envelope_is_parsed() {
+        let body = concat!(
+            r#"{"v":1,"id":"0123456789abcdef","kind":"request","#,
+            r#""bridge":"bridge:kanban","target":{"project":"proj-a","session":null},"#,
+            r#""action":"read_board","args":{"board":"proj-a"},"reply":null}"#,
+        );
+        let hash = "blake3:3d783645fe19b85c229bf7d4798213ec3aaab40062804ca9611badac87d4ce49";
+        let wrapped = format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#);
+        let parsed = parse_bridge_carrier(wrapped.as_bytes()).expect("wrapper carrier");
+        assert_eq!(parsed.body, body);
+        assert_eq!(parsed.body_hash.as_deref(), Some(hash));
+        assert_eq!(parsed.envelope.id, "0123456789abcdef");
+
+        let wrong = format!(
+            "{{\"bodyHash\":\"blake3:{}\",\"body\":{body}}}",
+            "0".repeat(64)
+        );
+        let refused = parse_bridge_carrier(wrong.as_bytes()).expect_err("wrong hash");
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.body.contains("bodyHash mismatch"),
+            "{}",
+            refused.body
+        );
+
+        let malformed = format!(r#"{{"bodyHash":"{hash}x","body":{body}}}"#);
+        let refused = parse_bridge_carrier(malformed.as_bytes()).expect_err("malformed hash");
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.body.contains("bodyHash must be"),
+            "{}",
+            refused.body
+        );
+
+        let spaced = r#"{ "v" : 1, "id" : "a1b2c3d4e5f60718", "kind" : "request", "bridge" : "bridge:mail", "target" : { "project" : "/srv/app", "session" : null } }"#;
+        let parsed = parse_bridge_carrier(spaced.as_bytes()).expect("bare carrier");
+        assert_eq!(parsed.body, spaced);
+        assert_eq!(parsed.body_hash, None);
+    }
+
+    #[test]
+    fn the_inbox_response_returns_stored_bytes_and_hash_unchanged() {
+        use ntfy_relay_control::types::BridgeTarget;
+        let envelope = BridgeEnvelope {
+            v: 1,
+            id: "a1b2c3d4e5f60718".to_string(),
+            kind: "request".to_string(),
+            bridge: "bridge:mail".to_string(),
+            target: BridgeTarget {
+                project: "/srv/app".to_string(),
+                session: None,
+            },
+            action: "read".to_string(),
+            args: serde_json::json!({}),
+            reply: None,
+        };
+        let body = serde_json::to_string(&envelope).expect("envelope json");
+        let hash = ntfy_relay_control::types::compute_body_hash(body.as_bytes());
+        let wrapped = BridgeInboxEntry {
+            envelope: envelope.clone(),
+            body: body.clone(),
+            body_hash: Some(hash.clone()),
+        };
+        let bare = BridgeInboxEntry {
+            envelope,
+            body: body.clone(),
+            body_hash: None,
+        };
+        let response = bridge_inbox_response(&[wrapped, bare]);
+        assert_eq!(response.status, 200);
+        assert!(response.body.contains(&hash), "{}", response.body);
+        let value: Value = serde_json::from_str(&response.body).expect("json");
+        let items = value["data"]["inbox"].as_array().expect("inbox items");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["bodyHash"], hash);
+        assert_eq!(items[0]["body"]["id"], "a1b2c3d4e5f60718");
+        assert_eq!(items[1]["id"], "a1b2c3d4e5f60718");
+        assert!(response.body.contains(&body), "{}", response.body);
+    }
+
+    #[test]
     fn bridge_inbox_queues_oldest_first_and_refuses_a_duplicate_id() {
         use ntfy_relay_control::types::BridgeTarget;
         let envelope = |id: &str| BridgeEnvelope {
@@ -1004,17 +1193,22 @@ mod tests {
             args: serde_json::json!({}),
             reply: None,
         };
+        let entry = |env: BridgeEnvelope| BridgeInboxEntry {
+            body_hash: None,
+            body: serde_json::to_string(&env).expect("envelope json"),
+            envelope: env,
+        };
         let inbox = BridgeInbox::new();
         let first = envelope("a1b2c3d4e5f60718");
-        assert!(inbox.queue(first.clone()));
-        assert!(!inbox.queue(envelope("a1b2c3d4e5f60718")));
-        assert!(inbox.queue(envelope("b1b2c3d4e5f60718")));
+        assert!(inbox.queue(entry(first.clone())));
+        assert!(!inbox.queue(entry(envelope("a1b2c3d4e5f60718"))));
+        assert!(inbox.queue(entry(envelope("b1b2c3d4e5f60718"))));
         let pending = inbox.pending();
         assert_eq!(pending.len(), 2);
-        assert_eq!(pending[0].id, first.id);
+        assert_eq!(pending[0].envelope.id, first.id);
         assert!(inbox.ack(&first.id));
         assert!(!inbox.ack(&first.id));
-        assert_eq!(inbox.pending()[0].id, "b1b2c3d4e5f60718");
+        assert_eq!(inbox.pending()[0].envelope.id, "b1b2c3d4e5f60718");
     }
 
     #[test]
