@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,23 +322,23 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Zero Google baseline (read first)</h1>
+    <h1 id="zero-google-baseline-read-first">Zero Google baseline (read first)</h1>
   </header>
   <main>
 <p>Three separate paths can leak to Google or to ntfy.sh. All three are disabled here.</p>
-<h2><span class="num">1</span>1. No FCM on the server</h2>
+<h2 id="1-no-fcm-on-the-server"><span class="num">1</span>1. No FCM on the server</h2>
 <div class="rule"></div>
 <p>ntfy only creates a Firebase client when <code>firebase-key-file</code> is set. It is not set, so the server has no FCM sender and makes no Firebase calls.</p>
-<h2><span class="num">2</span>2. No upstream relay</h2>
+<h2 id="2-no-upstream-relay"><span class="num">2</span>2. No upstream relay</h2>
 <div class="rule"></div>
 <p><code>upstream-base-url</code> forwards poll requests to another server, normally <code>https://ntfy.sh</code>, for iOS push. It defaults to empty. It is set explicitly to empty in <code>server.yml</code> so a later edit cannot silently enable it:</p>
 <pre><code class="language-yaml">upstream-base-url: &quot;&quot;</code></pre>
 <p>Do not set <code>upstream-access-token</code>, <code>firebase-key-file</code>, or SMTP settings.</p>
-<h2><span class="num">3</span>3. No Google libraries in the Android app</h2>
+<h2 id="3-no-google-libraries-in-the-android-app"><span class="num">3</span>3. No Google libraries in the Android app</h2>
 <div class="rule"></div>
 <p>Use an F-Droid-flavor build of the ntfy Android app: either from the F-Droid repository or the <code>-fdroid-release.apk</code> asset on the ntfy-android GitHub releases. Per the ntfy docs, the F-Droid flavor does not use Firebase at all; instant delivery runs over the app&#39;s WebSocket or the JSON stream, not FCM. The Google Play flavor contains Firebase and Play services libraries, even though it does not use FCM for self-hosted servers.</p>
 <p>Do not use the PWA for background notifications on Android: browser push is delivered through the browser&#39;s push service, which for Chrome is FCM. The PWA is fine in the foreground, not as a zero-Google background path.</p>
-<h2><span class="num">4</span>Android app settings</h2>
+<h2 id="android-app-settings"><span class="num">4</span>Android app settings</h2>
 <div class="rule"></div>
 <ol>
 <li>Install F-Droid from https://f-droid.org, then install ntfy from the F-Droid repository, or download <code>ntfy-&lt;version&gt;-fdroid-release.apk</code> from https://github.com/binwiederhier/ntfy-android/releases/latest. Do not install the Play Store version or the <code>play-release.apk</code> asset.</li>
@@ -347,7 +349,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Exempt ntfy from battery optimization: Android Settings -&gt; Apps -&gt; ntfy -&gt; Battery -&gt; Unrestricted. Without this, Doze can delay or drop the WebSocket.</li>
 </ol>
 <p>The F-Droid build has no setting to disable instant delivery; that is the intended behavior.</p>
-<h2><span class="num">5</span>Verify the server is clean</h2>
+<h2 id="verify-the-server-is-clean"><span class="num">5</span>Verify the server is clean</h2>
 <div class="rule"></div>
 <p>Container:</p>
 <pre><code class="language-powershell">docker exec ntfy sh -c &#39;grep -E &quot;upstream|firebase&quot; /etc/ntfy/server.yml&#39;
@@ -355,10 +357,10 @@ docker exec ntfy sh -c &#39;env | grep -iE &quot;firebase|upstream&quot; || echo
 <p>Native Ubuntu:</p>
 <pre><code class="language-bash">grep -E &#39;upstream|firebase&#39; ~/.local/share/ntfy-relay/native/data/server.yml</code></pre>
 <p>Expected: <code>upstream-base-url: &quot;&quot;</code> and no Firebase entries. No <code>firebase-key-file</code> means no FCM client is created; empty <code>upstream-base-url</code> means no poll requests are forwarded.</p>
-<h2><span class="num">6</span>UnifiedPush for other apps</h2>
+<h2 id="unifiedpush-for-other-apps"><span class="num">6</span>UnifiedPush for other apps</h2>
 <div class="rule"></div>
 <p>If other Android apps should also avoid Google push, use UnifiedPush and let ntfy act as the distributor where supported. That is outside the ntfy notification path but follows the same principle.</p>
-<h2><span class="num">7</span>Out of scope</h2>
+<h2 id="out-of-scope"><span class="num">7</span>Out of scope</h2>
 <div class="rule"></div>
 <p>Android system components and Play services can still contact Google on their own. This baseline guarantees that ntfy, its server, and its app do not.</p>
   </main>

@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,12 +322,12 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Rust crate split</h1>
+    <h1 id="rust-crate-split">Rust crate split</h1>
   </header>
   <main>
 <p>Status: agreed process and crate split, implemented and live. <code>core</code>, <code>ntfy</code>, <code>opencode</code>, <code>inbound</code>, <code>outbound</code>, <code>native</code>, <code>control</code>, and <code>app</code> build <code>ntfy-relay run|mcp|ensure|status</code>; <code>deploy</code> builds <code>ntfy-deploy</code>; <code>auth</code> builds <code>ntfy-auth</code>; <code>admin</code> builds <code>ntfy-admin</code>. <code>control</code> is the shared library for the relay and the CLI (<code>12</code>): types, root policy, runtime file, pid liveness, listener, and client. The daemon owns both directions and the MCP stdio server shares the build. The design context is in <code>03-rust-relay-merge.md</code>; open questions stay in <code>04-rust-relay-decisions.md</code>; the porting pitfalls are in <code>05-js-to-rust-pitfalls.md</code>; deployment modes are in <code>10</code>; the auth bootstrap is in <code>11</code>.</p>
 <p>The implementation has two layers: shipped entry points and internal crates, with the traits between them.</p>
-<h2><span class="num">1</span>Shipped entry points</h2>
+<h2 id="shipped-entry-points"><span class="num">1</span>Shipped entry points</h2>
 <div class="rule"></div>
 <p>The relay is one binary with four subcommands. Three one-shot tools sit beside it: <code>ntfy-deploy</code> for install, the container and the network profile (<code>10</code>), <code>ntfy-auth</code> for the auth bootstrap (<code>11</code>), and <code>ntfy-admin</code> for the control endpoint (<code>12</code>). Only <code>ntfy-admin</code> talks to the running daemon; none shares its runtime state.</p>
 <ul>
@@ -338,7 +340,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>No separate inbound and outbound executables. Two locks, two configs, two logs, and split state would be needed for isolation the supervisor already gives. This settles row 7 in favor of one process.</p>
 <p>On Windows the binary ships as a windowless (GUI-subsystem) build. No console is allocated, so the logon task names <code>ntfy-relay.exe ensure</code> directly; there is no script layer and no periodic watchdog. The task starts no Docker process, and a native relay starts its own ntfy child. <code>mcp</code> stdio and redirected log output work unchanged. The cost is that a hand-started daemon receives no Ctrl+C, so it is stopped by pid: <code>Stop-Process -Id &lt;pid&gt;</code> on Windows, <code>kill &lt;pid&gt;</code> on Linux. The user manual states the stop path for each OS.</p>
 <p>The liveness and startup scripts fold into the same binary: a short-lived <code>ensure</code> subcommand does the start check and detached start (live since 0.5.0), <code>status</code> absorbs the startup check&#39;s reporting (live since 0.5.1), and since 0.6.0 <code>ntfy-deploy install</code> writes and repairs the Windows task or the systemd user unit while its logon entry runs <code>ensure</code>. A native relay starts its own ntfy child; a container root relies on <code>unless-stopped</code>, restored by the Docker daemon. The start action belongs to the boot entry, never to <code>status</code>.</p>
-<h2><span class="num">2</span>Internal crates</h2>
+<h2 id="internal-crates"><span class="num">2</span>Internal crates</h2>
 <div class="rule"></div>
 <pre><code class="language-text">rust/
   Cargo.toml, Cargo.lock, rust-toolchain.toml
@@ -369,7 +371,7 @@ auth     -&gt; native</code></pre>
 <p><code>auth</code> links <code>native</code> because a native root starts the pinned server once to create <code>auth.db</code>; the binary carries the archive and HTTP code for that one-shot start.</p>
 <p><code>inbound</code> does not depend on <code>opencode</code>. It calls the <code>core::adapter::SessionApi</code> trait; <code>app</code> injects the OpenCode implementation. That trait is the pi/omp boundary the spec already requires. <code>outbound</code> stays OpenCode-specific because turn text, permission asks, and the question tool are OpenCode event JSON fields; a generic event trait would leak immediately.</p>
 <p>The <code>ntfy-forwarder</code> plugin and its loopback ingest were removed in 0.7.4. Outbound now has one feed, <code>/api/event</code>, and recovers completed text from <code>GET /api/session/{id}/message</code> after a gap or a start; one seen journal covers event ids and assistant message ids.</p>
-<h2><span class="num">3</span>What each boundary owns</h2>
+<h2 id="what-each-boundary-owns"><span class="num">3</span>What each boundary owns</h2>
 <div class="rule"></div>
 <ul>
 <li><code>core</code> is the only place link-safe and the TLD table live. The daemon, the MCP tool, and every ack call the same function. The generated Rust table is checked in; <code>npm run tlds</code> compares it to the text source.</li>
@@ -377,14 +379,17 @@ auth     -&gt; native</code></pre>
 <li><code>opencode</code> owns the API and the event types, not the mapping. <code>outbound</code> maps events to pushes; contract tests parse recorded fixtures here.</li>
 <li><code>inbound</code> owns the control table, confirm holds, and cooldowns. Modules, not crates.</li>
 <li><code>app</code> is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.</li>
-<li><code>control</code> owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in <code>app</code>.</li>
+<li><code>control</code> owns the endpoint contract, the root policy, and the runtime file. The config write and the discovery trigger stay in <code>app</code>.
+<ul>
 <li><code>deploy</code> and <code>auth</code> are standalone binaries. <code>deploy</code> links <code>native</code> for the pinned ntfy binary it places and the shared network record types; otherwise both own their config in the relay root. <code>deploy</code> reads <code>ntfy-relay.json</code> for the backend (<code>ntfy.native</code> and <code>front.listen</code>) and no other key for that decision; <code>install</code> writes a default <code>ntfy-relay.json</code> when the file is missing and migrates the native backend once, and deploy never reads an OpenCode file. It owns <code>ntfy-deploy.json</code>, the profile record and the container block, and it creates or reconciles the container on a container root.</li>
 </ul>
+</li>
+</ul>
 <p>On a native root it writes the active profile and <code>ntfy-deploy status</code> reports health; the relay edge binds the direct interface address. It writes no host network state (no route, portproxy row, firewall rule or DNS record, and no elevation; its own sockets and the Docker publish on a container root are the allowed binds) and never elevates; <code>auth</code> owns the principal, its row, and the token file; <code>admin</code> owns the command line over the control endpoint and links <code>control</code> only.</p>
-<h2><span class="num">4</span>The control crate and its CLI</h2>
+<h2 id="the-control-crate-and-its-cli"><span class="num">4</span>The control crate and its CLI</h2>
 <div class="rule"></div>
 <p>The <code>control</code> crate carries the response body format and error codes, the project-root policy, the runtime file, pid liveness, the listener, and a blocking client. The daemon serves the listener; the config write and the discovery trigger are injected by <code>app</code>. The relay owns the config write and the discovery reload for the changes it can apply itself; <code>ntfy-admin</code> is a CLI that talks to the relay only. Dependencies: <code>app -&gt; control</code>, <code>admin -&gt; control</code>, <code>control -&gt; core</code>. <code>control</code> adds no binary, and <code>deploy</code> stays the separate host helper (<code>10</code>); no command elevates. The transport, file, response body format, and topic policy are fixed in <code>12</code>.</p>
-<h2><span class="num">5</span>The MCP call path</h2>
+<h2 id="the-mcp-call-path"><span class="num">5</span>The MCP call path</h2>
 <div class="rule"></div>
 <p><code>ntfy-relay mcp</code> publishes directly through <code>core</code> and <code>ntfy</code>, not through the daemon. Three reasons:</p>
 <ul>
@@ -395,7 +400,7 @@ auth     -&gt; native</code></pre>
 <p>Cost: a second token read and a second publisher. Both use the same policy code, so there is no drift. Project confinement comes from the configured <code>projectRoots</code> entries, not from MCP scoping, so row 2 loses its scoping risk; rendering, tool naming and schema, and exit on stdin EOF are covered by the MCP integration tests.</p>
 <p><code>outbound::files::send_file</code> is the library function the MCP loop calls. It enforces canonical path, a 15 MiB (15,728,640-byte) cap, <code>oc-out,oc-manual</code>, and link-safe message. The protocol layer stays thin.</p>
 <p>Live since 2026-11-11: <code>mcp.servers.ntfy</code> runs the binary with <code>mcp</code>, <code>cwd: &quot;.&quot;</code>, and <code>codemode: false</code>; a permission allow matches <code>ntfy_send_file</code>. An agent call returned the plugin&#39;s <code>Sent ...</code> text and one <code>oc-out,oc-manual</code> push. One process per directory means a directory outside <code>projectRoots</code> gets refusals, not publishes.</p>
-<h2><span class="num">6</span>Modules</h2>
+<h2 id="modules"><span class="num">6</span>Modules</h2>
 <div class="rule"></div>
 <p>Control, state, link-safe, MCP protocol, prune, and the TLD generator stay modules. A <code>test-support</code> crate appears only when a second crate duplicates the fake clock or fake ntfy server, not before.</p>
 <p>The split is settled. The direct MCP publish would change only if a user-requested send ever needs the daemon queue.</p>

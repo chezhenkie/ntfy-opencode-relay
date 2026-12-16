@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+* Added `docs\specsheet\15-traffic-hashing.md`, the relay's traffic-integrity hashing spec: the JSON `bodyHash` carriers on the loopback control endpoint, exact-byte BLAKE3 rule, in-memory storage, pinned vectors, tests and open relay items including pending prompt-attachment file hashing. It records the closed ten-input vector package, exact shared tile and envelope inputs, future bridge surfaces and the latest shared bridge decisions. Spec 12, `BRIDGE-LANE-NOTE.md`, `AGENT-NOTES-NTFY.md`, `docs\index.md`, `docs\tree.md` and `docs\open-work.md` point to it.
+
 ## 0.7.11
 
 ### Changes

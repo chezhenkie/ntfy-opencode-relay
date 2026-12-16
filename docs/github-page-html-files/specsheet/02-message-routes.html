@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,11 +322,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Message routes</h1>
+    <h1 id="message-routes">Message routes</h1>
   </header>
   <main>
 <p>How a phone message reaches an agent, and how an agent turn reaches the phone.</p>
-<h2><span class="num">1</span>The model</h2>
+<h2 id="the-model"><span class="num">1</span>The model</h2>
 <div class="rule"></div>
 <p>ntfy is a broker: a shared channel with named topics. A publisher posts to a topic, and every client subscribed to that topic receives the message. The two sides never connect to each other.</p>
 <p>One topic carries the whole conversation, named after the project folder (<code>ntfy-proj</code>). The phone app and the relay both connect to the ntfy server as clients.</p>
@@ -337,7 +339,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The phone shows the notification.</li>
 </ol>
 <p>Nothing connects the phone to the agent directly. The agent runs inside the OpenCode server on the same machine; outside clients reach it through the broker or the local API. Messages published by the agent side carry the <code>oc-out</code> tag, so the relay ignores them and does not answer itself.</p>
-<h2><span class="num">2</span>Entities</h2>
+<h2 id="entities"><span class="num">2</span>Entities</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Name</th><th>What it is</th></tr></thead><tbody>
 <tr><td>Android app</td><td>ntfy client on the phone. Publishes to the topic, and holds a live subscription to it.</td></tr>
@@ -349,7 +351,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Session</td><td>One agent conversation. It runs turns; it does not know the phone exists.</td></tr>
 <tr><td>MCP server</td><td><code>ntfy-relay mcp</code>. One <code>send_file</code> tool, spawned per directory by OpenCode, no daemon dependency.</td></tr>
 </tbody></table>
-<h2><span class="num">3</span>Inbound: phone to agent</h2>
+<h2 id="inbound-phone-to-agent"><span class="num">3</span>Inbound: phone to agent</h2>
 <div class="rule"></div>
 <pre><code>INBOUND
 
@@ -378,7 +380,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>It POSTs the prompt to the local API. The turn starts and the agent works on the phone&#39;s text.</li>
 <li>Every accepted message gets a short ack published back to the topic. Every failure gets one error push. Both are link-safe.</li>
 </ol>
-<h2><span class="num">4</span>Command and control</h2>
+<h2 id="command-and-control"><span class="num">4</span>Command and control</h2>
 <div class="rule"></div>
 <p>The relay also executes a declared command set from the phone and controls the local agent harness through it. The set is data, not code: JSON in <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-control.json</code>, read at startup.</p>
 <p>Rules:</p>
@@ -432,7 +434,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     }
   }
 }</code></pre>
-<h2><span class="num">5</span>Outbound: agent to phone</h2>
+<h2 id="outbound-agent-to-phone"><span class="num">5</span>Outbound: agent to phone</h2>
 <div class="rule"></div>
 <pre><code>OUTBOUND
 
@@ -461,11 +463,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Domain-shaped tokens are defanged before publishing, so the phone client cannot turn a file name into a link.</li>
 <li>The ntfy server fans the message out to every subscriber. The phone app holds one of those subscriptions and shows the notification.</li>
 </ol>
-<h2><span class="num">6</span>Split between the directions</h2>
+<h2 id="split-between-the-directions"><span class="num">6</span>Split between the directions</h2>
 <div class="rule"></div>
 <p>The plugin saw exact in-process events, which made outbound exact and immediate, but it could not do inbound: an instance ran per loaded project, so two loaded projects would handle the same phone message twice, and it died when the project closed. The Rust outbound keeps the exact-event model through the OpenCode event stream and stays in one process.</p>
 <p>The relay does inbound because it is one process for all topics, independent of any project window. It cannot see agent internals, so it injects prompts through the local API instead. Both directions now share that one process.</p>
-<h2><span class="num">7</span>The merge (executed at 0.5.0)</h2>
+<h2 id="the-merge-executed-at-050"><span class="num">7</span>The merge (executed at 0.5.0)</h2>
 <div class="rule"></div>
 <p>The plan replaces both components with one Rust app that owns the subscription to ntfy, the subscription to the OpenCode event stream, and the local API client. Same topic, same tags, same filters, same phone app. The command and control code becomes the <code>control</code> module in <code>inbound</code> with the same <code>.json</code> schema; the handler registry moves with it, and the harness adapter traits stay a separate layer so pi and omp plug in beside OpenCode.</p>
 <pre><code>AFTER THE MERGE, INBOUND

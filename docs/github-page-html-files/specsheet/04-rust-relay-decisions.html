@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,7 +322,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Rust relay decisions</h1>
+    <h1 id="rust-relay-decisions">Rust relay decisions</h1>
   </header>
   <main>
 <p>Status: living document. The design lives in <code>03-rust-relay-merge.md</code>; this file records what gets decided. Rows 1 to 13 are decided and implemented.</p>
@@ -340,7 +342,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>12</td><td>Event gap recovery: keep the JS forwarder, or backfill completed assistant messages from the session message API?</td><td>Backfill from <code>/api/session/{id}/message</code>; delete the forwarder and ingest when the gap gate passes</td><td>decided</td><td>Backfill in Rust. The live OpenAPI exposes <code>GET /api/session/{sessionID}/message</code> with <code>type=assistant</code>, <code>order</code>, <code>limit</code>, and <code>cursor</code>; completed messages carry <code>id</code>, <code>time.completed</code>, and ordered <code>content[]</code> text parts. <code>session.text.ended</code> carries <code>assistantMessageID</code>, so live and backfilled text share one dedupe key. On reconnect or start, query recent completed messages for known sessions, publish unseen text, and journal the message ids. Permission and question events remain transient and uncovered. Deleted <code>.opencode\plugins\ntfy-forwarder</code>, the loopback ingest, and the ingest token in 0.7.4 after the 41 s gate passed with no plugin loaded. Plan: <code>07-reconnect-backfill.md</code>. (2026-11-12)</td></tr>
 <tr><td>13</td><td>Service registration trust: check the owner and mode of <code>service.json</code>?</td><td>Trust local state; no check</td><td>decided</td><td>The registration is trusted local state. The loader validates the JSON fields, the pid range, and the URL; it does not check file owner or mode. Any local principal that can write the file can choose the URL and password the relay trusts. (2026-11-13)</td></tr>
 </tbody></table>
-<h2><span class="num">1</span>Decisions</h2>
+<h2 id="decisions"><span class="num">1</span>Decisions</h2>
 <div class="rule"></div>
 <ul>
 <li>2026-11-10, row 7: one process with two supervised tasks. A second executable would duplicate the lock, config, log, and state ownership; the supervisor already isolates task failure. The MCP stdio server is a separate short-lived process, not a task.</li>
@@ -357,7 +359,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>2026-11-12, row 12: the message API is the first server-side source that can replace the forwarder. A live query against the pinned session returned complete assistant messages with <code>id</code>, <code>time.completed</code>, and ordered text content, filtered by <code>type=assistant</code> and paged by cursor. Backfill is bounded to the seen window and the newest sessions per project, and publication stays at-most-once by marking the message id before the push. Gate 2026-11-12: the plugin was moved out and the relay stopped for 41 s while a three-line gate turn completed; the start logged a backfill line with <code>cold=true</code>, <code>sessions=20</code>, <code>messages=111</code> and <code>published=1</code>, and the phone received <code>GATE-A</code>, <code>GATE-B</code>, <code>GATE-C</code> once. A second start logged <code>published=0</code>. The forwarder, ingest, registration, and token were deleted after that gate.</li>
 <li>2026-11-25, row 5 amendment: a missing registration or a dead pid no longer stops the start. The relay logs one WARN, builds a placeholder client on <code>127.0.0.1:1</code> with a throwaway password, and the reload path picks up the registration when OpenCode appears. The stale password is never sent to a port another process may now own.</li>
 </ul>
-<h2><span class="num">2</span>Parked</h2>
+<h2 id="parked"><span class="num">2</span>Parked</h2>
 <div class="rule"></div>
 <ul>
 <li>Remote host wake on Linux hosts and long-sleep reconnect testing are not part of this migration.</li>

@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,11 +322,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Rust relay merge plan</h1>
+    <h1 id="rust-relay-merge-plan">Rust relay merge plan</h1>
   </header>
   <main>
 <p>Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the ntfy client (<code>ntfy</code>) and OpenCode API (<code>opencode</code>) crates and the <code>app</code> composition root: 905 tests passed and 1 ignored on Linux at the 0.7.11 gate. Service discovery reads <code>~/.local/state/opencode/service.json</code> and re-reads it after a transport error or HTTP 401; <code>opencode.baseUrl</code> remains an override. Outbound is live (<code>outbound.enabled: true</code>); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an <code>/api/event</code> gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the config examples below record the earlier layout. See <code>10-deploy-mode.md</code>.</p>
-<h2><span class="num">1</span>Phase status</h2>
+<h2 id="phase-status"><span class="num">1</span>Phase status</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Step</th><th>State</th><th>Evidence</th></tr></thead><tbody>
 <tr><td>1. Freeze and fixtures</td><td>done</td><td>seven fixtures under <code>rust\crates\opencode\tests\fixtures</code>; permission responses are not captured</td></tr>
@@ -336,7 +338,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>5. Cutover</td><td>done</td><td>inbound live since 0.4.2; outbound, plugin removal, and MCP live since 0.5.0; restart dedupe and lock fix in 0.6.1; reconnect backfill in 0.7.4; gates in <code>docs\operations.md</code> 7.4</td></tr>
 <tr><td>6. Cleanup</td><td>done</td><td>plugin and verifier deleted in 0.7.0; forwarder and loopback ingest deleted in 0.7.4; the Node relay was deleted in 0.8.0</td></tr>
 </tbody></table>
-<h2><span class="num">2</span>1. Goal</h2>
+<h2 id="1-goal"><span class="num">2</span>1. Goal</h2>
 <div class="rule"></div>
 <p>One Rust application owns both directions of the phone channel:</p>
 <ul>
@@ -344,7 +346,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>It subscribes to OpenCode&#39;s event stream and publishes assistant text, files, permission asks, and errors to ntfy.</li>
 </ul>
 <p>OpenCode, its config, and its plugins never hold the ntfy token again. The patched third-party plugin and the patch script left the tree as the migration completed; the Node relay was deleted in 0.8.0. Inbound and outbound stay separate crates inside one Cargo workspace, so they can evolve and fail independently while sharing one config, one topic rule, and one link filter.</p>
-<h2><span class="num">3</span>2. Current state</h2>
+<h2 id="2-current-state"><span class="num">3</span>2. Current state</h2>
 <div class="rule"></div>
 <ul>
 <li>Outbound: <code>rust\crates\outbound</code> subscribes to <code>/api/event</code> and publishes turn text, files, permission asks, question forms, and idle and error notices. On a reconnect or a start it reads completed assistant messages from <code>GET /api/session/{id}/message</code> and publishes text the live stream missed; one seen journal dedupes event ids and assistant message ids. The patched publisher plugin <code>opencode-ntfy-with-questions@0.2.1</code> is removed from <code>opencode.jsonc</code>; its vendored copy was deleted in 0.7.0. <code>ntfy_send_file</code> is the MCP tool from <code>ntfy-relay mcp</code>.</li>
@@ -352,7 +354,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The split existed because a plugin runs per location and dies with it: an inbound listener there would duplicate prompts with two locations loaded and stop when no location is open. Outbound in the plugin got exact in-process events with no polling. The Rust outbound keeps the exact-event model through the API event stream and recovers completed text from the message API after a gap.</li>
 <li>Shared behavior that survived the merge: folder-name topic, deny-all auth, <code>oc-out</code> tag, link safety, auto-attach rules, permission grace, turn text assembly.</li>
 </ul>
-<h2><span class="num">4</span>3. Feasibility evidence</h2>
+<h2 id="3-feasibility-evidence"><span class="num">4</span>3. Feasibility evidence</h2>
 <div class="rule"></div>
 <p>The running server exposes <code>GET /api/event</code>, operation <code>event.subscribe</code>: a <code>text/event-stream</code> of native and plugin RPC events across all server locations, with a <code>types</code> query filter and an initial <code>server.connected</code> event.</p>
 <p>Relevant event types:</p>
@@ -366,7 +368,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>rpc.*</code> for plugin RPC</li>
 </ul>
 <p>The OpenAPI description is marked experimental and the stream is volatile by contract: a slow consumer overflows and fails the stream, and events during a disconnect are missed. Both points drive the failure model in section 8.</p>
-<h2><span class="num">5</span>4. Target structure</h2>
+<h2 id="4-target-structure"><span class="num">5</span>4. Target structure</h2>
 <div class="rule"></div>
 <p>The target structure is one Cargo workspace, one binary, and two tasks. That was the merge-era target; the shipped workspace has 11 crates (core, inbound, ntfy, opencode, outbound, control, native, app, deploy, auth, admin) and four binaries.</p>
 <pre><code>rust/
@@ -384,7 +386,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>outbound</code> replaces the plugin. It needs no location gate because one subscriber sees every location; the topic comes from the session&#39;s project canonical.</li>
 <li><code>app</code> is the composition root. It starts the inbound task with one token, one config, one log, and the outbound task. It also serves the MCP stdio server. The supervisor restarts a failed task in place since 0.6.0.</li>
 </ul>
-<h2><span class="num">6</span>5. Outbound design</h2>
+<h2 id="5-outbound-design"><span class="num">6</span>5. Outbound design</h2>
 <div class="rule"></div>
 <p>Subscribe with <code>types</code> set to the minimum: <code>session.created</code>, <code>session.deleted</code>, <code>session.status</code>, <code>session.execution.*</code>, <code>session.text.ended</code>, <code>filesystem.changed</code>, <code>permission.*</code>, <code>form.created</code>. Idle comes from <code>session.status</code> with type idle or from <code>session.execution.succeeded</code>. Deltas are not needed if <code>session.text.ended</code> carries the complete part text, which the outbound worker relies on.</p>
 <p>Mapping, carried over from patches 1 to 5:</p>
@@ -400,7 +402,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>Turn text rules stay: 3400 UTF-8 bytes inline, longer text as a <code>.md</code> attachment with a 500-character summary, 10-minute buffer expiry, at most 256 tracked turn states, single push at the terminal, subagent suppression.</p>
 <p>Files stay: terminal scan of files whose birthtime falls inside the turn, allowlist and caps, <code>oc-out,oc-attach</code> tags, one PUT per file, never modified files, never source files. The terminal scan costs one project walk per turn, capped at 20000 entries. Eight auto-attach files publish as sequential PUTs inside a lane task and can take about 90 seconds there; the outbound worker stays free and keeps answering live events.</p>
 <p><code>ntfy_send_file</code> moved to the Rust app: <code>ntfy-relay mcp</code> serves one <code>send_file</code> tool over stdio with the same contract (project-confined path from the process working directory, 15 MB cap, <code>oc-out,oc-manual</code>, link-safe message, never throws; a refusal sets <code>isError</code>). The live registration is <code>mcp.servers.ntfy</code> with <code>codemode: false</code>; OpenCode renders the tool as <code>ntfy_send_file</code>. A live agent call returned the plugin&#39;s <code>Sent ...</code> text and one file push. The plugin fallback was not needed.</p>
-<h2><span class="num">7</span>6. Inbound design</h2>
+<h2 id="6-inbound-design"><span class="num">7</span>6. Inbound design</h2>
 <div class="rule"></div>
 <p>Behavior is unchanged: one SSE subscription to ntfy, <code>oc-out</code> filter, replay window, duplicate-ID state, routing hints, queue and steer delivery, the JSON control table (<code>new</code>, <code>sessions</code>, <code>to</code>, <code>auto</code>, <code>help</code>, <code>status</code>) with its capability gate and confirm hold, <code>/answer</code> as a native verb, <code>/steer</code>, <code>/allow</code>, <code>/always</code>, <code>/deny</code>, attachment download to <code>.ntfy-inbox</code>, link-safe acks and error pushes. Since 0.11.0 the routing hint replaces the pin; spec 01 section 6.7 defines the order.</p>
 <p>Two changes:</p>
@@ -408,7 +410,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The OpenCode calls go through HTTP directly instead of the <code>opencode api</code> CLI, so the process needs no child shell and no PATH assumptions.</li>
 <li>The state file and locks move into <code>core</code>, with the same atomic-write and single-instance rules.</li>
 </ul>
-<h2><span class="num">8</span>7. Configuration</h2>
+<h2 id="7-configuration"><span class="num">8</span>7. Configuration</h2>
 <div class="rule"></div>
 <p>One file, one token, both directions. The implemented file keeps the Node config fields so existing configs load unchanged:</p>
 <pre><code class="language-json">{
@@ -437,7 +439,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   &quot;stateFile&quot;: &quot;~/.local/state/opencode/ntfy-relay-state.json&quot;
 }</code></pre>
 <p><code>projectRoots</code> serves discovery and bounds outbound: a session whose project is outside the roots is skipped. Any number of entries are allowed since 0.3.0, including none; each folder name is a topic, a duplicate folder name keeps the more recently active project with a warning, and the topic-ownership map guarantees one owner per topic. The daemon discovers the shared service from <code>~/.local/state/opencode/service.json</code> and re-reads it after a transport error or HTTP 401; <code>opencode.baseUrl</code> is an optional override, and the port is dynamic. <code>opencode.command</code> is accepted and ignored: the client talks HTTP with Basic auth. The <code>outbound</code> block carries the plugin defaults; the live config enables it after the plugin was removed. Server discovery is decided in <code>04</code> row 5.</p>
-<h2><span class="num">9</span>8. Failure model</h2>
+<h2 id="8-failure-model"><span class="num">9</span>8. Failure model</h2>
 <div class="rule"></div>
 <ul>
 <li>Reader and publisher are separate tasks joined by a bounded channel. The reader never awaits ntfy.</li>
@@ -448,7 +450,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Everything in memory is bounded: turn buffers, processed IDs, queue depth, attachment count.</li>
 </ul>
 <p>Current implementation: the app supervisor restarts a failed SSE or outbound task with 1 s to 60 s backoff and one log line per restart; a panicking outbound worker aborts its reader. The outbound worker tracks connection generations in <code>FeedState</code>; a new generation triggers one backfill in a spawned task in the <code>outbound</code> lane module, so the worker keeps answering live frames while the backfill runs. <code>seen</code> holds event ids and assistant message ids in one 15-minute, 8192-id journal, and a message id is marked before its push and committed after it. Permission asks and question forms have no history endpoint and are not recovered. The forwarder and the loopback ingest were deleted in 0.7.4. See <code>07-reconnect-backfill.md</code>.</p>
-<h2><span class="num">10</span>9. Migration plan</h2>
+<h2 id="9-migration-plan"><span class="num">10</span>9. Migration plan</h2>
 <div class="rule"></div>
 <ol>
 <li>Freeze. No new plugin patches beyond link safety. Record real <code>/api/event</code> captures for fixtures.</li>
@@ -460,7 +462,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ol>
 <p>Steps 1 to 6 are executed: the plugin and verifier are deleted, and the Node relay was deleted in 0.8.0. The live gate ran on 2026-11-11: turn text, one long turn (11361-byte attachment), a three-file set, a permission ask with the 15 s grace, a question form, and child-session suppression. The MCP tool was called by an agent and returned the plugin text.</p>
 <p>Rollback at any phase: run a previous <code>ntfy-relay.exe</code> build, or check out the last known good commit and rebuild. The Node relay was deleted in 0.8.0, so there is no implementation switch.</p>
-<h2><span class="num">11</span>10. Testing</h2>
+<h2 id="10-testing"><span class="num">11</span>10. Testing</h2>
 <div class="rule"></div>
 <ul>
 <li>Unit: topic derivation, filter, dedupe, routing, turn assembly, link safety, config parsing, path confinement.</li>
@@ -469,10 +471,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Live scripted: one session per scenario on a scratch project, same as the phase 3 close-out harness.</li>
 <li>Link safety: one live push containing <code>readme.md</code>, checked on the phone.</li>
 </ul>
-<h2><span class="num">12</span>11. Open questions</h2>
+<h2 id="11-open-questions"><span class="num">12</span>11. Open questions</h2>
 <div class="rule"></div>
 <p>Tracked in <code>04-rust-relay-decisions.md</code>, one row per question with a lean, a status, and the decision. The sections above give the context for each: stream gaps in section 3 and 8, the tool replacement in section 5, event mapping in section 5, discovery and process model in section 7 and 9, state in section 4.</p>
-<h2><span class="num">13</span>12. Non-goals</h2>
+<h2 id="12-non-goals"><span class="num">13</span>12. Non-goals</h2>
 <div class="rule"></div>
 <ul>
 <li>No ntfy server changes, no APK fork, no ACL changes.</li>

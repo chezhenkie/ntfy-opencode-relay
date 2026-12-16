@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,11 +322,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>3. Ubuntu/Xubuntu path</h1>
+    <h1 id="3-ubuntuxubuntu-path">3. Ubuntu/Xubuntu path</h1>
   </header>
   <main>
 <p>The Linux install is the native relay: one relay daemon, the pinned ntfy binary as its child, and one systemd user unit. A host that already runs the container backend keeps it; a fresh install is native, and the container is proxy-only.</p>
-<h2><span class="num">1</span>3.1 Install the relay</h2>
+<h2 id="31-install-the-relay"><span class="num">1</span>3.1 Install the relay</h2>
 <div class="rule"></div>
 <p>Download the release archive for the architecture, unpack it, and run the installer from the folder that holds the four binaries:</p>
 <pre><code class="language-bash">curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.11/ntfy-relay-0.7.11-x86_64-linux-gnu.tar.gz
@@ -341,7 +343,7 @@ tar xzf ntfy-relay-0.7.11-x86_64-linux-gnu.tar.gz
 ~/.local/share/ntfy-relay/ntfy-deploy status
 curl -sS http://127.0.0.1:8810/v1/health</code></pre>
 <p><code>apply</code> exits 0 when the active profile answers; <code>status</code> prints the profile, interface, listener and health. Exit 3 means the profile check failed (no health answer, a listener not answering, or an unreachable forwarder); 2 means an invalid record.</p>
-<h2><span class="num">2</span>3.2 Optional container root</h2>
+<h2 id="32-optional-container-root"><span class="num">2</span>3.2 Optional container root</h2>
 <div class="rule"></div>
 <p>A host that already runs the container backend keeps it. A container root is proxy-only: the ntfy container publishes on loopback and the VPN client&#39;s forwarder reaches it. <code>ntfy-deploy apply</code> reuses a matching running container or recreates it.</p>
 <p>The manual equivalent, from the repository root:</p>

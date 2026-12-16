@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,17 +322,17 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>08-comms-and-mcp.md - interfaces, MCP topology, and the command layer</h1>
+    <h1 id="08-comms-and-mcpmd---interfaces-mcp-topology-and-the-command-layer">08-comms-and-mcp.md - interfaces, MCP topology, and the command layer</h1>
   </header>
   <main>
-<h2><span class="num">1</span>Header</h2>
+<h2 id="header"><span class="num">1</span>Header</h2>
 <div class="rule"></div>
 <ul>
 <li>Scope: what the relay speaks today, what it will speak as it grows into command and control, how MCP servers are shaped and shared, and the naming rules that follow.</li>
 <li>Status: decisions from the 2026-11-13 design discussion. The protocol table is verified against the live relay; the rest is forward-looking.</li>
 <li>Related: <code>00-overview.md</code> (standalone boundary), <code>06-rust-crate-split.md</code> (current crates), <code>README.md</code> (protocol table for readers).</li>
 </ul>
-<h2><span class="num">2</span>1. Interfaces today</h2>
+<h2 id="1-interfaces-today"><span class="num">2</span>1. Interfaces today</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Interface</th><th>Where</th><th>Direction</th></tr></thead><tbody>
 <tr><td>REST</td><td>ntfy server: <code>POST /&lt;topic&gt;</code> to publish, <code>PUT</code> for files, <code>GET /v1/health</code></td><td>relay to ntfy</td></tr>
@@ -341,7 +343,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>MCP</td><td><code>ntfy-relay mcp</code> on stdio, one tool <code>send_file</code></td><td>OpenCode calls the relay</td></tr>
 </tbody></table>
 <p>REST plus SSE is the data and control plane. MCP is a single-tool facade over the same publish path. MCP is inbound only in the sense that the agent calls the relay; the relay never calls an MCP server itself. The framework never talks to ntfy directly; design rule 1 in <code>00-overview.md</code> is binding.</p>
-<h2><span class="num">3</span>2. Decision: no OpenAI-compatible API</h2>
+<h2 id="2-decision-no-openai-compatible-api"><span class="num">3</span>2. Decision: no OpenAI-compatible API</h2>
 <div class="rule"></div>
 <p>Status: decided on 2026-11-13.</p>
 <p>The relay will not expose <code>/v1/chat/completions</code>, <code>/v1/models</code>, <code>/v1/audio/*</code>, or any other OpenAI-shaped endpoint. The option was evaluated and rejected.</p>
@@ -354,7 +356,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <p>What would reopen the decision: a concrete client that cannot be served otherwise and whose value exceeds the adapter&#39;s cost, or voice tooling that only ships OpenAI-shaped STT/TTS. Until then, none of this is built, and no code may assume it.</p>
 <p>Consequence for publication: the project does not advertise chat-UI compatibility. Agents integrate through MCP, applications through REST and SSE.</p>
-<h2><span class="num">4</span>3. MCP topology</h2>
+<h2 id="3-mcp-topology"><span class="num">4</span>3. MCP topology</h2>
 <div class="rule"></div>
 <p>Status: built. The MCP server lives in <code>rust\crates\app\src\mcp.rs</code> and is registered as <code>mcp.servers.ntfy</code> with <code>command</code> naming <code>&lt;root&gt;\ntfy-relay.exe mcp</code>, <code>cwd: &quot;.&quot;</code>, and <code>codemode: false</code>.</p>
 <p>Today: one binary with four modes (<code>ntfy-relay run|mcp|ensure|status</code>). MCP mode is about 12 KB of protocol plus one tool, and it calls <code>outbound::files::send_file</code>, so the tool and the daemon share one policy path. OpenCode spawns one process per directory with the project folder as cwd and therefore as topic.</p>
@@ -367,7 +369,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <p>Process cost: an idle stdio MCP server uses a few MB of resident memory and no CPU. The scarce resource is model context, so split by domain and keep each server around 5-15 tools. Enable servers per project through the client config, not globally.</p>
 <p>Naming: the MCP server name is the tool prefix (<code>&lt;server&gt;_&lt;tool&gt;</code>), so server names are short and stable, and tool names are public contract once an agent uses them.</p>
-<h2><span class="num">5</span>4. Shared code without drift</h2>
+<h2 id="4-shared-code-without-drift"><span class="num">5</span>4. Shared code without drift</h2>
 <div class="rule"></div>
 <p>Status: agreed.</p>
 <p>The MCP protocol skeleton and the command layer become versioned crates, consumed by dependency, never copied freehand.</p>
@@ -378,7 +380,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <p>Copies are forbidden because the relay already had drift once: the Node and Rust paths diverged until a port and a gate were needed to reconcile them. Every protocol fix and permission change would otherwise be manual work in N repositories, diverging silently.</p>
 <p>Distribution, in order of preference: workspace path dependency while the projects share a checkout; git dependency on a pinned tag once they separate; vendored source with a checksum only as a last resort.</p>
-<h2><span class="num">6</span>5. Command layer</h2>
+<h2 id="5-command-layer"><span class="num">6</span>5. Command layer</h2>
 <div class="rule"></div>
 <p>Status: direction, to be specified before the relay grows beyond ntfy.</p>
 <p>The long-term direction is a deterministic command layer over ntfy transport:</p>
@@ -390,7 +392,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Adapters at the edge translate REST or MCP calls into the same core calls. MCP is not a second implementation of policy.</li>
 </ul>
 <p>What belongs where: state and verbs in the core; request formats in adapters; delivery and retries in whichever entity owns the action.</p>
-<h2><span class="num">7</span>6. Naming</h2>
+<h2 id="6-naming"><span class="num">7</span>6. Naming</h2>
 <div class="rule"></div>
 <p>Status: decided 2026-11-18, public name fixed.</p>
 <p>Three names overlap and are treated separately:</p>
@@ -400,7 +402,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Product name: no separate brand; the repository name is the public name.</li>
 </ul>
 <p>The project targets OpenCode. Internal interfaces keep the command layer and the transport apart, but the public scope is one harness, one MCP facade, and one ntfy transport. A second agent is not advertised and has no adapter.</p>
-<h2><span class="num">8</span>7. Open points</h2>
+<h2 id="7-open-points"><span class="num">8</span>7. Open points</h2>
 <div class="rule"></div>
 <ol>
 <li>Trigger for a router binary: number of servers, context pressure, or process count.</li>
@@ -409,7 +411,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Whether the command layer is one crate or split into protocol, policy, and transport crates.</li>
 <li>Which domains get an MCP server at all, versus a REST endpoint plus an agent skill.</li>
 </ol>
-<h2><span class="num">9</span>8. Non-goals</h2>
+<h2 id="8-non-goals"><span class="num">9</span>8. Non-goals</h2>
 <div class="rule"></div>
 <ul>
 <li>No OpenAI-compatible endpoint and no compatibility claim.</li>

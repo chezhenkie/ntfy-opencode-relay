@@ -34,7 +34,8 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 
 ## Reference
 
-- [Specsheet](specsheet/00-overview.md): the design record, 00 to 14, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment, the network switching standard, the auth bootstrap, the control path, and the host firewall and security boundary.
+- [Specsheet](specsheet/00-overview.md): the design record, 00 to 15, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment, the network switching standard, the auth bootstrap, the control path, the host firewall and security boundary, and traffic-integrity hashing.
+- [Traffic-integrity hashing](specsheet/15-traffic-hashing.md): the JSON `bodyHash` carriers on the loopback control endpoint, pinned vectors, tests and open relay hashing items.
 - [Managed root](managed-root.md): standalone start, and the marker for an external manager.
 
 ## Flow diagrams

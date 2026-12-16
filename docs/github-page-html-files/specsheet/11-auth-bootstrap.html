@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,14 +322,14 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Auth bootstrap</h1>
+    <h1 id="auth-bootstrap">Auth bootstrap</h1>
   </header>
   <main>
 <p>Status: implemented. <code>ntfy-auth apply|status</code> creates the one principal, its wildcard row, and the token file, and changes nothing on a second run. The specsheet is binding; operations 7.2 is the operator page.</p>
-<h2><span class="num">1</span>Why it exists</h2>
+<h2 id="why-it-exists"><span class="num">1</span>Why it exists</h2>
 <div class="rule"></div>
 <p>Per-topic ACL rows made every new subscription a host step: a topic that was never granted returned <code>403</code>. The wildcard row removes that step, and one principal with one token replaces the three users and two token files. Auth state lives in <code>auth.db</code> and changes only through the server CLI, so the bootstrap needs a small tool that runs those commands in order and writes the token once.</p>
-<h2><span class="num">2</span>Files</h2>
+<h2 id="files"><span class="num">2</span>Files</h2>
 <div class="rule"></div>
 <ul>
 <li><code>ntfy-auth.json</code>: config, in the relay install root, never in the OpenCode directories.</li>
@@ -335,7 +337,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The relay start does not require the file. A missing or short file logs one WARN, the daemon keeps its lock and its control endpoint, and it attaches the token within a second of the file appearing, without a restart.</li>
 <li>No password file. <code>phone</code> receives a random password at creation that is never stored, printed, or used. The web UI has no login.</li>
 </ul>
-<h2><span class="num">3</span>Config</h2>
+<h2 id="config"><span class="num">3</span>Config</h2>
 <div class="rule"></div>
 <p>A container backend:</p>
 <pre><code class="language-json">{
@@ -373,7 +375,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>tokenFile</code>: a bare file name in the install root. Path separators, <code>..</code>, and a drive prefix are rejected, so the file cannot leave the root.</li>
 </ul>
 <p>Default path: <code>NTFY_RELAY_HOME</code>, else the directory holding <code>ntfy-auth.exe</code>, plus <code>ntfy-auth.json</code>. No home-directory fallback.</p>
-<h2><span class="num">4</span>CLI</h2>
+<h2 id="cli"><span class="num">4</span>CLI</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-auth.exe&quot; apply
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-auth.exe&quot; apply --dry-run
@@ -387,7 +389,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Exit codes: 0 ok, 2 invalid config, 3 incomplete, 4 platform command or file failure.</li>
 </ul>
 <p>Output never contains a token, only the file name. The first lines name the backend: <code>container: &lt;name&gt;</code>, or <code>backend: native</code> with the resolved <code>binary:</code> and <code>server:</code> paths.</p>
-<h2><span class="num">5</span>Commands</h2>
+<h2 id="commands"><span class="num">5</span>Commands</h2>
 <div class="rule"></div>
 <p>The tool runs exactly these forms, directly, never through a shell.</p>
 <p>Container:</p>
@@ -405,7 +407,7 @@ ntfy access &lt;user&gt; &lt;topic&gt; &lt;permission&gt;
 ntfy token list &lt;user&gt;
 ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 <p>Every native command runs the configured binary with <code>NTFY_CONFIG_FILE</code> set to the configured server config, so the CLI reads the same <code>auth-file</code> the server uses. The password is generated in the tool and passed through the child environment, so it never appears in a command line. The string is 32 hex characters from <code>RandomState</code>, which is seeded from OS entropy, and it is dropped after the call.</p>
-<h2><span class="num">6</span>Apply sequence</h2>
+<h2 id="apply-sequence"><span class="num">6</span>Apply sequence</h2>
 <div class="rule"></div>
 <ol>
 <li>Native whose <code>auth.db</code> does not exist yet (the config names <code>auth-file</code>; the file is absent): start <code>ntfy serve --config &lt;config&gt;</code> once, wait up to 15 seconds for the server to create the file, and stop the child after the run. ntfy creates <code>auth.db</code> on its first start and its CLI refuses every command until the file exists. An existing file starts nothing; a server this call started is stopped when <code>apply</code> returns, including after a failed command.</li>
@@ -417,13 +419,13 @@ ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 <li>A valid file token that the server lists is kept and no command writes.</li>
 </ol>
 <p>A wiped token file is restored by one run. A stale file is replaced by a new token; old tokens stay until <code>tools\rotate-token.ps1 -User phone -RevokeOld &lt;prefix&gt;</code> removes them. The tool never revokes.</p>
-<h2><span class="num">7</span>Status</h2>
+<h2 id="status"><span class="num">7</span>Status</h2>
 <div class="rule"></div>
 <p><code>status</code> prints the backend, the user, the access pair, and the token state, then <code>result: ok</code> or <code>result: incomplete</code>. The token state is <code>listed</code>, <code>file token not listed</code>, or <code>file missing</code>. Incomplete exits 3 and writes nothing. Native whose <code>auth.db</code> is absent reports the user and access as missing and the token file as missing or not listed, without starting the server.</p>
-<h2><span class="num">8</span>Dry run</h2>
+<h2 id="dry-run"><span class="num">8</span>Dry run</h2>
 <div class="rule"></div>
 <p>A native dry run whose <code>auth.db</code> is absent starts nothing and reports the plan against an empty database. It prints the binary calls with the <code>NTFY_CONFIG_FILE</code> value and never writes the token file.</p>
-<h2><span class="num">9</span>Boundaries</h2>
+<h2 id="boundaries"><span class="num">9</span>Boundaries</h2>
 <div class="rule"></div>
 <ul>
 <li><code>auth.db</code> is never edited on the host, and no second server is started on the cache volume.</li>
@@ -433,7 +435,7 @@ ntfy token add --label=&lt;label&gt; &lt;user&gt;</code></pre>
 <li>Rotation, expiry, and revocation stay in <code>tools\rotate-token.ps1</code>, which rotates the configured user (phone in the shipped config) since 0.14.0. It reads <code>container</code> or <code>native</code> from <code>ntfy-auth.json</code>: a container runs the CLI through <code>docker exec</code>, a native root runs the pinned binary with <code>NTFY_CONFIG_FILE</code>. The native remove passes the token as an argument because that CLI has no stdin form; the container path keeps it off the host command line. A native root must have started once so <code>server.yml</code> and <code>auth.db</code> exist.</li>
 <li>The relay stays the only publisher; this tool writes auth state and the token file, nothing else.</li>
 </ul>
-<h2><span class="num">10</span>Tests</h2>
+<h2 id="tests"><span class="num">10</span>Tests</h2>
 <div class="rule"></div>
 <p>The crate tests use a fake <code>CommandRunner</code> and a fake server bootstrap, so they run no docker and no ntfy; the CI container job builds and runs the image separately. The suite covers config parsing and every rejected malformed config, exactly one backend, native path resolution, a first apply that creates all three, a second apply with no mutating command, a kept token file, a restored missing file, a replaced stale file, dry run, status in each token state, a command failure, missing token output, an unwritable file, <code>0600</code> on Unix, the CLI table parsers, the password format, the native binary and <code>NTFY_CONFIG_FILE</code> calls, the native bootstrap start and guard drop, and a native dry run and status that start nothing. The server module covers the <code>auth-file</code> line in single quotes, double quotes, bare and escaped, a relative path, a missing key, missing binary and config, and a real one-shot start on Unix.</p>
   </main>

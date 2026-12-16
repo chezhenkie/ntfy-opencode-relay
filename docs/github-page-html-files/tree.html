@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,7 +322,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>9. Directory tree</h1>
+    <h1 id="9-directory-tree">9. Directory tree</h1>
   </header>
   <main>
 <pre><code>ntfy-proj\
@@ -484,6 +486,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
       12-control-path.md              loopback endpoint, topic edits, stop, ntfy-admin
       13-network-vpn-switching.md     no-entanglement standard: profiles, direct and proxy, no elevation
       14-security-firewall.md         host firewall and security boundary
+      15-traffic-hashing.md          traffic-integrity hashing: BLAKE3 value, JSON bodyHash carriers, vectors, open items
   container\
     Dockerfile                    alpine 3.24.4, non-root, baked server.yml, fetch stage for ntfy
     server.yml                    container config; base-url and behind-proxy come from ntfy-deploy
@@ -513,7 +516,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   logs\                           local logs, gitignored
   temp\                           local scratch, gitignored
   rust\target\                    Rust build output, gitignored</code></pre>
-<h2><span class="num">1</span>9.1 Crate boundaries</h2>
+<h2 id="91-crate-boundaries"><span class="num">1</span>9.1 Crate boundaries</h2>
 <div class="rule"></div>
 <p>The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: <code>inbound</code>, <code>opencode</code>, and <code>ntfy</code> depend on <code>core</code>; <code>native</code> is standalone; <code>app</code> depends on all of them. Only <code>app</code> and <code>outbound</code> name a concrete harness; <code>outbound</code> is the documented exception noted below.</p>
 <ul>

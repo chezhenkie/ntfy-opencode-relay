@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,12 +322,12 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Startup, stop and restart</h1>
+    <h1 id="startup-stop-and-restart">Startup, stop and restart</h1>
   </header>
   <main>
 <p>The stack is three layers: the host services and route, the ntfy server, and the relay. Check them in that order, because a failure in one hides the next. Commands run at the repository root in PowerShell 5.1 on Windows; Ubuntu commands are at the end.</p>
 <p>A fresh root is native: the installer writes the bootstrap <code>native\data\server.yml</code>, the relay owns ntfy as a child, replaces that file with the active base URL, starts it on <code>127.0.0.1:8811</code> and runs the front on <code>[::1]:8810</code> on Windows or <code>127.0.0.1:8810</code> on Linux. A direct profile adds the interface listener; a proxy profile leaves the forwarder to the VPN client. There is no container step. The <code>docker</code> commands below describe a container root, which is proxy-only and keeps its config until <code>ntfy-deploy install --migrate-native</code> moves it.</p>
-<h2><span class="num">1</span>Check everything</h2>
+<h2 id="check-everything"><span class="num">1</span>Check everything</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-relay.exe&quot; status</code></pre>
 <p>The report is read-only: the config, lock, state, and last log line, then twelve rows: <code>docker-binary</code>, <code>docker-daemon</code>, <code>container-present</code>, <code>container-health</code>, <code>native</code>, <code>front</code>, <code>edge</code>, <code>forwarder</code>, <code>relay-root-clean</code>, <code>https-health</code>, <code>elevated</code>, and <code>acl</code>, each PASS, FAIL, or SKIP. Once the config loads, it starts and repairs nothing and exits 0 as a report, so a FAIL line names the fault; an unreadable config exits 1 before any row prints. The start or repair step is the logon task, or <code>ntfy-deploy install</code> from a release folder. On a native root the four container rows read <code>SKIP &lt;row&gt; native shape</code>, <code>native</code> names the pinned binary and its idle window, and <code>front</code> connects to the loopback listener. <code>edge</code> reads the active direct profile, resolves its interface, and connects to the address on the profile port; it reads <code>SKIP &lt;id&gt; proxy</code> for a proxy profile. <code>forwarder</code> connects to a proxy profile&#39;s public name; it reads <code>SKIP direct profile</code> for a direct profile. <code>https-health</code> against a front that is holding ntfy asleep prints <code>PASS ... asleep</code>, not a fault; a sleeping front is the designed state and the subscription reconnects when a publish wakes the sleeping child.</p>
@@ -333,7 +335,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
 <p>Expected output names the active profile and URL, then the platform and backend; a direct native profile adds the interface and its addresses, and a proxy profile adds the forwarder. The health line follows (<code>health: 200</code>, or <code>health: 503 (asleep)</code> on a native front), then <code>listener:</code> lines and <code>status: ok</code>. Exit 3 means the active profile is not healthy: the interface has no current address, the listener does not answer, the forwarder does not accept a connection, or the application health is not a valid body. Exit 2 means the deploy record is invalid. Exit 4 means a platform command failed.</p>
 <p><code>ntfy-deploy status</code> resolves the active direct interface and probes each current address on the profile port; it opens a TCP connection to the proxy URL for a forwarder check. It runs no docker command on a native root and no netsh on any root. The relay&#39;s own health row uses <code>front.listen</code> when configured, else <code>ntfy.server</code>; both are loopback in the shipped config, and <code>NTFY_HEALTH_URL</code> overrides the URL for the relay status report. Either check proves the server answers, not that the phone route works from the phone. Check the route by name with <code>curl.exe -sS https://&lt;private-dns-name&gt;/v1/health</code>.</p>
-<h2><span class="num">2</span>Check one layer</h2>
+<h2 id="check-one-layer"><span class="num">2</span>Check one layer</h2>
 <div class="rule"></div>
 <table><thead><tr><th>layer</th><th>check</th><th>expected</th></tr></thead><tbody>
 <tr><td>private network</td><td><code>Get-Service Tailscale</code></td><td><code>Running</code></td></tr>
@@ -348,7 +350,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </tbody></table>
 <p><code>ntfy-relay status</code> proves the process and the lock, not the subscription; <code>ntfy-admin status</code> proves the control endpoint and shows the live topic set; the last relay log line covers the subscription. The status rows are a read-only report: once the config loads they start and repair nothing and exit 0, so a FAIL line names the fault; an unreadable config exits 1. The lock file sits beside the state file under the install root (default <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.lock</code>), and its <code>pid</code> must match a running <code>ntfy-relay.exe run</code>. <code>run</code> exits 0 on a clean stop and 4 when the lock names a live relay, which it logs as <code>relay already running with pid &lt;pid&gt;</code>; a startup failure exits 1 and a bad command exits 2. <code>ensure</code> prints <code>running pid=&lt;pid&gt;</code> and exits 0 instead of starting a second relay.</p>
 <p>The route examples use a proxy profile and Tailscale Serve. For a direct profile, check the interface address and the <code>listener:</code> line from <code>ntfy-deploy status</code>; see <a href="switching-networks-user-manual.html">switching networks</a>.</p>
-<h2><span class="num">3</span>Start</h2>
+<h2 id="start"><span class="num">3</span>Start</h2>
 <div class="rule"></div>
 <p>At logon Windows runs the <code>ntfy-relay-startup</code> task, which runs <code>ensure</code> for the relay and starts no Docker process; no console window opens. On a native root the relay starts its ntfy child and binds the active direct interface within a second, so the phone path returns with the relay. That start is separate from a wake: after the idle stop, a phone write wakes the child, while <code>ensure</code> starts the relay, which starts the front and the child with it. The first direct bind on Windows may raise the OS firewall prompt; Allow writes a wide program rule and Cancel writes a block rule that stops the phone, so the project writes neither.</p>
 <p>The tightest rule, or no rule at all, is covered in <a href="firewall.html">Firewall and the relay</a>. On a container root no task starts the Docker daemon or the container: Docker Desktop (or the host Docker service) starts the daemon, and the daemon restores an <code>unless-stopped</code> container when it starts; <code>ntfy-deploy apply</code> recreates the container when it is absent. A container root is proxy-only with no front or edge: the VPN client&#39;s forwarder points at the Docker publish (<code>127.0.0.1:&lt;port&gt;:8080</code> on Linux; on Windows the publish form has no host IP and the host reaches it at <code>[::1]:&lt;port&gt;</code>). To start a container root by hand, in order:</p>
@@ -358,7 +360,7 @@ docker start ntfy                             # only after an explicit container
 <p><code>docker start ntfy</code> is for a container that was stopped on purpose. If the container is gone, <code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; apply</code> recreates it from the record&#39;s active <code>proxy</code> profile and the container block in <code>ntfy-deploy.json</code>. Do not use a bare <code>docker run</code> without <code>apply</code>&#39;s values: the image bakes no base URL, so push and attachment links are wrong unless <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code> are passed with the platform publish form. Use <code>apply</code>, or compose with those values.</p>
 <p><code>ensure</code> is idempotent. It prints <code>running pid=&lt;n&gt;</code> and exits 0 when the lock names a live, subscribed relay; <code>starting pid=&lt;n&gt;</code> when the relay is alive but still waiting for its token; <code>disabled</code> when the config sets <code>enabled: false</code>, after it stops a live relay. Otherwise it starts the binary detached, prints <code>started pid=&lt;n&gt;</code> when the lock appears, and exits 1 with a FAIL line in <code>logs\relay-ensure.log</code> when the child dies first or the lock does not appear within 60 s. The logon task runs this subcommand once per logon. Do not start a second relay by hand: the lock rejects it with exit 4, and separate state files would give every phone message two handlers.</p>
 <p>The Tailscale service is Automatic and needs no manual start. <code>Start-Service Tailscale</code> is the recovery step, and it needs an elevated shell.</p>
-<h2><span class="num">4</span>Project topics</h2>
+<h2 id="project-topics"><span class="num">4</span>Project topics</h2>
 <div class="rule"></div>
 <p>The topic is the project folder name. The relay serves every OpenCode project under each folder in <code>projectRoots</code>, so one parent folder covers every project below it. The list is local: it sits in <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay.json</code> and the relay writes it, so no path is compiled into the binary. A parent entry looks like this:</p>
 <pre><code class="language-json">&quot;projectRoots&quot;: [&quot;C:\\projects&quot;]</code></pre>
@@ -368,7 +370,7 @@ docker start ntfy                             # only after an explicit container
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-admin.exe&quot; remove C:\work</code></pre>
 <p>A new project under an existing root needs no host edit. Open it once so OpenCode registers the folder; the relay discovers it within 60 seconds, resubscribes, and the phone can subscribe to the folder name. A hand edit of <code>projectRoots</code> still works for recovery, but it needs a relay restart.</p>
 <p>Every project under the root gets a topic and its turns are published there, whether or not the phone follows it; the phone shows only its subscriptions. A project outside every root is silent in both directions, and the log shows <code>outbound skipped session ...: project is outside projectRoots</code>. The live topic set is <code>ntfy-admin topics</code> or the <code>topics now</code> line in the relay log; the <code>topics=</code> field in <code>status</code> counts routing state, not the subscription.</p>
-<h2><span class="num">5</span>Stop</h2>
+<h2 id="stop"><span class="num">5</span>Stop</h2>
 <div class="rule"></div>
 <p>Stop in reverse order: relay, then container. The Docker daemon is a host service and stays up.</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-admin.exe&quot; stop
@@ -376,13 +378,13 @@ docker start ntfy                             # only after an explicit container
 docker stop ntfy</code></pre>
 <p><code>ntfy-admin stop</code> posts to the control endpoint. The daemon finishes the current message, drops the queue with one log line, joins the outbound and SSE tasks with a 5 s grace and a 6 s bound per task, and removes the lock and the endpoint file; the CLI waits up to 15 s for the pid and reports <code>still running</code> otherwise. A force stop is immediate and leaves the lock file behind; the next start replaces a readable dead pid once. A message in flight can be lost or repeated: restart within the 60-minute replay window. The Windows binary is windowless, so a foreground run receives no Ctrl+C. If the endpoint does not answer, the fallback on Windows is <code>Stop-Process -Id &lt;pid&gt; -Force</code>, which sends no signal; on Linux <code>kill &lt;pid&gt;</code> sends SIGTERM and follows the same clean stop path.</p>
 <p><code>docker stop ntfy</code> stops only the server; the relay keeps running and retries. Stop the relay first, so it does not retry against a stopped server. Stopping the private network client takes the phone route down as well; the direct edge reports the interface absent and rebinds when it returns. <code>Stop-Service Tailscale</code> needs an elevated shell.</p>
-<h2><span class="num">6</span>Managed installs</h2>
+<h2 id="managed-installs"><span class="num">6</span>Managed installs</h2>
 <div class="rule"></div>
 <p>A managed root is supported. <code>ntfy-deploy install --no-autostart</code> removes the startup task or unit, writes <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-managed.json</code> with <code>{&quot;version&quot;:1,&quot;mode&quot;:&quot;managed&quot;}</code>, stops a live relay and does not start one; <code>ntfy-relay ensure</code> then prints <code>managed</code> and starts nothing. The manager runs <code>ntfy-relay.exe run</code> itself and stops it with <code>ntfy-admin stop</code> plus a 15-second grace. Plain <code>install</code> deletes the marker and restores the one startup entry, so the commands above stay the current path.</p>
-<h2><span class="num">7</span>Restart</h2>
+<h2 id="restart"><span class="num">7</span>Restart</h2>
 <div class="rule"></div>
 <p>On a container root, restart a hung server with <code>docker restart ntfy</code>; a config or image change needs <code>&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; apply</code>, which recreates the container. A new relay binary or config needs <code>ntfy-admin stop</code> followed by <code>ntfy-relay.exe ensure</code>, or a re-run of <code>ntfy-deploy install</code> from the release folder. A token rotation restarts the relay through <code>tools\rotate-token.ps1 -RestartRelay</code>. After a reboot the logon task starts the relay; a native root starts ntfy with it and binds the active direct interface, and a container root returns when the Docker daemon starts its <code>unless-stopped</code> container.</p>
-<h2><span class="num">8</span>Ubuntu</h2>
+<h2 id="ubuntu"><span class="num">8</span>Ubuntu</h2>
 <div class="rule"></div>
 <p>Native relay:</p>
 <pre><code class="language-bash">systemctl --user status ntfy-relay-startup --no-pager
@@ -396,7 +398,7 @@ docker stop ntfy
 docker logs --tail 50 ntfy</code></pre>
 <p><code>ntfy-deploy install</code> writes the systemd user unit on Linux: it places the four binaries and the pinned ntfy binary from the release&#39;s <code>native/</code> folder, writes <code>ntfy-relay-startup.service</code>, then enables it. The startup unit runs <code>ntfy-relay ensure</code>; a native edge binds the active direct interface without a firewall rule, a container returns through <code>unless-stopped</code> when the Docker daemon starts, and <code>apply</code> stays a deploy step. The Windows task does not apply. <code>ntfy-deploy status</code> and <code>ntfy-admin status|topics|stop</code> work on both platforms.</p>
 <p>Alpine and any other host without systemd take the same install with the unit step skipped. The report carries <code>unit: skipped, no systemd (systemctl not found)</code> and <code>warning: no autostart, run ntfy-relay ensure after each boot</code>, the relay still starts, and the last line reads <code>result: installed, without autostart</code>. A host whose <code>systemctl</code> answers but whose user manager is not running takes the same path and reports <code>unit: skipped, no systemd user session (systemctl --user show-environment failed)</code>. The relay on such a host does not come back by itself after a reboot. The token comes from the host that runs the server: <code>ntfy-auth</code> drives <code>docker exec</code> on a container host, or the pinned native binary with <code>NTFY_CONFIG_FILE</code> on a native root.</p>
-<h2><span class="num">9</span>Logs</h2>
+<h2 id="logs"><span class="num">9</span>Logs</h2>
 <div class="rule"></div>
 <table><thead><tr><th>file</th><th>holds</th></tr></thead><tbody>
 <tr><td><code>&lt;root&gt;\logs\relay-ensure.log</code></td><td>one line per start or failed start through <code>ensure</code></td></tr>

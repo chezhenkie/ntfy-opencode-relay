@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,12 +322,12 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Phone Continuation Spec</h1>
+    <h1 id="phone-continuation-spec">Phone Continuation Spec</h1>
   </header>
   <main>
 <p>Status: phases 1 to 4 implemented and verified. Phase 4 close-out included the detached startup wrapper, the reboot and host-resume tests, and the startup check; the wrapper was removed in the current cleanup. Control and inbox retention were added after phase 4. The live path is the Rust daemon; the Node relay was deleted in 0.8.0. The plugin sections below are historical: the patched publisher plugin was deleted in 0.7.0. Path note: since 0.10.0 the relay reads its config, tokens, state, asks, and journal from the install root, <code>%LOCALAPPDATA%\ntfy-relay\</code> on Windows; the paths in the bodies below record the earlier layout. Routing note: since 0.11.0 there is no pin. Section 6.7 and the command table carry the current rule: a one-shot target, a 10-minute continuity hint, then the newest activity from <code>time.viewed</code> and <code>time.updated</code>. Auth note: since 0.14.0 there is one principal, one wildcard row, and one token file, created by <code>ntfy-auth</code>. See <code>10-deploy-mode.md</code> and <code>11-auth-bootstrap.md</code>.</p>
 <p>Goal: use the phone as a second client for an existing OpenCode session. The phone reads assistant text and files and sends text and files back into the same session, over one ntfy topic per project.</p>
-<h2><span class="num">1</span>1. Locked decisions</h2>
+<h2 id="1-locked-decisions"><span class="num">1</span>1. Locked decisions</h2>
 <div class="rule"></div>
 <ul>
 <li>One topic per project. The topic is the project folder name exactly. No prefix, no slug, no hash, no random suffix. Folder names must match <code>[-_A-Za-z0-9]{1,64}</code>; other names are skipped with a warning.</li>
@@ -339,7 +341,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Outgoing turn, file, permission and question text is link-safe. The phone client linkifies any domain-shaped token, so a file name such as <code>readme.md</code> opened the <code>.md</code> country domain and a scam site. Only allowlisted top-level domains stay linkable; every other domain-shaped token is defanged to <code>readme[.]md</code>. This is a security rule.</li>
 <li>Portable code only. No hardcoded user paths, drive letters, OS names, or machine names. Local scope comes from configuration.</li>
 </ul>
-<h2><span class="num">2</span>2. Components</h2>
+<h2 id="2-components"><span class="num">2</span>2. Components</h2>
 <div class="rule"></div>
 <pre><code>OpenCode server  &lt;--HTTP--&gt;  ntfy-relay (Rust app: inbound and outbound tasks)
                                    |
@@ -354,7 +356,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Phone app</td><td>Android</td><td>Subscribe to project topics, read pushes, publish text and files</td></tr>
 </tbody></table>
 <p>The split follows from how plugins run. A plugin runs per loaded location, so an inbound listener there would duplicate prompts with two locations open and die when a location unloads. The relay is exactly one process, independent of which locations are open; the Rust daemon runs both directions as two supervised tasks.</p>
-<h2><span class="num">3</span>3. Topic contract</h2>
+<h2 id="3-topic-contract"><span class="num">3</span>3. Topic contract</h2>
 <div class="rule"></div>
 <p>Input is the project canonical path: the <code>canonical</code> field from <code>GET /api/project</code>.</p>
 <p>Algorithm:</p>
@@ -373,7 +375,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>C:\Users\me\ocdev\My App</code></td><td>rejected, not a valid ntfy topic</td></tr>
 </tbody></table>
 <p>Topic names are case-sensitive in ntfy. A folder rename changes the topic. Messages on the old topic stay until cache expiry.</p>
-<h2><span class="num">4</span>4. Auth and ACL</h2>
+<h2 id="4-auth-and-acl"><span class="num">4</span>4. Auth and ACL</h2>
 <div class="rule"></div>
 <p>Users:</p>
 <ul>
@@ -392,10 +394,10 @@ docker exec ntfy ntfy token add --label=owner phone</code></pre>
 <li>Anonymous publish and subscribe return 403.</li>
 <li>No other principal exists.</li>
 </ul>
-<h2><span class="num">5</span>5. Outbound contract</h2>
+<h2 id="5-outbound-contract"><span class="num">5</span>5. Outbound contract</h2>
 <div class="rule"></div>
 <p>The contract below ran in <code>opencode-ntfy-with-questions@0.2.1</code> with patches 1 to 3 plus the four patches recorded here. Since 0.7.0 the plugin is gone and <code>rust\crates\outbound</code> implements it; the text stays as the behavior record.</p>
-<h3>5.1 Per-project topic</h3>
+<h3 id="51-per-project-topic">5.1 Per-project topic</h3>
 <ul>
 <li>Derive the topic from <code>ctx.location.project.canonical</code>.</li>
 <li>Use the project folder name unchanged as the topic.</li>
@@ -404,7 +406,7 @@ docker exec ntfy ntfy token add --label=owner phone</code></pre>
 <li>Every published message gets tag <code>oc-out</code>.</li>
 <li>Keep subagent suppression.</li>
 </ul>
-<h3>5.2 Turn text</h3>
+<h3 id="52-turn-text">5.2 Turn text</h3>
 <p>Events:</p>
 <ul>
 <li><code>session.execution.started</code>: reset the text buffer for the session, mark the turn window.</li>
@@ -423,26 +425,32 @@ docker exec ntfy ntfy token add --label=owner phone</code></pre>
 <p>Fields:</p>
 <ul>
 <li>Inline: title <code>&lt;project&gt;</code>, body the assembled text, priority default, tags <code>oc-out</code>.</li>
-<li>Long: if UTF-8 length exceeds 3400 bytes, publish one PUT:</li>
+<li>Long: if UTF-8 length exceeds 3400 bytes, publish one PUT:
+<ul>
 <li>File body: full text as UTF-8.</li>
 <li><code>Filename</code>: <code>turn-&lt;session-short&gt;-&lt;unix&gt;.md</code>.</li>
 <li><code>Message</code>: first 500 characters plus <code>Full response attached.</code></li>
 <li><code>Title</code>: <code>&lt;project&gt;</code>.</li>
 <li>Tags: <code>oc-out</code>.</li>
+</ul>
+</li>
 <li>The attachment carries the buffered text up to the 2 MB turn cap; only the part that crosses the cap is truncated and marked, and nothing else is cut.</li>
 </ul>
-<h3>5.3 Files</h3>
+<h3 id="53-files">5.3 Files</h3>
 <p>Auto-attach:</p>
 <ul>
 <li>Subscribe to <code>filesystem.changed</code> events.</li>
 <li>Collect events with <code>event: add</code> inside the current turn window for the session location, and extend the set at terminal with the birthtime scan of the project folder.</li>
-<li>At terminal, filter:</li>
+<li>At terminal, filter:
+<ul>
 <li>File exists and is a regular file.</li>
 <li>Resolved path is inside the project canonical.</li>
 <li>Extension is in the allowlist.</li>
 <li>No excluded directory segment.</li>
 <li>Size at most the configured per-file cap: default 10 MB, accepted range 1 to 20 MB.</li>
 <li>At most the configured files and total bytes per turn: defaults 8 files and 30 MB, accepted range 1 to 16 files and 1 to 40 MB, with the total at least the per-file cap.</li>
+</ul>
+</li>
 <li>Deduplicate by resolved path. Sort by modification time, then path.</li>
 <li>Publish one message per file with a PUT, tags <code>oc-out,oc-attach</code>, priority low, title <code>&lt;project&gt; - &lt;filename&gt;</code>, message <code>&lt;bytes&gt; bytes</code>.</li>
 <li>If files were skipped by caps, publish one summary line at min priority. Do not list every excluded source file.</li>
@@ -468,7 +476,7 @@ zip 7z tar gz</code></pre>
 <li>Return a short success or failure string to the model. Never throw.</li>
 </ul>
 <p>Existing permission, question, and error notifications retarget to the project topic and keep their current behavior.</p>
-<h3>5.4 Link safety</h3>
+<h3 id="54-link-safety">5.4 Link safety</h3>
 <p>The phone client linkifies any token that looks like a domain. <code>.md</code> is Moldova&#39;s top-level domain, so <code>readme.md</code> in a turn push opened a scam site in the browser. Extensions must never be read as links.</p>
 <ul>
 <li>Every outgoing turn text body, file title, file message, permission ask, and question form passes through <code>core::link_safe</code>. The same filter covers relay acks and relay error pushes.</li>
@@ -478,7 +486,7 @@ zip 7z tar gz</code></pre>
 <li>The long-text attachment keeps the raw turn text, so attachment content is never rewritten.</li>
 <li>The Rust table is generated from <code>tools\link-safety\tlds.txt</code>; <code>npm run tlds</code> fails when it drifts. The Node copy was deleted with the relay in 0.8.0.</li>
 </ul>
-<h3>5.5 Plugin configuration (historical)</h3>
+<h3 id="55-plugin-configuration-historical">5.5 Plugin configuration (historical)</h3>
 <p>This section records the plugin that was deleted in 0.7.0. Nothing reads these files and no install step needs them; outbound is the Rust task.</p>
 <p>Add to <code>~/.config/opencode/notification-ntfy-with-questions.json</code>:</p>
 <pre><code class="language-json">{
@@ -493,9 +501,9 @@ zip 7z tar gz</code></pre>
   &quot;tools&quot;: { &quot;sendFile&quot;: true }
 }</code></pre>
 <p>Change <code>ntfy.token</code> to <code>{file:~/.config/opencode/ntfy-token.txt}</code>.</p>
-<h2><span class="num">6</span>6. Inbound relay</h2>
+<h2 id="6-inbound-relay"><span class="num">6</span>6. Inbound relay</h2>
 <div class="rule"></div>
-<h3>6.1 Process</h3>
+<h3 id="61-process">6.1 Process</h3>
 <ul>
 <li>Process <code>ntfy-relay run</code>, built from <code>rust\crates\app</code>. The Node relay this section originally specified was deleted in 0.8.0.</li>
 <li>Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with <code>create_new(true)</code>. On <code>EEXIST</code> the relay reads the owner: a live PID that runs the relay image exits with code 4 after <code>relay already running with pid &lt;n&gt;</code>, an unreadable lock fails closed, and a readable lock with a dead PID or a live PID that does not run the relay image is removed before one retry.</li>
@@ -506,7 +514,7 @@ zip 7z tar gz</code></pre>
 <li>A state file that is oversized, not UTF-8, invalid JSON, or another version is renamed to <code>.corrupt-&lt;ms&gt;</code> and the relay starts with empty state instead of crash-looping; another read error fails the start instead.</li>
 <li>Network errors never exit. Reconnect with exponential backoff, 1 second to 60 seconds, jitter. Reset the backoff only after a connection stayed up for 60 seconds, and time out the response headers after 30 seconds.</li>
 </ul>
-<h3>6.2 Configuration</h3>
+<h3 id="62-configuration">6.2 Configuration</h3>
 <p><code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay.json</code>, no secrets committed. Relative paths resolve inside the install root (spec <code>10</code>); the live config names the token, log, and state there.</p>
 <pre><code class="language-json">{
   &quot;enabled&quot;: true,
@@ -540,7 +548,7 @@ zip 7z tar gz</code></pre>
 <li>Bounded values reject the config at load when out of range or not integers: <code>replayWindowMinutes</code> 1 to 10080, <code>maxMessageBytes</code> 1 to 1048576, <code>opencode.timeoutMs</code> 1 to 600000, <code>files.maxFileBytes</code> 1 to 16777216, <code>logging.heartbeatMinutes</code> 1 to 1440, <code>front.wakeTimeoutMs</code> 1000 to 120000, and <code>ntfy.native.idleMinutes</code> 0 to 1440.</li>
 <li><code>outbound</code> defaults: <code>enabled</code> false in the loader (an installer-written config sets true), all four events on, subagent suppression on for both, <code>permissionNotificationDelayMs</code> 15000 (0 to 300000), <code>turnText</code> inline 3400 bytes (1 to 4096) with prefix <code>turn</code>, and <code>autoAttach</code> on with the 5.5 extension list, at most 8 files (1 to 16), 10485760 bytes per file (1 to 20971520) and 31457280 per turn (the per-file cap to 41943040). Unknown keys at the top level and inside <code>ntfy</code>, <code>opencode</code>, <code>adapter</code>, <code>adapter.model</code>, <code>routing</code>, <code>files</code> and <code>logging</code> are ignored with one startup warning naming them; unknown keys inside <code>ntfy.native</code>, <code>front</code>, <code>outbound.events</code>, <code>outbound.suppressSubagents</code> and <code>outbound.turnText</code> reject the config. Other keys inside <code>outbound</code> and <code>outbound.autoAttach</code> are ignored without a warning.</li>
 </ul>
-<h3>6.2.1 Native backend and front</h3>
+<h3 id="621-native-backend-and-front">6.2.1 Native backend and front</h3>
 <p>Both blocks are opt-in; an install that omits them keeps an external ntfy.</p>
 <pre><code class="language-json">&quot;ntfy&quot;: {
   &quot;server&quot;: &quot;http://127.0.0.1:8811&quot;,
@@ -548,8 +556,11 @@ zip 7z tar gz</code></pre>
 },
 &quot;front&quot;: { &quot;listen&quot;: &quot;[::1]:8810&quot;, &quot;wakeTimeoutMs&quot;: 20000 }</code></pre>
 <ul>
-<li><code>ntfy.native</code> makes the relay the owner of the ntfy process. It requires <code>ntfy.server</code> on a loopback <code>http</code> address; that address is the child&#39;s listen. <code>binary</code> defaults to <code>native/ntfy.exe</code> on Windows and <code>native/ntfy</code> elsewhere, <code>dataDir</code> to <code>native/data</code>, and <code>idleMinutes</code> to 35 with 0 for never. Relative paths resolve against the config file.</li>
+<li><code>ntfy.native</code> makes the relay the owner of the ntfy process. It requires <code>ntfy.server</code> on a loopback <code>http</code> address; that address is the child&#39;s listen. <code>binary</code> defaults to <code>native/ntfy.exe</code> on Windows and <code>native/ntfy</code> elsewhere, <code>dataDir</code> to <code>native/data</code>, and <code>idleMinutes</code> to 35 with 0 for never. Relative paths resolve against the config file.
+<ul>
 <li>At start the relay writes <code>&lt;dataDir&gt;/server.yml</code>: the loopback listen, cache and auth database under <code>dataDir</code>, deny-all auth, no signup, the loopback visitor exemption, and, when the active profile yields a base URL (a proxy URL or a direct interface address), <code>base-url</code> plus <code>attachment-cache-dir</code> under <code>dataDir/attachments</code> with the 1G total and 40M per-file limits. ntfy serves no attachments without a base URL, so a root with no record starts without them. A profile or address change re-renders the file and restarts only the child. That is the native root.</li>
+</ul>
+</li>
 </ul>
 <p>On a container root the image bakes no <code>base-url</code> and no <code>behind-proxy</code>: deploy recreates the container with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY=true</code> at creation, the native root hardcodes <code>behind-proxy: false</code> because its front forwards bytes and adds no header, and a mode switch never rebuilds the image.</p>
 <ul>
@@ -559,7 +570,7 @@ zip 7z tar gz</code></pre>
 <li>A wake is a demand start of the stopped ntfy child while the relay runs. It is not a relay start: the relay, front, lock and token are already up, and a write through the front is held until health. Only the relay&#39;s publisher and the front can wake the child; the SSE reader never does, so a subscription reconnect while asleep is refused and retried.</li>
 <li>The relay starts the child when the relay starts. The child stops after <code>idleMinutes</code> with no forwarded request and no publish, and a later wake starts it again; an open tunnel holds the clock at zero and the window starts when the last tunnel closes. The child stops with the relay.</li>
 </ul>
-<h3>6.3 Project discovery</h3>
+<h3 id="63-project-discovery">6.3 Project discovery</h3>
 <ul>
 <li>Every 60 seconds and at startup, call <code>GET /api/project</code> over HTTP.</li>
 <li>Keep projects whose canonical is inside a configured root.</li>
@@ -572,7 +583,7 @@ zip 7z tar gz</code></pre>
 <li>Close and reopen the subscription only when the subscribed topic set changes.</li>
 <li>Keep at most 150 topics: above that, subscribe to the 150 with the newest <code>lastActivity</code> and log each skipped topic.</li>
 </ul>
-<h3>6.4 Subscription</h3>
+<h3 id="64-subscription">6.4 Subscription</h3>
 <ul>
 <li>One multi-topic SSE connection: <code>GET &lt;server&gt;/&lt;topic1&gt;,&lt;topic2&gt;/sse?since=&lt;unix&gt;</code>.</li>
 <li>Header <code>Authorization: Bearer &lt;token&gt;</code>.</li>
@@ -582,7 +593,7 @@ zip 7z tar gz</code></pre>
 <li>The Rust path drops and resubscribes after 90 seconds with no bytes; the ntfy keepalive is 45 seconds.</li>
 <li>Parse SSE <code>data:</code> lines into JSON. Ignore <code>open</code>, <code>keepalive</code>, and non-message events.</li>
 </ul>
-<h3>6.5 Message filter</h3>
+<h3 id="65-message-filter">6.5 Message filter</h3>
 <p>Accept only when all are true:</p>
 <ul>
 <li><code>event</code> is <code>message</code>.</li>
@@ -596,7 +607,7 @@ zip 7z tar gz</code></pre>
 <li>Message ID is non-empty and has not been processed.</li>
 </ul>
 <p>Reject silently with a debug log line. Keep a bounded processed set of the last 500 IDs per topic. The replay cursor (<code>lastProcessed</code>) and the processed id are recorded once the message is accepted, before control or prompt delivery; a queue drop never moves the cursor, so a dropped message can be replayed.</p>
-<h3>6.6 State</h3>
+<h3 id="66-state">6.6 State</h3>
 <p><code>~/.local/state/opencode/ntfy-relay-state.json</code>, now <code>%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.json</code>:</p>
 <pre><code class="language-json">{
   &quot;version&quot;: 1,
@@ -611,7 +622,7 @@ zip 7z tar gz</code></pre>
 <li>Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512. Target rows are trimmed on write, so the target map cannot grow past the cap between reads; topic rows are trimmed when the state file is loaded, so the topic map can grow past the cap in memory between loads. A temporarily missing project must not replay its messages.</li>
 <li>A state file that is oversized, not UTF-8, invalid JSON, or another version is quarantined as <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> (a second fault in the same millisecond adds <code>-&lt;n&gt;</code>) and the relay starts empty; another read error fails the start instead. Backups older than 7 days are removed at startup.</li>
 </ul>
-<h3>6.7 Session routing</h3>
+<h3 id="67-session-routing">6.7 Session routing</h3>
 <p>For each message:</p>
 <ol>
 <li>Resolve project IDs for the topic.</li>
@@ -627,7 +638,7 @@ zip 7z tar gz</code></pre>
 <p>Default use needs no command, and no stored target can outlive the desktop&#39;s newer activity. <code>/to</code> lists five numbered titles; <code>/sessions</code> lists five by default, and <code>/sessions &lt;count&gt;</code> lists up to twenty. A number or title fragment sets the one-shot target. Hints are per topic.</p>
 <p>A new session is created only by <code>/new [title]</code>, which targets it; free text never creates one. <code>/new</code> needs <code>adapter.agent</code> and <code>adapter.model</code> in the config.</p>
 <p>The selected session title is used in acks and titles. Fall back to the first 8 characters of the ID.</p>
-<h3>6.8 Prompt delivery</h3>
+<h3 id="68-prompt-delivery">6.8 Prompt delivery</h3>
 <ul>
 <li>Default: <code>POST /api/session/&lt;id&gt;/prompt</code> with <code>{&quot;text&quot;: &quot;...&quot;, &quot;delivery&quot;: &quot;queue&quot;}</code>.</li>
 <li><code>/steer &lt;text&gt;</code>: same call with <code>delivery: &quot;steer&quot;</code>.</li>
@@ -645,7 +656,7 @@ zip 7z tar gz</code></pre>
 </ul>
 <p>Verified 2026-11-08 on Windows: an absolute path in <code>files[].uri</code> is rejected with HTTP 400; <code>file:///C:/...</code> is accepted and the prompt is queued. The relay always sends <code>file://</code> URIs. Recorded in <code>docs/operations.md</code> and the handoff.</p>
 <p>Observed 2026-11-08: the prompt renderer shows the attachment path itself, so the appended <code>Attached file:</code> line appears twice in the session. Cosmetic only; keep the appended line as specified.</p>
-<h3>6.9 Inbound attachments</h3>
+<h3 id="69-inbound-attachments">6.9 Inbound attachments</h3>
 <ul>
 <li>Use <code>attachment.url</code>, <code>attachment.name</code>, <code>attachment.size</code>.</li>
 <li>Download without a token, over HTTPS except on a loopback host. Cap at the configured <code>files.maxFileBytes</code> (default 15 MiB; the loader accepts up to 16 MiB) and verify the size when present.</li>
@@ -658,7 +669,7 @@ zip 7z tar gz</code></pre>
 <li>Retention: prune <code>&lt;inboxDir&gt;</code> at startup and every 6 hours, deleting regular files whose name matches <code>^[0-9]{10}([0-9]{3})?-</code> and whose name epoch is older than 7 days (the modification time is the fallback). Seven days clears the 72-hour server cache and attachment expiry with room for a paused multi-day session. Skip symlinks, directories, and anything that does not match the name pattern. Log one line per run with roots, removed count, and bytes; a per-root failure is logged and does not stop the relay.</li>
 <li>The Rust inbound path also holds a 200 MB per-project byte budget. When a file arrives, the oldest matching <code>&lt;epoch&gt;-&lt;name&gt;</code> files are removed first; if the new file still does not fit, it publishes one error push and sends no prompt.</li>
 </ul>
-<h3>6.10 Permission replies</h3>
+<h3 id="610-permission-replies">6.10 Permission replies</h3>
 <ul>
 <li><code>/allow</code>: reply <code>{&quot;decision&quot;: &quot;once&quot;}</code>.</li>
 <li><code>/always</code>: reply <code>{&quot;decision&quot;: &quot;always&quot;}</code>.</li>
@@ -668,7 +679,7 @@ zip 7z tar gz</code></pre>
 <li>A desktop answer removes the record through <code>permission.replied</code>; a later phone reply reports that the ask was already answered.</li>
 <li>No pending request: publish an error push.</li>
 </ul>
-<h3>6.11 Commands</h3>
+<h3 id="611-commands">6.11 Commands</h3>
 <p>A command is a known name, matched case-insensitively after trim. Leading-slash text that is not a command or a desktop-only verb is delivered as a prompt, not swallowed. A desktop-only verb answers <code>unknown action; send /help for the list</code> and is never sent to the model.</p>
 <table><thead><tr><th>Command</th><th>Action</th></tr></thead><tbody>
 <tr><td><code>/help</code></td><td>List commands</td></tr>
@@ -690,7 +701,7 @@ zip 7z tar gz</code></pre>
 </tbody></table>
 <p><code>/usr/bin/env is missing</code> is a prompt. <code>/nope</code> is a prompt. A command without its required argument gets a usage ack, except <code>/answer</code>: with no text it cancels the newest live form with the built-in empty answer as its reason.</p>
 <p>These OpenCode desktop commands, with their aliases, answer the unknown-action ack: <code>/agent</code>, <code>/agents</code>, <code>/auth</code>, <code>/automation</code>, <code>/btw</code>, <code>/cd</code>, <code>/clear</code>, <code>/connect</code>, <code>/continue</code>, <code>/copy</code>, <code>/debug</code>, <code>/diff</code>, <code>/editor</code>, <code>/effort</code>, <code>/exit</code>, <code>/export</code>, <code>/fast</code>, <code>/find</code>, <code>/fork</code>, <code>/goal</code>, <code>/highlights</code>, <code>/init</code>, <code>/login</code>, <code>/mcp</code>, <code>/mcps</code>, <code>/model</code>, <code>/models</code>, <code>/open</code>, <code>/pair</code>, <code>/plugins</code>, <code>/project</code>, <code>/projects</code>, <code>/q</code>, <code>/quit</code>, <code>/redo</code>, <code>/reload</code>, <code>/rename</code>, <code>/restart</code>, <code>/resume</code>, <code>/review</code>, <code>/settings</code>, <code>/skills</code>, <code>/speed</code>, <code>/stats</code>, <code>/terminal</code>, <code>/themes</code>, <code>/thinking</code>, <code>/timeline</code>, <code>/undo</code>, <code>/update</code>, <code>/usage</code>, <code>/variants</code>, <code>/web</code>, and <code>/worktrees</code>. A user-defined command is not in the list and is delivered as a prompt.</p>
-<h2><span class="num">7</span>7. Message formats</h2>
+<h2 id="7-message-formats"><span class="num">7</span>7. Message formats</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Source</th><th>Tag</th><th>Priority</th><th>Title</th><th>Body</th></tr></thead><tbody>
 <tr><td>Turn text</td><td><code>oc-out</code></td><td>default</td><td><code>&lt;project&gt;</code></td><td>assistant text</td></tr>
@@ -708,7 +719,7 @@ zip 7z tar gz</code></pre>
 <tr><td>Relay error</td><td><code>oc-out</code></td><td>high</td><td><code>&lt;project&gt; - relay error</code></td><td>short failure</td></tr>
 </tbody></table>
 <p>The relay ignores every message with <code>oc-out</code>. That is the only direction marker. Phone messages never carry it.</p>
-<h2><span class="num">8</span>8. Portability rules</h2>
+<h2 id="8-portability-rules"><span class="num">8</span>8. Portability rules</h2>
 <div class="rule"></div>
 <ul>
 <li>No absolute paths in source. Paths come from the config, the install root, or the environment; no user name, drive letter, or machine name is compiled in.</li>
@@ -720,7 +731,7 @@ zip 7z tar gz</code></pre>
 <li>macOS is untested and unsupported. Case folding is Windows-only, so a case-insensitive macOS filesystem can fail containment.</li>
 <li>Tests run in CI on Linux and Windows; fixtures cover both path styles.</li>
 </ul>
-<h2><span class="num">9</span>9. Errors and limits</h2>
+<h2 id="9-errors-and-limits"><span class="num">9</span>9. Errors and limits</h2>
 <div class="rule"></div>
 <ul>
 <li>Relay log line per decision: accepted, filtered, routed, prompted, failed.</li>
@@ -730,7 +741,7 @@ zip 7z tar gz</code></pre>
 <li>Attachment expiry is 72 hours, capped by cache duration.</li>
 <li>The phone must be on the active profile&#39;s path: the VPN client connected for a VPN profile, the LAN for a direct LAN profile, or the private network for a proxy profile. The host must be awake. The relay cannot resume a sleeping host.</li>
 </ul>
-<h2><span class="num">10</span>10. Testing</h2>
+<h2 id="10-testing"><span class="num">10</span>10. Testing</h2>
 <div class="rule"></div>
 <p>Unit and integration tests run with <code>cargo test</code>. At the 0.7.11 gate the workspace ran 905 passed and 1 ignored on Linux, with 102 in <code>deploy</code>; per-crate counts drift as tests land, so the gate line in <code>CHANGELOG.md</code> carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.</p>
 <ul>
@@ -782,7 +793,7 @@ zip 7z tar gz</code></pre>
 <li>Deny-all auth preserved; private network only; no Google components.</li>
 <li>Portable code and config-driven roots.</li>
 </ul>
-<h2><span class="num">11</span>11. Rollout (completed)</h2>
+<h2 id="11-rollout-completed"><span class="num">11</span>11. Rollout (completed)</h2>
 <div class="rule"></div>
 <p>Phase 1, auth and relay text:</p>
 <ol>
@@ -817,7 +828,7 @@ zip 7z tar gz</code></pre>
 <li>Restore a previous <code>ntfy-relay.exe</code> build for the Rust path, or check out the last known good commit and rebuild. The deleted plugin and patch script are not restored.</li>
 <li>Auth changes are additive. A wiped token file is restored by <code>ntfy-auth apply</code>, and the phone token never changes, so the app stays as it is. Re-adding <code>system</code> and <code>admin</code> is not a rollback: it restores the dual-token model that was removed.</li>
 </ul>
-<h2><span class="num">12</span>12. Out of scope</h2>
+<h2 id="12-out-of-scope"><span class="num">12</span>12. Out of scope</h2>
 <div class="rule"></div>
 <ul>
 <li>Answering the question tool&#39;s multiple-choice prompts.</li>
@@ -826,7 +837,7 @@ zip 7z tar gz</code></pre>
 <li>Waking a sleeping host.</li>
 <li>Public exposure, a public tunnel, Google push, or PWA background delivery.</li>
 </ul>
-<h2><span class="num">13</span>13. Risks</h2>
+<h2 id="13-risks"><span class="num">13</span>13. Risks</h2>
 <div class="rule"></div>
 <ul>
 <li>The MCP registration, the event stream, and the session API can change with an OpenCode upgrade. Re-run the smoke suite and the live gates after one.</li>
@@ -838,7 +849,7 @@ zip 7z tar gz</code></pre>
 <li>A permission ask stalls the turn until answered. The phone commands are the mitigation.</li>
 <li>The host must be awake and online for any of this to run.</li>
 </ul>
-<h2><span class="num">14</span>14. Deliverables</h2>
+<h2 id="14-deliverables"><span class="num">14</span>14. Deliverables</h2>
 <div class="rule"></div>
 <pre><code>docs/specsheet/01-phone-continuation.md   this file
 rust/                             Rust workspace: core, ntfy, opencode, inbound, outbound, control, native, app, deploy, auth, admin

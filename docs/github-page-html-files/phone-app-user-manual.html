@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,11 +322,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>ntfy on Android - user manual</h1>
+    <h1 id="ntfy-on-android---user-manual">ntfy on Android - user manual</h1>
   </header>
   <main>
 <p>Phone-side manual for this relay. Host setup, tokens, and relay internals are in <a href="operations.html">operations.md</a>; this file covers only what happens on the phone.</p>
-<h2><span class="num">1</span>1. Install</h2>
+<h2 id="1-install"><span class="num">1</span>1. Install</h2>
 <div class="rule"></div>
 <ol>
 <li>Install <code>ntfy</code> from one of the two zero-Google sources: F-Droid (install https://f-droid.org, then ntfy from its repository), or the GitHub release APK <code>ntfy-&lt;version&gt;-fdroid-release.apk</code> from https://github.com/binwiederhier/ntfy-android/releases/latest. Do not use the Play Store build or the <code>play-release.apk</code> asset: both use Firebase, and this setup has no Google path.</li>
@@ -333,30 +335,31 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Set battery usage to Unrestricted: Settings -&gt; Apps -&gt; ntfy -&gt; Battery -&gt; Unrestricted.</li>
 <li>Keep the &quot;Subscription Service&quot; foreground notification. It is what keeps the socket alive when the app is closed. Long-press it and open settings if you want it hidden, but Android may then kill the connection.</li>
 </ol>
-<h2><span class="num">2</span>2. Add the server and topic</h2>
+<h2 id="2-add-the-server-and-topic"><span class="num">2</span>2. Add the server and topic</h2>
 <div class="rule"></div>
 <ol>
 <li>In ntfy, tap <code>+</code>, choose the topic name for the project, for example <code>ntfy-proj</code>. The name is the project folder name and the folder must sit under a relay root; with a parent root, no host change is needed. See <a href="startup.html#project-topics">startup</a>.</li>
 <li>Server URL: <code>https://ntfy.example.ts.net</code> (your own host name).</li>
-<li>Do not add a user. Authentication is a custom header:</li>
-</ol>
+<li>Do not add a user. Authentication is a custom header:
 <ul>
 <li>Settings -&gt; Advanced -&gt; Custom headers -&gt; add</li>
 <li>server URL: the same URL used in step 2</li>
 <li>name: <code>Authorization</code></li>
 <li>value: <code>Bearer &lt;token&gt;</code></li>
 </ul>
+</li>
+</ol>
 <p>If an <code>Authorization</code> entry for that URL already exists, open it and replace the value. The dialog refuses a second header with the same name and URL.</p>
 <ol>
 <li>Save, then open the subscription. Publish a short message to test. It should appear in the topic immediately. A message published from the phone appears even when the relay is not serving the topic, so this test proves the server and token only.</li>
 </ol>
 <p>The app sends that header on every request to the server, including the WebSocket handshake. A stored user plus an <code>Authorization</code> header for the same server is not allowed, and a token typed into the password field returns <code>401</code>. The token is the only phone credential.</p>
 <p>The app looks the header up by the exact server URL typed in the add dialog: a trailing slash or a different port is a different entry. If the add dialog shows <code>This topic requires you to login</code>, no credential matched that URL. Check the header&#39;s server URL, and that its value is <code>Bearer </code> followed by the current token; do not type a username or password.</p>
-<h3>Topics and the relay root</h3>
+<h3 id="topics-and-the-relay-root">Topics and the relay root</h3>
 <p>The relay serves only the project folders under its configured root. Every folder under that root that OpenCode knows as a project is a potential topic, and the topic name is the folder name. A folder outside the root is never served. The phone shows only the topics you subscribe to, so one root can hold many folders and the drawer lists only the ones you follow; subscribing to another folder under the root needs no host change.</p>
-<h3>Display name</h3>
+<h3 id="display-name">Display name</h3>
 <p>A subscription created from a pasted URL or an <code>ntfy://host/topic</code> link can store the whole URL as its display name, so the drawer shows the URL instead of the topic. Delivery is unaffected; the topic is still the last path segment. To set the name, open the topic, open its subscription settings, and use <code>Display name</code>; an empty field shows the topic. The same screen sets a display icon. The link form <code>ntfy://&lt;host&gt;/&lt;topic&gt;?display=&lt;name&gt;</code> sets a custom label directly.</p>
-<h2><span class="num">3</span>3. Commands</h2>
+<h2 id="3-commands"><span class="num">3</span>3. Commands</h2>
 <div class="rule"></div>
 <p>Type commands in the message bar the same way as a normal message. A message without a leading slash is delivered to the routed session as a prompt. The table commands (<code>/new</code>, <code>/sessions</code>, <code>/to</code>, <code>/auto</code>, <code>/help</code>, <code>/status</code>) also work after a <code>hey relay</code> prefix, for example <code>hey relay new link fix</code>; text after the phrase that matches no verb gets the unknown-action reply instead of a prompt. The native replies (<code>/steer</code>, <code>/compact</code>, <code>/allow</code>, <code>/always</code>, <code>/deny</code>, <code>/answer</code>) need the slash form.</p>
 <table><thead><tr><th>command</th><th>what it does</th></tr></thead><tbody>
@@ -376,7 +379,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>/yes</code></td><td>confirm a held action</td></tr>
 <tr><td><code>/no</code></td><td>cancel a held action</td></tr>
 </tbody></table>
-<h3>Skills</h3>
+<h3 id="skills">Skills</h3>
 <p>Type <code>@skill-id</code> in a prompt to attach a registered skill, for example <code>@anikit</code>. The relay resolves the id against the skills registered for the project and the desktop shows the same chip; an unknown id stays plain text. A prompt may carry several mentions.</p>
 <p>Desktop-only slash commands are not forwarded as prompts. The phone refuses these OpenCode desktop commands and their aliases: <code>/agent</code>, <code>/agents</code>, <code>/auth</code>, <code>/automation</code>, <code>/btw</code>, <code>/cd</code>, <code>/clear</code>, <code>/connect</code>, <code>/continue</code>, <code>/copy</code>, <code>/debug</code>, <code>/diff</code>, <code>/editor</code>, <code>/effort</code>, <code>/exit</code>, <code>/export</code>, <code>/fast</code>, <code>/find</code>, <code>/fork</code>, <code>/goal</code>, <code>/highlights</code>, <code>/init</code>, <code>/login</code>, <code>/mcp</code>, <code>/mcps</code>, <code>/model</code>, <code>/models</code>, <code>/open</code>, <code>/pair</code>, <code>/plugins</code>, <code>/project</code>, <code>/projects</code>, <code>/q</code>, <code>/quit</code>, <code>/redo</code>, <code>/reload</code>, <code>/rename</code>, <code>/restart</code>, <code>/resume</code>, <code>/review</code>, <code>/settings</code>, <code>/skills</code>, <code>/speed</code>, <code>/stats</code>, <code>/terminal</code>, <code>/themes</code>, <code>/thinking</code>, <code>/timeline</code>, <code>/undo</code>, <code>/update</code>, <code>/usage</code>, <code>/variants</code>, <code>/web</code>, and <code>/worktrees</code>. They answer <code>unknown action; send /help for the list</code>. Text that starts with any other slash, such as a path, is still delivered as a prompt. A user-defined command from <code>.opencode\commands\</code> is not in this list and is sent as a prompt.</p>
 <p>Notes:</p>
@@ -396,7 +399,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <pre><code>/new link fix
 run the link check and fix every broken link</code></pre>
 <p>The first creates a session titled <code>link fix</code> and targets it. The second is its first prompt; the replies come back on the phone. The switch is that second message: there is no list to open and no session to pick in the ntfy app, and the ack for <code>/new</code> names the session so you can recognise it on the desktop.</p>
-<h2><span class="num">4</span>4. Tags</h2>
+<h2 id="4-tags"><span class="num">4</span>4. Tags</h2>
 <div class="rule"></div>
 <p>Tags are optional message labels. Add them in the publish dialog, comma-separated. Most are only markers; one changes relay behavior.</p>
 <table><thead><tr><th>tag</th><th>user</th><th>relay</th><th>opencode</th><th>effect</th></tr></thead><tbody>
@@ -408,7 +411,7 @@ run the link check and fix every broken link</code></pre>
 <tr><td><code>warning</code></td><td>allowed</td><td>allowed</td><td>not allowed</td><td>error notice</td></tr>
 <tr><td><code>hourglass_done</code></td><td>allowed</td><td>allowed</td><td>not allowed</td><td>idle notice</td></tr>
 </tbody></table>
-<h2><span class="num">5</span>5. Permission asks and confirmations</h2>
+<h2 id="5-permission-asks-and-confirmations"><span class="num">5</span>5. Permission asks and confirmations</h2>
 <div class="rule"></div>
 <p>A permission ask arrives with the <code>lock</code> tag and the command the agent wants to run. The push names the session and carries a short ask code in this line:</p>
 <p><code>Reply /allow &lt;code&gt;, /always &lt;code&gt;, or /deny &lt;code&gt;; with one ask, /allow is enough.</code></p>
@@ -429,7 +432,7 @@ run the link check and fix every broken link</code></pre>
 </ul>
 <p>The ack reads <code>answer sent for &lt;title&gt;</code>. A settled form answers <code>that question in &lt;title&gt; was already answered</code>. A form with no visible field is pushed as text and must be answered on the desktop.</p>
 <p>When a command holds for confirmation, reply <code>/yes</code> or <code>/no</code> within 60 seconds.</p>
-<h2><span class="num">6</span>6. Troubleshooting</h2>
+<h2 id="6-troubleshooting"><span class="num">6</span>6. Troubleshooting</h2>
 <div class="rule"></div>
 <ul>
 <li><code>not authorized</code>, or a login page while subscribing: the app&#39;s read check got <code>401</code> or <code>403</code>. If Settings -&gt; General -&gt; Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is <code>Bearer &lt;token&gt;</code>. If an <code>Authorization</code> entry exists, edit it instead of adding another.</li>
@@ -439,7 +442,7 @@ run the link check and fix every broken link</code></pre>
 <li>A command does nothing: it may carry <code>oc-out</code>, or a <code>/to</code> target is pending. <code>/auto</code> clears it.</li>
 <li>The relay receives but the session does not show it: check <code>/status</code> on the phone and the relay log on the host.</li>
 </ul>
-<h2><span class="num">7</span>7. Token handling</h2>
+<h2 id="7-token-handling"><span class="num">7</span>7. Token handling</h2>
 <div class="rule"></div>
 <p>The token lives on the host in the relay root (<code>%LOCALAPPDATA%\ntfy-relay\ntfy-token.txt</code> on Windows, <code>~/.local/share/ntfy-relay/ntfy-token.txt</code> on Linux) and is rotated with <code>tools\rotate-token.ps1</code>. After a rotation, replace the header value in the app; the old token keeps working until the revoke phase, so there is no outage window. Never send the token as a message or commit it.</p>
   </main>

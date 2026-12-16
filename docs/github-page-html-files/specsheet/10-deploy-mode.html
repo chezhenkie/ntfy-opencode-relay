@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,17 +322,17 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>10-deploy-mode.md - deployment ownership and the deploy helper</h1>
+    <h1 id="10-deploy-modemd---deployment-ownership-and-the-deploy-helper">10-deploy-mode.md - deployment ownership and the deploy helper</h1>
   </header>
   <main>
-<h2><span class="num">1</span>Header</h2>
+<h2 id="header"><span class="num">1</span>Header</h2>
 <div class="rule"></div>
 <ul>
 <li>Status: spec final. Network switching is the standard in <code>13-network-vpn-switching.md</code>; the 0.7.4 portproxy model is retired.</li>
 <li>Scope: one cross-platform helper, <code>ntfy-deploy</code>, that owns the profile record and the container block, creates the first record with <code>init</code>, switches the active profile with <code>mode</code>, edits profiles with <code>profile</code>, and places the binaries with <code>install</code>.</li>
 <li>Related: <code>00-overview.md</code> (file ownership), <code>06-rust-crate-split.md</code> (crate boundaries), <code>13-network-vpn-switching.md</code> (network standard), <code>docs\https.md</code> (proxy route), <code>docs\switching-networks-user-manual.md</code> (operator workflow).</li>
 </ul>
-<h2><span class="num">2</span>Ownership rule</h2>
+<h2 id="ownership-rule"><span class="num">2</span>Ownership rule</h2>
 <div class="rule"></div>
 <p>Each product owns its files. The relay root holds the relay config, token files, deploy record, state, asks registry, journal, and logs. No relay-owned file lives under <code>~/.config/opencode</code> or <code>~/.local/state/opencode</code>. OpenCode is reached only through its service registration and HTTP API at runtime.</p>
 <ul>
@@ -338,7 +340,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The deploy tool reads no OpenCode file and calls no OpenCode endpoint.</li>
 <li><code>ntfy-deploy</code> writes no host network state: no route, portproxy row, firewall rule or DNS record. It never elevates. The installer writes the one startup entry and the root variable; those are install state, not network state.</li>
 </ul>
-<h2><span class="num">3</span>Install root</h2>
+<h2 id="install-root"><span class="num">3</span>Install root</h2>
 <div class="rule"></div>
 <ul>
 <li>Windows: the directory holding <code>ntfy-relay.exe</code>, by default <code>%LOCALAPPDATA%\ntfy-relay\</code> or the path in <code>NTFY_RELAY_HOME</code>.</li>
@@ -360,7 +362,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>ntfy-relay-seen.jsonl</code></td><td>journal</td></tr>
 <tr><td><code>ntfy-relay.log</code></td><td>daemon log</td></tr>
 </tbody></table>
-<h2><span class="num">4</span>Profile record</h2>
+<h2 id="profile-record"><span class="num">4</span>Profile record</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy.json</code> holds the network record from <code>13</code>:</p>
 <pre><code class="language-json">{
@@ -386,7 +388,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   &quot;cacheVolume&quot;: &quot;ntfy-cache&quot;
 }</code></pre>
 <p>The network record is the source of the host port and the phone URL. The container block holds the container name, image reference, and cache volume. <code>name</code> and <code>cacheVolume</code> are 1 to 64 characters of letters, digits, dot, dash or underscore and start alphanumeric; <code>image</code> is a non-empty reference without whitespace and without a leading dash.</p>
-<h2><span class="num">5</span>Backend from the config file</h2>
+<h2 id="backend-from-the-config-file"><span class="num">5</span>Backend from the config file</h2>
 <div class="rule"></div>
 <p>The backend comes from <code>ntfy-relay.json</code> in the install root, read once per run:</p>
 <ul>
@@ -394,7 +396,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>No <code>ntfy.native</code> keeps the container backend. A container root has no front and no edge: nothing in the relay binds a host listener, and the Docker publish is the host listener. It is proxy-only for that reason, not by preference: the container publishes <code>{port}:8080</code> on Windows (no host IP; the host reaches it at <code>[::1]:{port}</code>) and <code>127.0.0.1:{port}:8080</code> on Linux, and <code>apply</code> recreates it with the active proxy URL. A direct profile on a container root exits 2. Putting a TLS terminator or VPN forwarder in front of the container means pointing it at that published port; no front process is added.</li>
 <li>The file is never written by deploy. <code>install</code> writes it, <code>--migrate-native</code> rewrites it, and the relay reads it.</li>
 </ul>
-<h2><span class="num">6</span>Relay contract</h2>
+<h2 id="relay-contract"><span class="num">6</span>Relay contract</h2>
 <div class="rule"></div>
 <p>The relay always talks to ntfy through loopback, in every profile:</p>
 <ul>
@@ -404,10 +406,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The inbound attachment host list includes the active profile&#39;s public host or current interface addresses. The relay reads the record per attachment and never opens a connection to the deployment host.</li>
 <li>A switch does not stop or restart the relay process. On a native root the edge rebinds within a second, and only the ntfy child restarts when the base URL changes. On a container root there is no edge and no child: <code>mode</code> writes <code>active</code> then applies, and apply recreates the container when the env values differ.</li>
 </ul>
-<h2><span class="num">7</span>Control path</h2>
+<h2 id="control-path"><span class="num">7</span>Control path</h2>
 <div class="rule"></div>
 <p>A switch is never started by the relay. The relay returns a validated plan with the profile name, the deploy path and the command vector; the operator runs <code>ntfy-deploy mode &lt;name&gt;</code> in the current console. The plan keeps the relay unprivileged. No switch needs Administrator or sudo, and no switch writes host state.</p>
-<h2><span class="num">8</span>Container image contract</h2>
+<h2 id="container-image-contract"><span class="num">8</span>Container image contract</h2>
 <div class="rule"></div>
 <ul>
 <li><code>container\server.yml</code> drops <code>base-url</code> and <code>behind-proxy</code>. Every deployment supplies <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code> at container creation.</li>
@@ -420,7 +422,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Distribution: no registry. A release ships one <code>docker save</code> archive per claimed architecture, named <code>ntfy-server-&lt;ntfy version&gt;-x86_64-docker.tar</code> and carrying the <code>server</code> tag and <code>latest</code>.</li>
 <li>Architecture: amd64 is claimed, and the pinned base digest and release checksum name it. Another architecture needs its own base digest and release checksum, and ships only after a live run on that architecture.</li>
 </ul>
-<h2><span class="num">9</span>Profiles</h2>
+<h2 id="profiles"><span class="num">9</span>Profiles</h2>
 <div class="rule"></div>
 <table><thead><tr><th></th><th>proxy</th><th>direct</th></tr></thead><tbody>
 <tr><td>record fields</td><td><code>url</code>, <code>target</code></td><td><code>interface</code>, <code>port</code></td></tr>
@@ -432,7 +434,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Linux container root</td><td>allowed; target <code>127.0.0.1:&lt;port&gt;</code></td><td>refused with exit 2</td></tr>
 </tbody></table>
 <p>The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and a LAN direct interface. Any VPN with a forwarder uses <code>proxy</code>; any VPN that gives the host an interface address uses <code>direct</code>.</p>
-<h2><span class="num">10</span>Commands</h2>
+<h2 id="commands"><span class="num">10</span>Commands</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt; [--config &lt;path&gt;]</code></p>
 <ul>
@@ -470,7 +472,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>add --id &lt;id&gt; --kind &lt;direct|proxy&gt;</code> takes <code>--interface</code> and <code>--port</code> (default 8810) for a direct profile, <code>--url</code> and <code>--target</code> for a proxy profile. The target defaults to the front&#39;s loopback listener.</li>
 <li><code>remove &lt;id&gt;</code> refuses the active profile and the last profile.</li>
 </ul>
-<h2><span class="num">11</span>Installer</h2>
+<h2 id="installer"><span class="num">11</span>Installer</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]</code> and <code>ntfy-deploy remove [--dry-run]</code>. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; <code>init</code> is the only creation path. A root with no token is not an install failure: the relay waits for the token file, the installer discards the final <code>ensure</code> output and reports <code>relay: started</code> whether the relay was cold-started or already live. A native root needs <code>native/data/server.yml</code> before <code>ntfy-auth apply</code>; <code>install</code> writes the bootstrap file before it starts the relay, the relay rewrites it with the active base URL at start, and <code>ntfy-auth</code> answers <code>start the relay once</code> only when the file was removed or the root was not installed. Once the file exists, <code>ntfy-auth apply</code> attaches the token without a restart. Install and remove also delete the pre-0.7.4 <code>ntfy-relay-watchdog</code> task and the <code>ntfy-relay-watchdog.service</code> and <code>.timer</code> user units when their action or unit file names this root; an entry for another root is kept.</p>
 <p>A fresh root gets the native backend: <code>ntfy.server</code> on <code>127.0.0.1:8811</code>, an <code>ntfy.native</code> block naming the pinned binary and <code>native/data</code>, a loopback <code>front</code> listener, and an <code>ntfy-auth.json</code> with the <code>native</code> block. A root whose config already exists keeps it; <code>--migrate-native</code> is the explicit move from the container backend.</p>
@@ -491,7 +493,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>Two read-only probes decide it: <code>systemctl --version</code>, then <code>systemctl --user show-environment</code>. A host without systemd is not an install failure. When <code>systemctl --version</code> cannot run or exits non-zero, install writes no unit, runs no <code>systemctl</code>, reports <code>unit: skipped, no systemd (systemctl not found)</code> and <code>warning: no autostart, run ntfy-relay ensure after each boot</code>, places the binaries, starts the relay, and ends with <code>result: installed, without autostart</code>. When the binary answers but the user manager does not, install writes no unit, runs no enable or reload, reports <code>unit: skipped, no systemd user session (systemctl --user show-environment failed)</code> with the same warning, and ends the same way. Remove takes the same probes, skips the disable call and the reload, and deletes a unit file that is present.</p>
 <p>Remove stops the relay through the installed admin, deletes the startup task or unit and the legacy watchdog entry when it names this root, deletes the unit file and reloads, deletes the four executables and their <code>.previous</code> copies, deletes <code>native/ntfy.exe</code> or <code>native/ntfy</code> with its <code>.previous</code> copy, and removes the Windows variable. It keeps every other file in the root: configs, token, state, asks, journal, log, <code>logs\</code>, and the native data folder with its auth database. A previous copy that a running MCP process still holds is reported as <code>kept</code> and does not fail the removal.</p>
 <p>Exit codes: 0 ok, 2 refused or file failure, 4 platform command failed. <code>--dry-run</code> prints the plan and changes nothing.</p>
-<h2><span class="num">12</span>Platform behavior</h2>
+<h2 id="platform-behavior"><span class="num">12</span>Platform behavior</h2>
 <div class="rule"></div>
 <p>Windows and Linux run the same edge:</p>
 <ul>
@@ -500,7 +502,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>No <code>netsh</code>, no <code>iptables</code>, no <code>nft</code>, no <code>ufw</code>, no <code>firewall-cmd</code>, no route write, no DNS write and no firewall rule.</li>
 <li>A failure to bind (for example a retired portproxy row on the port) is logged by the relay and retried; the tool reports the profile unhealthy.</li>
 </ul>
-<h2><span class="num">13</span>Crate</h2>
+<h2 id="crate"><span class="num">13</span>Crate</h2>
 <div class="rule"></div>
 <ul>
 <li>Internal crate <code>rust\crates\deploy</code>, package <code>ntfy-relay-deploy</code>, binary <code>ntfy-deploy</code>.</li>
@@ -509,7 +511,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>CommandRunner</code> trait with a real runner and a fake used by tests, so the crate tests run no Docker command. CI also has a container job that builds and runs the image.</li>
 <li>Platform code behind <code>#[cfg(windows)]</code> and <code>#[cfg(unix)]</code>; common code stays platform-neutral.</li>
 </ul>
-<h2><span class="num">14</span>Tests</h2>
+<h2 id="tests"><span class="num">14</span>Tests</h2>
 <div class="rule"></div>
 <ul>
 <li>Record parse, required fields, unknown fields and kinds, duplicate ids, active selection, proxy URL rules, loopback target, direct port bounds.</li>
@@ -524,7 +526,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Installer: release-file refusal, byte-equal skip, backup and restore, missing-only config writes, the bootstrap server config, task and unit text, legacy watchdog task and unit cleanup, variable handling, remove list, dry-run.</li>
 <li>Grep test: no <code>\.config\opencode</code> or <code>.local/state/opencode</code> path anywhere in the deploy crate (the test walks the crate directory).</li>
 </ul>
-<h2><span class="num">15</span>Non-goals</h2>
+<h2 id="non-goals"><span class="num">15</span>Non-goals</h2>
 <div class="rule"></div>
 <ul>
 <li>No host network write of any kind, and no elevation at switch or repair time.</li>
@@ -533,10 +535,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>No TLS termination. HTTPS remains a client forwarder or terminator concern.</li>
 <li>No VPN client control.</li>
 </ul>
-<h2><span class="num">16</span>Migration</h2>
+<h2 id="migration"><span class="num">16</span>Migration</h2>
 <div class="rule"></div>
 <p>A 0.7.4 root has <code>mode</code>, <code>baseUrl</code>, <code>behindProxy</code>, <code>port</code> and <code>vpn.ip</code>. With the network connected, <code>ntfy-deploy init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;</code> migrates the file once: it keeps the container block, resolves the direct address to an interface name for <code>nord</code>/<code>lan</code> (a <code>tailscale</code> migration writes the proxy profile), and writes the record. The old Windows portproxy rows are deleted once, elevated, before the new relay binds the interface address. The new tool never runs <code>netsh</code>.</p>
-<h2><span class="num">17</span>Acceptance</h2>
+<h2 id="acceptance"><span class="num">17</span>Acceptance</h2>
 <div class="rule"></div>
 <ul>
 <li>A switch writes only the <code>active</code> field; the relay process and token are unchanged.</li>

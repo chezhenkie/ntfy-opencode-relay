@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,10 +322,10 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>1. ntfy binaries and checksums</h1>
+    <h1 id="1-ntfy-binaries-and-checksums">1. ntfy binaries and checksums</h1>
   </header>
   <main>
-<h2><span class="num">1</span>1.1 GitHub 504 workaround</h2>
+<h2 id="11-github-504-workaround"><span class="num">1</span>1.1 GitHub 504 workaround</h2>
 <div class="rule"></div>
 <p>Direct release downloads returned 504 through the network edge:</p>
 <pre><code>https://github.com/binwiederhier/ntfy/releases/download/v2.38.2/...
@@ -340,7 +342,7 @@ curl.exe -sS -L -H &quot;Accept: application/octet-stream&quot; -H &quot;User-Ag
   -o resources\ntfy_2.38.2_windows_amd64.zip `
   &quot;https://api.github.com/repos/binwiederhier/ntfy/releases/assets/787293801&quot;</code></pre>
 <p>On Linux the same works with <code>curl -L -H &quot;Accept: application/octet-stream&quot;</code>.</p>
-<h2><span class="num">2</span>1.2 Checksums</h2>
+<h2 id="12-checksums"><span class="num">2</span>1.2 Checksums</h2>
 <div class="rule"></div>
 <pre><code>3549ff885b65325e3ee35047a2d76a3c8be30aa045b478ca17309233f157c2e7  ntfy_2.38.2_windows_amd64.zip
 2040946f6e1103420e72a79a7048c841fb73cd51c17d45232e0c8f6ac7f0d531  ntfy_2.38.2_linux_amd64.tar.gz</code></pre>
@@ -349,12 +351,12 @@ curl.exe -sS -L -H &quot;Accept: application/octet-stream&quot; -H &quot;User-Ag
 <pre><code class="language-powershell">(Get-FileHash resources\ntfy_2.38.2_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()</code></pre>
 <p>Linux verification:</p>
 <pre><code class="language-bash">echo &quot;2040946f6e1103420e72a79a7048c841fb73cd51c17d45232e0c8f6ac7f0d531  ntfy_2.38.2_linux_amd64.tar.gz&quot; | sha256sum -c -</code></pre>
-<h2><span class="num">3</span>1.3 Windows binary</h2>
+<h2 id="13-windows-binary"><span class="num">3</span>1.3 Windows binary</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">Expand-Archive -Path resources\ntfy_2.38.2_windows_amd64.zip -DestinationPath resources -Force
 .\resources\ntfy_2.38.2_windows_amd64\ntfy.exe --version</code></pre>
 <pre><code>ntfy version 2.38.2</code></pre>
-<h2><span class="num">4</span>1.4 Linux binary for images</h2>
+<h2 id="14-linux-binary-for-images"><span class="num">4</span>1.4 Linux binary for images</h2>
 <div class="rule"></div>
 <p>The build fetches this file itself. <code>container\Dockerfile</code> downloads <code>ntfy_2.38.2_linux_amd64.tar.gz</code> in a build stage, checks it against <code>NTFY_SHA256</code>, and copies the unpacked binary into the image. A version change updates <code>NTFY_VERSION</code> and <code>NTFY_SHA256</code> together.</p>
 <p>To check the pin by hand (1.1 is the workaround when the download returns 504):</p>
@@ -363,7 +365,7 @@ curl.exe -sS -L -o temp\ntfy_2.38.2_linux_amd64.tar.gz `
   &quot;https://github.com/binwiederhier/ntfy/releases/download/v2.38.2/ntfy_2.38.2_linux_amd64.tar.gz&quot;
 (Get-FileHash temp\ntfy_2.38.2_linux_amd64.tar.gz -Algorithm SHA256).Hash.ToLower()</code></pre>
 <p>The binary is statically linked, so the image needs no runtime libraries, no ca-certificates, and no tzdata. The base is Alpine 3.24.4, pinned by digest in <code>container\Dockerfile</code>.</p>
-<h2><span class="num">5</span>1.5 Native install pin</h2>
+<h2 id="15-native-install-pin"><span class="num">5</span>1.5 Native install pin</h2>
 <div class="rule"></div>
 <p>A native root uses the same 2.38.2 release without the image. <code>rust\crates\native\ntfy-pin.json</code> names the version and both amd64 assets with the archive and extracted-binary SHA-256 values. The release bundle carries the matching archive under <code>native/</code> beside <code>LICENSE-ntfy</code>; <code>ntfy-deploy install</code> verifies the archive and the extracted binary against the pin, refuses a mismatch, and places it in <code>&lt;root&gt;\native\</code>. <code>node tools\update-ntfy-pin.mjs &lt;version&gt;</code> rewrites the pin.</p>
   </main>

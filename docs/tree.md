@@ -162,6 +162,7 @@ ntfy-proj\
       12-control-path.md              loopback endpoint, topic edits, stop, ntfy-admin
       13-network-vpn-switching.md     no-entanglement standard: profiles, direct and proxy, no elevation
       14-security-firewall.md         host firewall and security boundary
+      15-traffic-hashing.md          traffic-integrity hashing: BLAKE3 value, JSON bodyHash carriers, vectors, open items
   container\
     Dockerfile                    alpine 3.24.4, non-root, baked server.yml, fetch stage for ntfy
     server.yml                    container config; base-url and behind-proxy come from ntfy-deploy

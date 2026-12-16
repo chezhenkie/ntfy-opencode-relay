@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,11 +322,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>07 - reconnect backfill</h1>
+    <h1 id="07---reconnect-backfill">07 - reconnect backfill</h1>
   </header>
   <main>
 <p>Status: implemented in the Rust daemon. The project-local JS forwarder and the loopback ingest are gone; completed assistant text is recovered from the message API. The decision row is 12 in <code>04-rust-relay-decisions.md</code>. Gate evidence is recorded under Live gate and in <code>docs/operations.md</code> 7.4.</p>
-<h2><span class="num">1</span>Goal</h2>
+<h2 id="goal"><span class="num">1</span>Goal</h2>
 <div class="rule"></div>
 <p>The Rust daemon owns outbound turn text with no JavaScript and no second event feed:</p>
 <ul>
@@ -332,7 +334,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>After a stream reconnect or a daemon start, the daemon reads completed assistant messages from the session message API and publishes any text it missed.</li>
 <li>The forwarder plugin, the loopback ingest, the registration file, and the ingest bearer token are deleted once the gate passes.</li>
 </ul>
-<h2><span class="num">2</span>Evidence</h2>
+<h2 id="evidence"><span class="num">2</span>Evidence</h2>
 <div class="rule"></div>
 <p>The live OpenCode 2.2.7 server exposes, in <code>/openapi.json</code>:</p>
 <pre><code>GET /api/session/{sessionID}/message
@@ -345,43 +347,43 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <p>Verified on the pinned session: <code>limit=3&amp;order=desc&amp;type=assistant</code> returned complete assistant messages with ordered text content. <code>session.text.ended</code> already carries <code>assistantMessageID</code>, so live parts and backfilled messages share one dedupe key.</p>
 <p>Residual: <code>permission.asked</code> and <code>form.created</code> are transient and have no history endpoint. A gap can still hide an ask; the text can be recovered from the message list.</p>
-<h2><span class="num">3</span>Design</h2>
+<h2 id="design"><span class="num">3</span>Design</h2>
 <div class="rule"></div>
-<h3>Gap detection</h3>
+<h3 id="gap-detection">Gap detection</h3>
 <ul>
 <li>The outbound runner records <code>gap_start_ms</code> as the wall time when a stream ends; it does not track the last event time.</li>
 <li>On stream end, it records <code>gap_start_ms</code> as the current wall time. On reconnect or start, it backfills only messages with <code>time.completed &gt;= backfill_from</code>.</li>
 <li><code>backfill_from</code> is <code>gap_start_ms - 60 s</code> for a reconnect. On a cold start it is <code>now - 15 min</code>, matching the seen journal window.</li>
 <li>The backfill query runs in a spawned task in the <code>outbound</code> lane module after the subscription is established; the worker keeps handling live frames while the query runs, so a long query does not fill or drop the 256-slot channel. Results return to the worker, which owns dedupe and publishing.</li>
 </ul>
-<h3>Session scope</h3>
+<h3 id="session-scope">Session scope</h3>
 <ul>
 <li>Reconnect: backfill the remembered sessions from the state file (<code>last</code> and <code>pending</code> per topic) first, then sessions with an open turn and the session that published the last text.</li>
 <li>Cold start: backfill the newest 20 non-archived sessions per project root, queried fresh from the API (<code>/api/project</code>, then the session list per project) and capped per root. The sessions the state file remembers are always included first.</li>
 <li>Cap: 200 messages per backfill pass, reconnect or cold start; stop paginating when a page is older than <code>backfill_from</code> or the cap is hit.</li>
 <li>Endpoint calls use a 5 s backfill timeout and the rediscovering client.</li>
 </ul>
-<h3>Text reconstruction</h3>
+<h3 id="text-reconstruction">Text reconstruction</h3>
 <ul>
 <li>Keep only <code>content[].type == &quot;text&quot;</code>, in array order.</li>
 <li>Join parts with two newlines, apply <code>core::link_safe</code>, and reuse the turn publisher: inline up to 3400 UTF-8 bytes, otherwise the 500-character summary plus a <code>turn-&lt;session8&gt;-&lt;epoch&gt;.md</code> attachment.</li>
 <li>One push per completed assistant message with non-empty text. This can produce more pushes than a live multi-message turn; acceptable for a recovery path.</li>
 <li>Require <code>time.completed</code>; skip streamed or partial messages.</li>
 </ul>
-<h3>Dedupe</h3>
+<h3 id="dedupe">Dedupe</h3>
 <ul>
 <li>Extend the seen journal with assistant message ids. Event ids and message ids already use distinct prefixes (<code>evt_</code>, <code>msg_</code>), so one 8192-id window covers both.</li>
 <li>On <code>session.text.ended</code>, mark the <code>assistantMessageID</code> seen as well as the event id.</li>
 <li>Backfill skips any message id already seen, marks an id before publishing, and commits after the effect, matching the current at-most-once rule.</li>
 <li>A message published by backfill must not be republished by a late live event, and the reverse.</li>
 </ul>
-<h3>Failure handling</h3>
+<h3 id="failure-handling">Failure handling</h3>
 <ul>
 <li>A failed backfill query logs one line and leaves the live stream running; the next reconnect retries.</li>
 <li>A failed publish keeps the message ids unseen and queues the body for one retry per tick; after five attempts the ids are forgotten so a later backfill can republish the text, and the drop logs one line with no error push.</li>
 <li>A gap with no recoverable text logs one line with the gap duration and the session count.</li>
 </ul>
-<h2><span class="num">4</span>Implementation steps</h2>
+<h2 id="implementation-steps"><span class="num">4</span>Implementation steps</h2>
 <div class="rule"></div>
 <ol>
 <li><code>rust/crates/opencode</code>: add <code>messages(session_id, limit, cursor)</code> (assistant messages, newest first) and the response types (message, content part, cursor). Test against a recorded fixture.</li>
@@ -393,7 +395,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, handoff, and crate split.</li>
 <li>Changelog 0.7.4: Rust-only event recovery; forwarder and ingest removed.</li>
 </ol>
-<h2><span class="num">5</span>Tests</h2>
+<h2 id="tests"><span class="num">5</span>Tests</h2>
 <div class="rule"></div>
 <p>Unit and integration:</p>
 <ul>
@@ -418,7 +420,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Run <code>cargo test --workspace</code>, <code>npm run tlds</code>, <code>npm run links</code>.</li>
 </ul>
 <p>Result 2026-11-12: the plugin was moved out and <code>opencode reload</code> ran; the relay was stopped for 41 s while a gate turn completed. The start logged <code>backfill cold=true sessions=20 messages=111 published=1</code>; the phone received <code>GATE-A</code>, <code>GATE-B</code>, <code>GATE-C</code> once. A second start logged <code>published=0</code>. A 17 s reconnect inside one process is covered by the runner tests (<code>a_reconnect_backfills_missed_messages_in_order_once</code>, <code>a_published_turn_blocks_a_later_backfill</code>, <code>buffered_parts_are_dropped_after_backfill_delivers_the_message</code>); it was not forced live because it needs a dropped <code>/api/event</code> stream. The registration file and <code>.opencode\</code> are gone.</p>
-<h2><span class="num">6</span>Acceptance</h2>
+<h2 id="acceptance"><span class="num">6</span>Acceptance</h2>
 <div class="rule"></div>
 <ul>
 <li>Turn text survives a stream gap and a daemon restart with no JS plugin loaded.</li>

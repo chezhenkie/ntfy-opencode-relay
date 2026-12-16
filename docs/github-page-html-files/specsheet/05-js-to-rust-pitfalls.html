@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,16 +322,16 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>JS to Rust pitfalls: ntfy relay</h1>
+    <h1 id="js-to-rust-pitfalls-ntfy-relay">JS to Rust pitfalls: ntfy relay</h1>
   </header>
   <main>
 <p>Status: research input for the merge in <code>03-rust-relay-merge.md</code>. Not a decision record; open items still land in <code>04-rust-relay-decisions.md</code>. Most &quot;decision needed&quot; markers were resolved during the port; check <code>04</code> and the crate before treating one as open.</p>
 <p>Scope: behavioral semantics of the inbound relay, the patched outbound plugin, and the helpers both use. Syntax, crate selection, and workspace layout are out of scope.</p>
 <p>Method: read <code>ntfy-inbox-relay.mjs</code>, <code>relay-control.mjs</code>, <code>opencode-adapter.mjs</code>, <code>ntfy-topic.mjs</code>, <code>link-safe.mjs</code> and <code>dist/link-safe.js</code>, <code>phone-files.js</code>, <code>phone-outbound.js</code>, <code>ntfy-client.js</code>, <code>tests/*.mjs</code>, <code>tools/verify-ntfy-patch.mjs</code>, <code>03-rust-relay-merge.md</code>, and <code>04-rust-relay-decisions.md</code> on 2026-11-10. Counts rechecked 2026-11-11 with <code>npm test</code>: 94. At capture time the two <code>link-safe</code> JS copies were byte-identical; the plugin copy was deleted in 0.7.0. The Rust table is generated from the remaining list and checked by <code>npm run tlds</code>.</p>
-<h2><span class="num">1</span>How to use</h2>
+<h2 id="how-to-use"><span class="num">1</span>How to use</h2>
 <div class="rule"></div>
 <p>Read the section for a module before porting that module. Each row is JS behavior, Rust trap, mitigation. Decisions live in <code>04</code>; this file records the behavior the port must preserve.</p>
-<h2><span class="num">2</span>Runtime model</h2>
+<h2 id="runtime-model"><span class="num">2</span>Runtime model</h2>
 <div class="rule"></div>
 <p><code>Relay.enqueue</code> stamps <code>msg.receivedAt</code>, pushes onto a 1000-slot array, drops the oldest with <code>shift</code>, and calls <code>void this.drain()</code>. <code>Relay.drain</code> is single-flight through <code>drainPromise</code> and handles one message at a time, so a slow prompt blocks every topic. Both properties are pinned by &quot;drain: messages are handled serially in arrival order&quot; and &quot;queue: dropping the oldest message does not move the replay cursor&quot;.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -339,7 +341,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>A throw in a <code>setInterval</code> callback in <code>Relay.run</code> is an unhandled rejection, which terminates Node by default.</td><td>A panic in a spawned Rust task is contained by default, so the process keeps serving with one direction dead.</td><td>Treat <code>JoinError</code> as a restart reason; log one line per restart as 03 section 8 requires.</td></tr>
 <tr><td><code>Logger.log</code> uses <code>fs.appendFileSync</code>; state reads and writes use <code>fsp</code>.</td><td>Any <code>std::fs</code> call inside an async task blocks a worker thread.</td><td>Use <code>spawn_blocking</code> only if the sync append ever becomes measurable; one line per event does not need it, so keep it sync and simple.</td></tr>
 </tbody></table>
-<h2><span class="num">3</span>SSE over HTTP</h2>
+<h2 id="sse-over-http"><span class="num">3</span>SSE over HTTP</h2>
 <div class="rule"></div>
 <p><code>createSSEParser</code> buffers text, splits with <code>/\r\n|\n|(\r)(?!$)/</code>, joins <code>data</code> lines with <code>\n</code>, ignores comment lines, and drops frames whose <code>JSON.parse</code> fails. <code>Relay.subscribe</code> owns the reconnect state machine.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -352,7 +354,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Any status below 500 except 429 goes to a fixed 60 s pause with no backoff change; 429 and transport errors take the jittered path.</td><td>A generic &quot;retry 5xx&quot; helper retries 401 and 404 responses that will never succeed.</td><td>Match the JS classification, or record a deliberate change in <code>04</code>.</td></tr>
 <tr><td><code>discover</code> sets <code>resubscribe</code> and aborts when the sorted topic key list changes; the catch continues with no sleep. A project-ID-only change does not abort.</td><td>Comparing full entry signatures resubscribes on every project ID change and drops the stream.</td><td>Compare the sorted topic keys only; test &quot;discovery: a project ID change updates the map without a resubscribe&quot;.</td></tr>
 </tbody></table>
-<h2><span class="num">4</span>HTTP and retries</h2>
+<h2 id="http-and-retries"><span class="num">4</span>HTTP and retries</h2>
 <div class="rule"></div>
 <p>At capture time two publishers existed. <code>publishNtfy</code> in <code>ntfy-inbox-relay.mjs</code> POSTs to <code>${server}/${encodeURIComponent(topic)}</code> with <code>Title</code>, <code>Priority</code>, and <code>Tags</code> headers and a raw body. <code>createNtfyClient().publish</code> in <code>dist/ntfy-client.js</code> POSTs JSON to the base URL with <code>topic</code> in the body, and <code>publishFile</code> PUTs with query parameters. The plugin publisher was deleted in 0.7.0; the Rust <code>ntfy</code> crate now carries all three styles.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -366,7 +368,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>sendPrompt</code> rebuilds the JSON string per attempt inside <code>apiRequest</code>.</td><td><code>reqwest::Body</code> from a stream is consumed by the first attempt.</td><td>Serialize once to <code>Bytes</code> and clone per attempt.</td></tr>
 <tr><td>The SSE response holds one socket for the process lifetime.</td><td>A small shared connection pool can starve publishes behind the stream.</td><td>Use one client with a pool large enough for SSE plus publishes, or a separate client for the stream.</td></tr>
 </tbody></table>
-<h2><span class="num">5</span>Timers and clocks</h2>
+<h2 id="timers-and-clocks"><span class="num">5</span>Timers and clocks</h2>
 <div class="rule"></div>
 <p>Every window in <code>Relay</code> and <code>Control</code> uses <code>Date.now()</code> through the injected <code>now</code>: <code>confirmMs</code> 60 s, <code>CONFIRM_EXPIRED_GRACE_MS</code> 5 min, <code>cooldownMs</code> up to 1 h, the 10 s shutdown deadline, the 60 s stable window, and the replay window. A backward clock step extends a hold and a cooldown; a forward step expires them.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -378,7 +380,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>jitter</code> reads <code>Math.random</code>.</td><td>A seeded global RNG makes retry tests order-dependent.</td><td>Inject a jitter source, as the relay injects <code>now</code> and <code>sleep</code>.</td></tr>
 <tr><td>Log lines use <code>toISOString()</code> (UTC, milliseconds); the lock uses the same; <code>corruptStatePath</code> and attachment names use epoch seconds, with a millisecond fallback on name collision.</td><td>Mixing second and millisecond precision shifts names and replay arithmetic.</td><td>Keep one helper per unit and test the exact string format.</td></tr>
 </tbody></table>
-<h2><span class="num">6</span>Filesystem</h2>
+<h2 id="filesystem"><span class="num">6</span>Filesystem</h2>
 <div class="rule"></div>
 <p><code>acquireLock</code> creates with <code>wx</code>, <code>writeStateAtomic</code> writes a pid-suffixed temp then renames, and <code>phone-files</code> does a birthtime scan. These carry the most host-specific semantics in the port.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -395,7 +397,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>realpathSync</code> resolves symlinks and returns a normal Windows path.</td><td><code>fs::canonicalize</code> returns a <code>\\?\</code> verbatim path; it leaks into logs, <code>isInside</code>, and <code>pathToFileURL</code> output.</td><td>Control policy strips the verbatim prefix; outbound <code>canonical()</code> does not, so a verbatim path can still reach logs and comparisons there.</td></tr>
 <tr><td><code>pathToFileURL(file.uri).href</code> builds the <code>files[].uri</code> sent to OpenCode; <code>01-phone-continuation.md</code> records that an absolute path is rejected with HTTP 400.</td><td><code>Url::from_file_path</code> fails on a relative path, encodes <code>#</code>, <code>%</code>, and non-ASCII differently in edge cases, and cannot reproduce a Windows path when built on Linux.</td><td>Test exact strings for space, <code>#</code>, <code>%</code>, non-ASCII, and UNC; inject the platform base.</td></tr>
 </tbody></table>
-<h2><span class="num">7</span>JSON and config</h2>
+<h2 id="json-and-config"><span class="num">7</span>JSON and config</h2>
 <div class="rule"></div>
 <p><code>loadConfigFromText</code> does a <code>deepMerge(DEFAULTS, raw)</code> and then a hand-written <code>validateConfig</code>; <code>validateControlTable</code> is strict per action but lax at the document top level; <code>normalizeState</code> accepts almost anything.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -411,7 +413,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>normalizeState</code> accepts a string <code>lastIds</code>, which turns into a character set in <code>new Set(topicStateEntry.lastIds)</code> and disables duplicate detection.</td><td>A typed state rejects the file; a lenient one may reproduce the character-set bug.</td><td>Reject a non-array <code>lastIds</code> and quarantine the file; record the recovery change.</td></tr>
 <tr><td><code>readState</code> quarantines only invalid JSON, not JSON with wrong fields.</td><td>A typed <code>serde</code> error on fields sends every malformed state to the same path.</td><td>Split the error: parse failure quarantines, wrong-fields failure follows the current in-memory behavior or is quarantined by decision.</td></tr>
 </tbody></table>
-<h2><span class="num">8</span>Process model and lifecycle</h2>
+<h2 id="process-model-and-lifecycle"><span class="num">8</span>Process model and lifecycle</h2>
 <div class="rule"></div>
 <p><code>main</code> acquires the lock before reading the token, quarantines corrupt state, registers <code>SIGINT</code> and <code>SIGTERM</code>, and releases the lock in the <code>finally</code> around <code>relay.run()</code>.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -421,7 +423,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>runProcess</code> spawns with <code>windowsHide: true</code> and <code>stdio: [&quot;ignore&quot;, &quot;pipe&quot;, &quot;pipe&quot;]</code>, and kills at a 4 MiB buffer cap.</td><td><code>Command::output()</code> inherits no window but buffers without a cap; <code>kill_on_drop</code> is not set by default.</td><td>Cap both pipes, set <code>kill_on_drop(true)</code>, and hide the window explicitly on Windows.</td></tr>
 <tr><td><code>isMainModule</code> compares <code>import.meta.url</code> with <code>pathToFileURL(realpathSync(argv[1]))</code>.</td><td>A binary has no equivalent and does not need one; porting the check as a startup condition adds a false failure mode.</td><td>Drop it.</td></tr>
 </tbody></table>
-<h2><span class="num">9</span>Logging</h2>
+<h2 id="logging"><span class="num">9</span>Logging</h2>
 <div class="rule"></div>
 <p><code>Logger</code> writes <code>${ISO} ${LEVEL} ${message}\n</code> with <code>appendFileSync</code>, rotates before a write when <code>size &gt;= maxBytes</code> to a single <code>.1</code>, and swallows rotation and write errors.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -432,7 +434,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>No prompt text is logged by convention: <code>deliverPrompt</code> logs <code>textBytes</code>, but failure paths interpolate <code>error.message</code>, which can contain CLI stderr.</td><td>A retry logger that dumps the request body leaks prompts to disk.</td><td>Keep request-body logging out of the client; log byte counts and statuses only.</td></tr>
 <tr><td><code>clip</code> slices by UTF-16 code units and can split a surrogate pair.</td><td><code>str</code> slicing by chars cannot reproduce the replacement character.</td><td>Log a lossy, valid UTF-8 string; do not claim byte parity for clipped error text.</td></tr>
 </tbody></table>
-<h2><span class="num">10</span>Text and encoding</h2>
+<h2 id="text-and-encoding"><span class="num">10</span>Text and encoding</h2>
 <div class="rule"></div>
 <p>There are three byte budgets and three truncation behaviors. <code>clampBytes</code> reserves 3 bytes for <code>...</code> under <code>ACK_MAX_BYTES</code> 3400; <code>truncateUtf8</code> cuts at a UTF-8 boundary with no marker under <code>MAX_MESSAGE_BYTES</code> 4096; <code>boundQuestionMessage</code> appends <code>\n(truncated)</code> under the same 4096.</p>
 <table><thead><tr><th>JS behavior</th><th>Rust trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -445,7 +447,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>normalizeTags</code> silently drops tags that do not match <code>[A-Za-z0-9_-]+</code> and omits the header when the list is empty.</td><td>A typed <code>Vec&lt;Tag&gt;</code> rejects the whole publish on one bad tag.</td><td>Filter, do not fail.</td></tr>
 <tr><td><code>linkSafe</code> returns non-string input unchanged, including <code>undefined</code>; <code>sendFile</code> passes <code>undefined</code> as the message when the user gave none.</td><td><code>&amp;str</code> cannot represent the absent message; <code>Some(&quot;&quot;)</code> sends an empty body instead of no body.</td><td>Keep <code>Option&lt;&amp;str&gt;</code> through the publish path; test the tool without a message.</td></tr>
 </tbody></table>
-<h2><span class="num">11</span>Byte parity</h2>
+<h2 id="byte-parity"><span class="num">11</span>Byte parity</h2>
 <div class="rule"></div>
 <p>The generated table in <code>rust\crates\core\src\tlds.rs</code> is the only link-safety TLD list. <code>tools/link-safety/build-tlds.mjs</code> (wrapped by <code>npm run tlds</code>) checks the generated <code>IANA_TLDS</code> literal and fails when it is out of date; the table is rewritten only with <code>--write</code> (<code>npm run tlds:write</code>). The Node copies and the plugin verifier were deleted with the publisher plugin in 0.7.0 and with the Node relay in 0.8.0.</p>
 <table><thead><tr><th>Concern</th><th>Trap</th><th>Mitigation</th></tr></thead><tbody>
@@ -454,7 +456,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>\s</code> and <code>\S</code> differ between JS and the regex crate at U+FEFF (JS whitespace, Unicode White_Space is not).</td><td>A prefix or verb separated by FEFF parses differently.</td><td><code>core::text::is_js_space</code> matches the ECMAScript set; the control parser uses it and tests FEFF.</td></tr>
 <tr><td>The JS parity check compared two Node files in one tree; the Rust table was a third copy.</td><td>A Rust port makes parity a multi-file problem, and a &quot;looks the same&quot; review does not scale.</td><td>Shared fixture corpus: tokens for every ALLOWED_TLD, unknown 2-letter, unknown long, scheme URL, plain dotted word, <code>readme.md</code>, <code>package.json</code>, and the unicode edge cases; assert identical output strings. Since 0.8.0 the Rust table is the only copy and <code>npm run tlds</code> checks it against the source.</td></tr>
 </tbody></table>
-<h2><span class="num">12</span>Testing</h2>
+<h2 id="testing"><span class="num">12</span>Testing</h2>
 <div class="rule"></div>
 <p>The 94 <code>node --test</code> cases pin exact reason strings, ack text, header names, byte caps, lock behavior, the queue cap, and the SSE split-by-byte case. They do not pin real ntfy frames, publish exact request bytes beyond a fake <code>fetchImpl</code>, the reconnect schedule, or the backoff sequence.</p>
 <table><thead><tr><th>JS test</th><th>Rust equivalent</th><th>Note</th></tr></thead><tbody>
@@ -466,7 +468,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>JS-only cases: <code>undefined</code> versus null, <code>Number(&quot;...&quot;)</code>, stable <code>sort</code>, <code>localeCompare</code>, <code>toISOString</code>, <code>for await</code> over a body.</td><td>Rust must choose an explicit behavior.</td><td>Add a test per case; do not rely on the type system to guess the old behavior.</td></tr>
 <tr><td>Outbound turn and file behavior lived in <code>tools/verify-ntfy-patch.mjs</code>, not in <code>tests/</code>.</td><td>The verifier was deleted with the publisher plugin in 0.7.0.</td><td>The contract is now held by the Rust suites: the outbound suite in <code>rust\crates\outbound</code>, the inbound suite, and the app MCP test.</td></tr>
 </tbody></table>
-<h2><span class="num">13</span>Per-module risk</h2>
+<h2 id="per-module-risk"><span class="num">13</span>Per-module risk</h2>
 <div class="rule"></div>
 <table><thead><tr><th>Module</th><th>Hardest semantic to preserve</th><th>Test that proves it</th><th>Risk</th></tr></thead><tbody>
 <tr><td><code>ntfy-inbox-relay.mjs</code> <code>Relay.subscribe</code> and <code>createSSEParser</code></td><td>Incremental UTF-8 and CRLF parsing plus the reconnect and backoff state machine</td><td>&quot;sse parser: CRLF split at every byte&quot;, &quot;queue: dropping the oldest message does not move the replay cursor&quot;</td><td>high</td></tr>
@@ -482,7 +484,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>ntfy-inbox-relay.mjs</code> <code>Logger</code></td><td>Rotation at a byte size with one old file and UTC millisecond lines</td><td>&quot;logger: rotates at the size limit and keeps one old file&quot;</td><td>low</td></tr>
 <tr><td><code>ntfy-inbox-relay.mjs</code> <code>loadConfigFromText</code></td><td>Merge leniency, BOM, floats, and error text</td><td>&quot;config: invalid documents are rejected&quot;, &quot;config: home expansion and relative roots&quot;</td><td>medium</td></tr>
 </tbody></table>
-<h2><span class="num">14</span>Pre-port checklist</h2>
+<h2 id="pre-port-checklist"><span class="num">14</span>Pre-port checklist</h2>
 <div class="rule"></div>
 <ul>
 <li>Which exact strings does this module emit, and which test or doc asserts them?</li>
@@ -494,7 +496,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Does this call retry, on which statuses, and with which timeout boundary?</li>
 <li>What did the run of <code>verify-ntfy-patch.mjs</code> print for this module, and is that assertion moving to <code>cargo test</code>?</li>
 </ul>
-<h2><span class="num">15</span>Anti-patterns from past conversions</h2>
+<h2 id="anti-patterns-from-past-conversions"><span class="num">15</span>Anti-patterns from past conversions</h2>
 <div class="rule"></div>
 <p>General, from the Python and autocache ports; no artefact of those ports exists in this tree. Each row names where the same class of bug would bite this code.</p>
 <table><thead><tr><th>Pattern</th><th>Where it would bite here</th><th>Rust countermeasure</th></tr></thead><tbody>
@@ -507,7 +509,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Mutation shared across async boundaries</td><td><code>Relay.projects</code> is replaced during discovery while <code>handleMessage</code> runs; <code>state</code> is mutated and written from <code>setPin</code> inside a command.</td><td>One owner task for state, or a mutex with a write-through API; no lock held across an await.</td></tr>
 <tr><td>Silent fallbacks that hide a misconfiguration</td><td><code>createSSEParser</code> drops bad JSON, <code>Logger</code> swallows rotation errors, <code>normalizeState</code> accepts a bad fields, <code>safeLog</code> swallows everything.</td><td>Keep the fallback but emit one log line with a stable field, and count it in tests.</td></tr>
 </tbody></table>
-<h2><span class="num">16</span>Evidence gaps</h2>
+<h2 id="evidence-gaps"><span class="num">16</span>Evidence gaps</h2>
 <div class="rule"></div>
 <ul>
 <li>Test counts drifted during the port: <code>00-overview.md</code> said 69 and this file said 89 at the time of the audit; <code>npm test</code> reported 94 at that time. The inbound acceptance gate is the <code>rust\crates\inbound</code> test suite plus the publish and adapter fixtures, not a count in prose.</li>

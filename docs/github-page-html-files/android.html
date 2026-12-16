@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,11 +322,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>6. Android transport and battery</h1>
+    <h1 id="6-android-transport-and-battery">6. Android transport and battery</h1>
   </header>
   <main>
 <p>The F-Droid app shows a banner: &quot;Switching to WebSockets is the recommended way to connect to your server, and could improve battery life, but may require additional config in your proxy.&quot; This chapter explains the two transports, what to enable, and the battery trade-offs.</p>
-<h2><span class="num">1</span>6.1 WebSockets vs JSON stream</h2>
+<h2 id="61-websockets-vs-json-stream"><span class="num">1</span>6.1 WebSockets vs JSON stream</h2>
 <div class="rule"></div>
 <table><thead><tr><th></th><th>WebSockets</th><th>JSON stream over HTTP</th></tr></thead><tbody>
 <tr><td>Transport</td><td>Persistent bidirectional TCP after an HTTP upgrade</td><td>Long-lived HTTP response, newline-delimited JSON</td></tr>
@@ -336,7 +338,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </tbody></table>
 <p>Both are instant delivery to your server. Neither uses FCM. The banner is only about transport, not about push providers.</p>
 <p>On a proxy profile the server sits behind the VPN client&#39;s forwarder or an external TLS terminator, which passes WebSocket upgrades without extra config. If the terminator changes later, it must forward the Upgrade and Connection headers. A direct profile has no terminator.</p>
-<h2><span class="num">2</span>6.2 Why WebSockets usually save battery</h2>
+<h2 id="62-why-websockets-usually-save-battery"><span class="num">2</span>6.2 Why WebSockets usually save battery</h2>
 <div class="rule"></div>
 <ul>
 <li>One TCP connection with small framed messages, no repeated HTTP parsing.</li>
@@ -344,7 +346,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The app uses exact alarms to reconnect after Doze instead of polling.</li>
 </ul>
 <p>Community measurements put a self-hosted WebSocket at roughly 1% per hour on Wi-Fi. Mobile data, especially 5G, is higher. Treat that as a rough number, not a guarantee.</p>
-<h2><span class="num">3</span>6.3 What to enable on the phone</h2>
+<h2 id="63-what-to-enable-on-the-phone"><span class="num">3</span>6.3 What to enable on the phone</h2>
 <div class="rule"></div>
 <ol>
 <li>Tap &quot;Enable now&quot; on the banner, or open Settings -&gt; Advanced -&gt; Connection protocol -&gt; WebSockets.</li>
@@ -354,7 +356,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Keep the VPN connected. The socket goes to your server over the private network.</li>
 <li>If the server uses auth (<a href="operations.html#72-auth-and-tokens">section 7.2</a>), carry the token as a custom header and do not add a user: Settings -&gt; Advanced -&gt; Custom headers, server URL <code>https://&lt;host&gt;</code>, name <code>Authorization</code>, value <code>Bearer tk_...</code>. The app sends it on every request to that server, including the WebSocket handshake. The header is stored and looked up by the exact base URL typed in the add dialog; a trailing slash or a different port is a different entry. If an <code>Authorization</code> entry exists for that URL, edit it; a second header with the same name and URL is refused. <code>phone</code>&#39;s password is a random value that is not recorded, so the header is the only app credential. The add dialog shows its login page when <code>GET /&lt;topic&gt;/auth</code> returns <code>401</code> or <code>403</code> and no user is stored; with an empty Manage users list there is nothing to delete, so fix the header&#39;s URL or value instead. For curl and scripts the same token works as a Bearer header, or as basic auth with an empty username and the token as the password (<code>-u &quot;:tk_...&quot;</code>). A non-empty username with the token as the password returns <code>401</code>.</li>
 </ol>
-<h2><span class="num">4</span>6.4 Battery expectations</h2>
+<h2 id="64-battery-expectations"><span class="num">4</span>6.4 Battery expectations</h2>
 <div class="rule"></div>
 <p>Two persistent things run on the phone: the VPN client and the ntfy socket. Both cost battery; neither is free.</p>
 <ul>
@@ -364,7 +366,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Multiple topics share one connection. Adding topics does not add sockets.</li>
 </ul>
 <p>The low-battery alternative is FCM, and this setup rejects it. There is no zero-Google transport that is as cheap as FCM.</p>
-<h2><span class="num">5</span>6.5 Test procedure</h2>
+<h2 id="65-test-procedure"><span class="num">5</span>6.5 Test procedure</h2>
 <div class="rule"></div>
 <ol>
 <li>Switch to WebSockets.</li>
@@ -375,7 +377,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ol>
 <li>The notification should arrive within seconds.</li>
 </ol>
-<h2><span class="num">6</span>6.6 Troubleshooting</h2>
+<h2 id="66-troubleshooting"><span class="num">6</span>6.6 Troubleshooting</h2>
 <div class="rule"></div>
 <p>&quot;WebSocket not supported&quot;: wrong URL, TLS mismatch, or a proxy stripping the Upgrade headers. Test the same URL in the phone browser. With a TLS terminator in the path, check its status and the ntfy log for the upgrade request: <code>native/data/ntfy.log</code> on a native root, <code>docker logs ntfy</code> on a container root.</p>
 <p>Delayed after the screen turns off: check the exact alarms permission, battery optimization, and the foreground notification. Also confirm the VPN is still connected; Android may pause it.</p>

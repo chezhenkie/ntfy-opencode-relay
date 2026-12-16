@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,17 +322,17 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>09-permission-reply-routing.md - phone permission replies bound to the ask</h1>
+    <h1 id="09-permission-reply-routingmd---phone-permission-replies-bound-to-the-ask">09-permission-reply-routing.md - phone permission replies bound to the ask</h1>
   </header>
   <main>
-<h2><span class="num">1</span>Header</h2>
+<h2 id="header"><span class="num">1</span>Header</h2>
 <div class="rule"></div>
 <ul>
 <li>Scope: how <code>/allow</code>, <code>/always</code>, and <code>/deny</code> from the phone select the OpenCode session and permission request they answer.</li>
 <li>Status: implemented and live-verified on 2026-11-13; the UI-driven ask case passed on 2026-11-18. The local audit holds the matrix.</li>
 <li>Related: <code>01-phone-continuation.md</code> (permission contract), <code>08-comms-and-mcp.md</code> (interfaces), <code>../operations.md</code> (notification behavior), <code>../phone-app-user-manual.md</code> (phone commands), <code>../open-work.md</code> item 10.2.</li>
 </ul>
-<h2><span class="num">2</span>1. Problem</h2>
+<h2 id="1-problem"><span class="num">2</span>1. Problem</h2>
 <div class="rule"></div>
 <p>A phone reply is routed by ambient state, not by the notification the user saw. The push names the session, and the relay holds the request id; the reply path ignores both and re-resolves a session from the pin, then asks only that session for pending permissions. Any ask in another session is unreachable from the phone, and the error names the pinned session as if no ask existed.</p>
 <p>Live evidence, 2026-11-13:</p>
@@ -341,7 +343,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Both asks stayed pending. Replying would have required typing <code>ses_e2b1370e...</code> after <code>/to</code>, which is unacceptable on a phone.</li>
 </ul>
 <p>The same failure occurs with one session when the pin is stale, and with any ask raised by an API session, a subagent, or a background run while the pinned session is idle.</p>
-<h2><span class="num">3</span>2. Root cause</h2>
+<h2 id="2-root-cause"><span class="num">3</span>2. Root cause</h2>
 <div class="rule"></div>
 <p><code>reply_to_permission</code> in <code>rust/crates/inbound/src/permission.rs</code> at the time of the report (the pre-fix flow):</p>
 <ol>
@@ -352,11 +354,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ol>
 <p>The function never uses the ask that the outbound scheduler published. The registry of what the phone was told does not exist. The pin is a prompt-routing concept that leaks into permission replies, so the reply target depends on state the phone user cannot see and does not control.</p>
 <p><code>permission.replied</code> removes the pending timer, but there is no record of a published ask, so a desktop answer cannot invalidate a phone target.</p>
-<h2><span class="num">4</span>3. Decision</h2>
+<h2 id="3-decision"><span class="num">4</span>3. Decision</h2>
 <div class="rule"></div>
 <p>A permission request becomes a first-class object from the moment its push is published. The session and request id are bound at publish time and stored with a short code. A phone reply resolves that record. No part of the permission reply path reads the routing hint, the routing preference, the active map, or session recency.</p>
 <p>The routing hint keeps its meaning for text prompts only. Since 0.11.0 it is a one-shot pending target plus a 10-minute continuity hint, not a pin; the reply path still ignores it. Reaching the right session is achieved by not guessing: the ask carries the session it belongs to.</p>
-<h2><span class="num">5</span>4. Requirements</h2>
+<h2 id="4-requirements"><span class="num">5</span>4. Requirements</h2>
 <div class="rule"></div>
 <ul>
 <li>R1 Bind at publish: an ask enters the registry immediately before its push is published, with session id, request id, title, and push time.</li>
@@ -374,7 +376,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>R13 Observability: one log line per register, resolve, remove, and evict; <code>/status</code> reports <code>asks &lt;n&gt;</code>.</li>
 <li>R14 The phone never needs a session id to answer a permission ask.</li>
 </ul>
-<h2><span class="num">6</span>5. Registry</h2>
+<h2 id="5-registry"><span class="num">6</span>5. Registry</h2>
 <div class="rule"></div>
 <p>Fields per record: <code>code</code>, <code>request</code> (the permission id, <code>per_...</code>), <code>session</code> (<code>ses_...</code>), <code>topic</code>, <code>title</code> (session title at push time), <code>pushed</code> (epoch ms).</p>
 <p>Ordering: <code>pushed</code> ascending, ties broken by <code>request</code>. The default target is the only live record on the topic; several live records are ambiguous and approve nothing.</p>
@@ -383,7 +385,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <pre><code class="language-json">{&quot;version&quot;:1,&quot;asks&quot;:[{&quot;code&quot;:&quot;3f2a&quot;,&quot;request&quot;:&quot;per_1d4e...&quot;,&quot;session&quot;:&quot;ses_e2b1...&quot;,&quot;topic&quot;:&quot;oc-proj&quot;,&quot;title&quot;:&quot;phone round&quot;,&quot;pushed&quot;:1794573661000}]}</code></pre>
 <p>Write path: serialize, write a temporary file in the same directory, <code>sync_all</code>, rename, fsync the parent on Unix, mode 0600 on Unix. Read path: missing file is an empty registry; a file that is unreadable, larger than 1 MiB, not UTF-8, invalid JSON, or a version other than 1 moves the file to <code>&lt;name&gt;.corrupt-&lt;ms&gt;</code> and starts empty.</p>
 <p>The registry stores no tokens, command text, or file paths. Titles are the same text already published to the phone.</p>
-<h2><span class="num">7</span>6. Reply resolution</h2>
+<h2 id="6-reply-resolution"><span class="num">7</span>6. Reply resolution</h2>
 <div class="rule"></div>
 <p>Grammar: the existing native verbs plus one optional token, case-insensitive: <code>/allow</code>, <code>/allow 3f2a</code>, <code>/allow #3f2a</code>; same for <code>always</code> and <code>deny</code>.</p>
 <ol>
@@ -402,7 +404,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>5xx or transport error</td><td>keep record, error push; the user can retry</td></tr>
 </tbody></table>
 <p>A reply after a desktop answer therefore removes the record and acks <code>already answered in &lt;title&gt; (&lt;code&gt;)</code>, rather than naming another session as having no pending request.</p>
-<h2><span class="num">8</span>7. Publish path</h2>
+<h2 id="7-publish-path"><span class="num">8</span>7. Publish path</h2>
 <div class="rule"></div>
 <p>The outbound scheduler keeps its 15 s grace. On a due timer the worker:</p>
 <ol>
@@ -414,7 +416,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The push body adds one line: <code>Reply /allow &lt;code&gt;, /always &lt;code&gt;, or /deny &lt;code&gt;; with one ask, /allow is enough.</code> The code appears in the body only; the title stays <code>&lt;project&gt; - permission requested</code>, so notification actions and previews stay unchanged.</p>
 <p>A persist failure leaves the scheduler entry pending and retries with a 250 ms to 4 s delay; once the next delay would push the attempt past the 30 s budget the entry is dropped with one error log line, and the ask remains answerable on the desktop. This bounds a broken state directory without silently spinning.</p>
 <p>The grace is a heuristic. OpenCode does not expose its auto-approve mode, so the relay cannot know in advance that an ask will be answered automatically, and a reply that arrives after the push has gone out cannot retract it. The phone reply then resolves the tombstone or the server outcome, so a late answer reports an outcome rather than a pending ask.</p>
-<h2><span class="num">9</span>8. Desktop and event interaction</h2>
+<h2 id="8-desktop-and-event-interaction"><span class="num">9</span>8. Desktop and event interaction</h2>
 <div class="rule"></div>
 <ul>
 <li><code>permission.replied</code> removes the record by request id. This covers an answer given on the desktop after the push, and a rejection that races the push.</li>
@@ -424,7 +426,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>/to</code> and <code>/auto</code> do not touch the registry.</li>
 <li>A removed record is remembered in memory for 15 minutes, at most 32 entries. A later phone reply for that request or code acks <code>already answered in &lt;title&gt; (&lt;code&gt;)</code>. Tombstones are not persisted; after a restart the server outcome still maps a dead ask to already answered.</li>
 </ul>
-<h2><span class="num">10</span>9. Restart and reconciliation</h2>
+<h2 id="9-restart-and-reconciliation"><span class="num">10</span>9. Restart and reconciliation</h2>
 <div class="rule"></div>
 <ul>
 <li>On start, load the file. Do not scan sessions; startup latency and API load stay unchanged.</li>
@@ -433,11 +435,12 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>An OpenCode restart invalidates the ids; the first reply removes the record and acks already answered.</li>
 <li>The registry is per relay process. The relay serves every root in <code>projectRoots</code>, so one file covers several topics; each record stores its topic, and a reply resolves the record by short code within the topic it arrived on.</li>
 </ul>
-<h2><span class="num">11</span>10. Status and logs</h2>
+<h2 id="10-status-and-logs"><span class="num">11</span>10. Status and logs</h2>
 <div class="rule"></div>
 <ul>
 <li><code>/status</code> adds <code>asks &lt;n&gt;</code> after the <code>target</code> line. Additive; no existing field changes.</li>
-<li>Log lines, no full command text:</li>
+<li>Log lines, no full command text:
+<ul>
 <li><code>permission ask code=&lt;code&gt; session=&lt;id&gt; request=&lt;id&gt;</code></li>
 <li><code>permission reply code=&lt;code&gt; decision=&lt;once|always|reject&gt;</code></li>
 <li><code>permission ask removed code=&lt;code&gt; reason=&lt;answered|evicted|publish-failed&gt;</code></li>
@@ -446,7 +449,9 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>permission push skipped: no session id</code> and <code>permission push skipped: no request id</code></li>
 <li><code>permission ask kept request=&lt;id&gt;: &lt;error&gt;</code> when the desktop-answer removal fails, and <code>permission ask code=&lt;code&gt; stays: &lt;error&gt;</code> when a publish failure cannot remove the record</li>
 </ul>
-<h2><span class="num">12</span>11. Tests</h2>
+</li>
+</ul>
+<h2 id="11-tests"><span class="num">12</span>11. Tests</h2>
 <div class="rule"></div>
 <p>Unit, fake adapter and fake permissions API:</p>
 <ul>
@@ -465,7 +470,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Restart the relay with a pending ask; the phone reply still resolves it.</li>
 <li>Send <code>/allow</code> with no asks; the error is global, not tied to a session.</li>
 </ol>
-<h2><span class="num">13</span>12. Migration</h2>
+<h2 id="12-migration"><span class="num">13</span>12. Migration</h2>
 <div class="rule"></div>
 <ul>
 <li>Version 0.9.0: daemon behavior and phone contract change.</li>
@@ -473,14 +478,14 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Docs to update in the same change: this file, <code>../phone-app-user-manual.md</code> (reply line and code), <code>../operations.md</code> (permission routing, the pin is prompt-only), <code>../tree.md</code> (new spec file), <code>../open-work.md</code> 10.2 (unblocked only after live acceptance), <code>CHANGELOG.md</code>.</li>
 <li>The 10.2 audit records the defect, the fix version, and the completed live matrix.</li>
 </ul>
-<h2><span class="num">14</span>13. Out of scope</h2>
+<h2 id="13-out-of-scope"><span class="num">14</span>13. Out of scope</h2>
 <div class="rule"></div>
 <ul>
 <li>ntfy notification action buttons; the command message stays the transport.</li>
 <li>Sharing approvals across topics; the registry is per relay.</li>
 <li>A generic job or command router; <code>/allow</code> stays a native verb, not a table action.</li>
 </ul>
-<h2><span class="num">15</span>14. Question form replies</h2>
+<h2 id="14-question-form-replies"><span class="num">15</span>14. Question form replies</h2>
 <div class="rule"></div>
 <p>The relay does not interpret a question form. The phone sends <code>/answer</code> followed by any text; the relay resolves the newest pushed form and cancels it with that text as the reason, so the desktop form closes at once and the assistant reads the text as the result of the question it asked. The assistant decides whether the text answers the question and asks again when it does not. The routing target, the pin, and session recency are never consulted.</p>
 <ul>

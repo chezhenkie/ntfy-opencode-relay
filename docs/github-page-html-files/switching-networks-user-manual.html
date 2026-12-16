@@ -211,13 +211,15 @@ h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter
 h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
 h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
 h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
 p{margin:0 0 16px}
 em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
 strong{color:var(--accent);font-weight:600;transition:color .25s}
 table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
 th,td{text-align:left;padding:10px 14px;vertical-align:top}
 th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
-td{font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
 tr:last-child td{border-bottom:none}
 .callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
 .callout strong{font-family:var(--font-ui);font-style:normal}
@@ -320,11 +322,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </div>
 <div class="wrap">
   <header>
-    <h1>Switching networks - user manual</h1>
+    <h1 id="switching-networks---user-manual">Switching networks - user manual</h1>
   </header>
   <main>
 <p>How to move the ntfy server between a proxy network, a direct VPN, and the local network. The tool is <code>ntfy-deploy</code>; the standard is <a href="specsheet/13-network-vpn-switching.html">specsheet 13</a>. A switch changes one file and nothing on the host network: no portproxy, no firewall rule, no route, no elevation. Install and first-run steps are in <a href="operations.html">operations.md</a>; the phone side is in <a href="phone-app-user-manual.html">phone-app-user-manual.md</a>.</p>
-<h2><span class="num">1</span>1. What a switch does</h2>
+<h2 id="1-what-a-switch-does"><span class="num">1</span>1. What a switch does</h2>
 <div class="rule"></div>
 <p>A switch writes the active profile in <code>ntfy-deploy.json</code>. The relay&#39;s edge reads the record within a second:</p>
 <ul>
@@ -341,7 +343,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>TLS</td><td>the client&#39;s terminator</td><td>none</td><td>none</td></tr>
 </tbody></table>
 <p>The record stores an interface name, never an IP address. A new VPN is a new profile, not a code change.</p>
-<h2><span class="num">2</span>2. Before you start</h2>
+<h2 id="2-before-you-start"><span class="num">2</span>2. Before you start</h2>
 <div class="rule"></div>
 <ul>
 <li>On a native root the relay is running and <code>curl.exe -sS http://[::1]:8810/v1/health</code> answers <code>200</code>, or <code>503</code> with <code>&quot;healthy&quot;:false</code> while ntfy sleeps; both mean the front is up. On a container root the same address answers <code>200</code> when the container is up, and there is no front or asleep <code>503</code>. On Linux use <code>http://127.0.0.1:8810</code>.</li>
@@ -350,7 +352,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>The phone is on the same private network and you can reach its ntfy settings.</li>
 <li>No elevated shell is needed. If an old 0.7.4 portproxy row still holds the port, see section 8.</li>
 </ul>
-<h2><span class="num">3</span>3. The profile record</h2>
+<h2 id="3-the-profile-record"><span class="num">3</span>3. The profile record</h2>
 <div class="rule"></div>
 <p><code>ntfy-deploy.json</code> holds the network record plus the container block this helper owns. A native root uses only the network part:</p>
 <pre><code class="language-json">{
@@ -378,7 +380,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
   ]
 }</code></pre>
 <p><code>active</code> is the only field a switch changes. The target of a proxy profile is the loopback listener the forwarder reaches: the configured front on a native root (shipped defaults <code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux), or the Docker publish at the platform loopback address on a container root. The forwarder configured in the VPN client points there.</p>
-<h2><span class="num">4</span>4. Switch with the menu</h2>
+<h2 id="4-switch-with-the-menu"><span class="num">4</span>4. Switch with the menu</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode</code></pre>
 <p>The tool lists every profile and its current state:</p>
@@ -403,7 +405,7 @@ result: applied
 phone server URL: http://&lt;address&gt;:8810
 set this URL in the app if it changed; the token stays the same.</code></pre>
 <p>A proxy profile prints <code>forwarder: &lt;target&gt;</code> instead of <code>interface</code> and <code>address</code>. A container root prints <code>backend: container</code>, the container and env lines, and <code>container state: reused</code> or <code>recreated</code>.</p>
-<h2><span class="num">5</span>5. Switch with a name</h2>
+<h2 id="5-switch-with-a-name"><span class="num">5</span>5. Switch with a name</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode tailscale
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode nord
@@ -412,7 +414,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <p>Preview a switch without changing anything:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode lan --dry-run</code></pre>
 <p>This prints the document it would write and the health plan, and writes nothing.</p>
-<h2><span class="num">6</span>6. Add a profile</h2>
+<h2 id="6-add-a-profile"><span class="num">6</span>6. Add a profile</h2>
 <div class="rule"></div>
 <p>A VPN that gives the host an interface address uses a <code>direct</code> profile. A VPN client that forwards a public name to loopback uses a <code>proxy</code> profile.</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile add --id office --kind direct --interface &lt;interface&gt; --port 8810
@@ -420,7 +422,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile list
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile remove office</code></pre>
 <p>The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only; switch to it with <code>mode &lt;id&gt;</code>.</p>
-<h2><span class="num">7</span>7. Set the phone</h2>
+<h2 id="7-set-the-phone"><span class="num">7</span>7. Set the phone</h2>
 <div class="rule"></div>
 <p>After the switch, open ntfy on the phone, open the subscription, and set the server URL the command printed. The token in the custom <code>Authorization</code> header stays the same, and so does the topic.</p>
 <ul>
@@ -429,7 +431,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <li>Direct LAN: <code>http://&lt;lan-address&gt;:8810</code>.</li>
 </ul>
 <p>On a proxy path the app reconnects over <code>wss://</code>; on a direct path it uses <code>ws://</code> inside the private network. Send one message from the phone and answer it from the desktop to prove both directions.</p>
-<h3>The Windows firewall prompt</h3>
+<h3 id="the-windows-firewall-prompt">The Windows firewall prompt</h3>
 <p>This is not an inbound rule from the internet. The edge listens only on the private network&#39;s interface address and on loopback; the host has no public address and no port forward, so no internet host can reach the port.</p>
 <p>The first time the edge binds a direct interface address, Windows may still show &quot;Windows Defender Firewall has blocked some features of this app&quot;. The answer is written as rules for <code>ntfy-relay.exe</code>: Allow writes TCP and UDP allow rules for any local port and any remote address on the checked profiles, and Cancel or close writes block rules with the same scope. A block rule overrides the VPN client&#39;s peer allowance, so the phone stops reaching the host even though the listener and <code>ntfy-deploy status</code> still answer. The project writes neither, and a switch never does.</p>
 <p>Windows asks whenever a program listens on an address other than loopback and no rule names that program. The private network owns the allowance: Nord Meshnet writes an inbound allow for its peer addresses that names no program, so the phone reaches the listener with no relay rule. Leaving the prompt unanswered writes nothing and the listener serves; a phone message was accepted with every <code>ntfy-relay.exe</code> rule removed.</p>
@@ -437,7 +439,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <pre><code class="language-powershell">netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;
 netsh advfirewall firewall show rule name=&quot;ntfy-relay.exe&quot;</code></pre>
 <p>The second command answers <code>No rules match the specified criteria.</code> when the set is gone. The listener does not move. The next direct bind after a delete asks again; the <a href="firewall.html">Firewall and the relay</a> chapter covers the LAN exposure and the proxy alternative.</p>
-<h2><span class="num">8</span>8. Migrating a 0.7.4 root</h2>
+<h2 id="8-migrating-a-074-root"><span class="num">8</span>8. Migrating a 0.7.4 root</h2>
 <div class="rule"></div>
 <p>The 0.7.4 file used <code>mode</code> and <code>baseUrl</code>; the profile-record build uses the record. With the network connected and the old file present, run:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;</code></pre>
@@ -446,12 +448,12 @@ netsh advfirewall firewall show rule name=&quot;ntfy-relay.exe&quot;</code></pre
 <pre><code class="language-powershell">netsh interface portproxy delete v4tov6 listenaddress=&lt;address&gt; listenport=8810
 netsh interface portproxy show all</code></pre>
 <p>This is a one-time migration from the old model, not a switch. The new tool never runs <code>netsh</code> and never asks for elevation. If a row still holds the port, the relay logs <code>edge: bind &lt;address&gt;: ...</code>; an old row can still answer health, so remove the row and let the edge rebind.</p>
-<h2><span class="num">9</span>9. Check and roll back</h2>
+<h2 id="9-check-and-roll-back"><span class="num">9</span>9. Check and roll back</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; status</code></pre>
 <p><code>status</code> prints the active profile, its URL, the interface and every current address (direct) or the target and forwarder state (proxy), and the application health. Exit 0 means the active profile is healthy; 3 means it is not; 2 is an invalid record; 4 is a platform failure. A direct profile with no current address prints <code>note: interface &lt;name&gt; has no current address</code>.</p>
 <p>Rolling back is the same command with the other profile. The relay process, the token, and the topic do not change.</p>
-<h2><span class="num">10</span>10. When it fails</h2>
+<h2 id="10-when-it-fails"><span class="num">10</span>10. When it fails</h2>
 <div class="rule"></div>
 <table><thead><tr><th>symptom</th><th>cause</th><th>fix</th></tr></thead><tbody>
 <tr><td><code>config: cannot read ...ntfy-deploy.json</code></td><td>no record on this root</td><td>run <code>ntfy-deploy init --mode ... --base-url ...</code></td></tr>
@@ -464,7 +466,7 @@ netsh interface portproxy show all</code></pre>
 <tr><td>the phone cannot connect, status is ok</td><td>phone URL or its network</td><td>set the URL the switch printed; check the phone is on the same private network</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td>the phone base URL does not match the current profile</td><td>switch to the profile the phone uses; links follow the base URL</td></tr>
 </tbody></table>
-<h2><span class="num">11</span>11. Exit codes</h2>
+<h2 id="11-exit-codes"><span class="num">11</span>11. Exit codes</h2>
 <div class="rule"></div>
 <p><code>0</code> ok. <code>2</code> invalid config, unknown argument, or an unavailable name. <code>3</code> unhealthy: the active profile has no address, no listener, an unreachable forwarder, or an unhealthy application. <code>4</code> a platform command failed.</p>
   </main>
