@@ -33,6 +33,7 @@ rust/
     inbound/    lib: filter, dedupe, queue, routing, control, prompting, inbox prune
     outbound/   lib: turn tracker, file scan, permission and question mapping, manual send, seen journal, backfill, event dedupe
     control/    lib: endpoint types, root policy, runtime file, pid liveness, blocking client
+    web/        lib: gatehouse MCP peer client, transport seam, strict bodyHash carrier, defence stage hooks
     native/     lib: ntfy pin, archive verify and extract, server config, ntfy child, front listener, profile record
     app/        bin: CLI, supervisor, lock, logging, signal handling, MCP stdio loop
     deploy/     bin: ntfy-deploy, deploy config, container apply or native route, network mode
@@ -45,6 +46,7 @@ Dependency direction:
 ```text
 app      -> inbound, outbound, opencode, ntfy, control, native, core
 control  -> core
+web      -> core, control
 inbound  -> core
 outbound -> core, ntfy, opencode
 opencode -> core

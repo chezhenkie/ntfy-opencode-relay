@@ -2,7 +2,7 @@
 
 ## Header
 
-- Status: specified in this part, not built yet. The crate, the app MCP parity, the defence-tier port, and the config repoint build in the phases in section 10. Nothing on this route carries live agent traffic until the enablement gate in section 7 passes in full.
+- Status: phase 2 built (the `web` crate with transport seam and production transport, strict carrier both directions, the `web` config section, defence stage hooks with the pass-through prompt slot, and fake-transport tests). The app MCP parity (phase 3), the defence-tier port (phase 4), and the config repoint (phase 6) are not built. Nothing on this route carries live agent traffic until the enablement gate in section 7 passes in full.
 - Scope: the relay side of the web route only: the new `web` crate that carries relay-to-webstack IO, the strict `bodyHash` head-field carrier on the relay-to-gatehouse hop, the defence stage hooks, the `web` config section, the app MCP parity tools, and the owner-present repoint step. Gatehouse and webmoat internals stay in the web project's own specs (03 gatehouse, 07 MCP surface, 08 traffic hashing); this part pins only the peer interface and the relay behaviour.
 - Decided for this build (owner, at build start): the carrier is the `bodyHash` HTTP head field beside the body, strict in both directions with no bare acceptance on this route; the route stays off until the defence tiers land; the crate is `rust/crates/web` (package `ntfy-relay-web`).
 - Related: `00-overview.md`, `06-rust-crate-split.md`, `12-control-path.md`, `15-traffic-hashing.md`, `rust/crates/control/src/types.rs`, `rust/crates/app/src/mcp.rs`, `rust/crates/core/src/config.rs`.
@@ -72,7 +72,7 @@
 
 ## 9. Vectors and tests
 
-- The algorithm pin is the five shared vectors in `15-traffic-hashing.md` section 5, computed by the same `control` helpers; their digests are not restated here. The relay surface vectors (the exact initialize, ask `tools/call`, running-state reply, and record reply bytes) are pinned in the `web` crate tests when the crate builds, with each expected head field asserted against the digest of the exact bytes in the test.
+- The algorithm pin is the five shared vectors in `15-traffic-hashing.md` section 5, computed by the same `control` helpers; their digests are not restated here. The relay surface vectors (the exact initialize, ask `tools/call`, running-state reply, and record reply bytes) are pinned in the `web` crate tests, with each expected head field asserted against the digest of the exact bytes in the test.
 - Fake-transport tests through the seam in section 4 cover: a correct field passes in both directions; outbound bytes captured at the seam carry the digest of those exact bytes; a wrong inbound field refuses before parsing; a malformed inbound field refuses with the `invalid` short form; a missing inbound field refuses (bare acceptance is a failure on this route); a tampered body with the original field refuses; an empty 202 acknowledgement passes for the notification only; gatehouse tool errors and running states pass through unchanged. 401 and 429 status-only replies map as in section 8.
 - The same tests cover a missing token failing before transport, an over-cap reply refusing, and captured log output containing no query, URL, record text, token, or full hash.
 - The app MCP tests cover the parity listing: ask and result listed only while the route is active, the disabled direct call refuses without transport, and a scripted record passes through as the tool result text unchanged.

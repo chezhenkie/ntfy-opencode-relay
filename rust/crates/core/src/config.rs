@@ -24,6 +24,7 @@ pub const DEFAULT_MAX_FILE_BYTES: u64 = 15 * 1024 * 1024;
 pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 16_384;
 pub const DEFAULT_REPLAY_WINDOW_MINUTES: i64 = 60;
 pub const DEFAULT_OPENCODE_TIMEOUT_MS: u64 = 30_000;
+pub const DEFAULT_WEB_TIMEOUT_MS: u64 = 120_000;
 
 #[derive(Debug)]
 pub struct ConfigError {
@@ -76,6 +77,19 @@ pub struct NativeConfig {
 pub struct FrontConfig {
     pub listen: String,
     pub wake_timeout_ms: u64,
+}
+
+/// The relay-to-webstack route (docs/specsheet 16). Absent means off. When
+/// not enabled, the URL and token values are not validated, so a root can
+/// pre-stage the section before the token is minted; an enabled section
+/// with a bad URL or a missing token file refuses web calls as unavailable
+/// without rejecting relay startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebConfig {
+    pub enabled: bool,
+    pub gatehouse_url: Option<String>,
+    pub token_file: Option<PathBuf>,
+    pub timeout_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,6 +225,8 @@ pub struct Config {
     pub ntfy: NtfyConfig,
     /// The front listener; none means the phone reaches ntfy directly.
     pub front: Option<FrontConfig>,
+    /// The relay-to-webstack route; none means the section is absent.
+    pub web: Option<WebConfig>,
     pub project_roots: Vec<PathBuf>,
     pub opencode: OpencodeConfig,
     pub adapter: AdapterConfig,
@@ -229,6 +245,7 @@ const TOP_LEVEL_KEYS: &[&str] = &[
     "enabled",
     "ntfy",
     "front",
+    "web",
     "projectRoots",
     "opencode",
     "adapter",
@@ -251,6 +268,7 @@ const NTFY_KEYS: &[&str] = &[
     "native",
 ];
 const OPENCODE_KEYS: &[&str] = &["baseUrl", "timeoutMs"];
+const WEB_KEYS: &[&str] = &["enabled", "gatehouseUrl", "tokenFile", "timeoutMs"];
 const ADAPTER_KEYS: &[&str] = &["name", "agent", "model"];
 const MODEL_KEYS: &[&str] = &["providerID", "id", "variant"];
 const ROUTING_KEYS: &[&str] = &["delivery", "preferRunning"];
@@ -671,6 +689,8 @@ fn resolve(
         16_777_216,
     )? as u64;
 
+    let web = parse_web(raw.get("web"), base_dir, home)?;
+
     let outbound = parse_outbound(raw.get("outbound"))?;
 
     let logging = raw.get("logging");
@@ -704,6 +724,7 @@ fn resolve(
         .unwrap_or_default();
     for (name, allowed) in [
         ("ntfy", NTFY_KEYS),
+        ("web", WEB_KEYS),
         ("opencode", OPENCODE_KEYS),
         ("adapter", ADAPTER_KEYS),
         ("routing", ROUTING_KEYS),
@@ -734,6 +755,7 @@ fn resolve(
             native,
         },
         front,
+        web,
         project_roots,
         opencode: OpencodeConfig {
             base_url,
@@ -854,6 +876,53 @@ fn parse_front(value: Option<&Value>, server: &str) -> Result<Option<FrontConfig
     Ok(Some(FrontConfig {
         listen,
         wake_timeout_ms,
+    }))
+}
+
+/// `web` or none. The section is optional and absent means off. Wrong JSON
+/// types for its fields are config errors like the other sections; the URL
+/// form and the token-file presence are not loader rules, because an
+/// enabled section with a bad URL or no token file refuses web calls as
+/// unavailable without rejecting relay startup (spec 16 section 6).
+fn parse_web(
+    value: Option<&Value>,
+    base_dir: &Path,
+    home: Option<&Path>,
+) -> Result<Option<WebConfig>, ConfigError> {
+    let raw = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value @ Value::Object(_)) => value,
+        Some(_) => return Err(ConfigError::new("config: web must be an object or null")),
+    };
+    let enabled = match raw.get("enabled") {
+        None => false,
+        Some(Value::Bool(enabled)) => *enabled,
+        Some(_) => return Err(ConfigError::new("config: web.enabled must be a boolean")),
+    };
+    let timeout_ms = match raw.get("timeoutMs") {
+        None => DEFAULT_WEB_TIMEOUT_MS,
+        value => require_integer(value, "web.timeoutMs", 1, 3_600_000)? as u64,
+    };
+    let gatehouse_url = match raw.get("gatehouseUrl") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(url)) => Some(url.trim().to_string()),
+        Some(_) => {
+            return Err(ConfigError::new(
+                "config: web.gatehouseUrl must be a string",
+            ))
+        }
+    };
+    let token_file = match raw.get("tokenFile") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(path)) if path.trim().is_empty() => None,
+        Some(Value::String(path)) => Some(resolve_path(path.trim(), base_dir, home)?),
+        Some(_) => return Err(ConfigError::new("config: web.tokenFile must be a string")),
+    };
+    Ok(Some(WebConfig {
+        enabled,
+        gatehouse_url,
+        token_file,
+        timeout_ms,
     }))
 }
 
@@ -1397,6 +1466,84 @@ mod tests {
         bad_event["outbound"] = json!({ "events": { "session.turn": true } });
         let error = load_config_from_text(&bad_event.to_string(), None, &home()).unwrap_err();
         assert!(error.message().contains("session.turn"), "{error}");
+    }
+
+    #[test]
+    fn web_section_is_absent_by_default_and_parses_when_present() {
+        let plain = load_config_from_text(&minimal().to_string(), None, &home()).unwrap();
+        assert_eq!(plain.web, None);
+
+        let mut raw = minimal();
+        raw["web"] = json!({
+            "enabled": true,
+            "gatehouseUrl": "http://gatehouse.test/mcp",
+            "tokenFile": "gatehouse.token",
+            "timeoutMs": 45000,
+        });
+        let config = load_config_from_text(
+            &raw.to_string(),
+            Some(&base().join("ntfy-relay.json")),
+            &home(),
+        )
+        .unwrap();
+        assert_eq!(
+            config.web,
+            Some(WebConfig {
+                enabled: true,
+                gatehouse_url: Some("http://gatehouse.test/mcp".to_string()),
+                token_file: Some(base().join("gatehouse.token")),
+                timeout_ms: 45_000,
+            })
+        );
+        assert!(config.unknown_keys.is_empty());
+
+        let mut raw = minimal();
+        raw["web"] = json!({ "gatehouseUrl": "https://gatehouse.test/mcp" });
+        let config = load_config_from_text(&raw.to_string(), None, &home()).unwrap();
+        let web = config.web.expect("web section");
+        assert!(!web.enabled);
+        assert_eq!(web.timeout_ms, DEFAULT_WEB_TIMEOUT_MS);
+        assert_eq!(web.token_file, None);
+    }
+
+    #[test]
+    fn web_values_are_not_validated_while_disabled_but_unknown_keys_are_reported() {
+        let mut raw = minimal();
+        raw["web"] = json!({
+            "enabled": false,
+            "gatehouseUrl": "not a url at all",
+            "tokenFile": "",
+            "bogus": 1,
+        });
+        let config = load_config_from_text(&raw.to_string(), None, &home()).unwrap();
+        let web = config.web.expect("web section");
+        assert!(!web.enabled);
+        assert_eq!(web.gatehouse_url.as_deref(), Some("not a url at all"));
+        assert_eq!(web.token_file, None);
+        assert_eq!(config.unknown_keys, vec!["web.bogus"]);
+    }
+
+    #[test]
+    fn web_bad_types_are_config_errors() {
+        let mut raw = minimal();
+        raw["web"] = json!({ "enabled": "yes" });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("web.enabled"), "{error}");
+
+        let mut raw = minimal();
+        raw["web"] = json!("on");
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("config: web must"), "{error}");
+
+        let mut raw = minimal();
+        raw["web"] = json!({ "enabled": true, "timeoutMs": 0 });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("web.timeoutMs"), "{error}");
+
+        let mut raw = minimal();
+        raw["web"] = json!({ "enabled": true, "gatehouseUrl": 12 });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("web.gatehouseUrl"), "{error}");
     }
 
     #[test]

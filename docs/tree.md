@@ -65,6 +65,11 @@ ntfy-proj\
         src\server.rs                                 loopback listener, framing, caps, bearer check
         src\client.rs                                 blocking loopback client for ntfy-admin
         src\test_support.rs                           temp root for tests
+      web\
+        Cargo.toml
+        src\lib.rs                                      crate root
+        src\client.rs                                  gatehouse MCP peer client: ask and result, strict bodyHash carrier
+        src\transport.rs, defence.rs, log.rs           transport seam, defence and hash stages, Log trait
       native\
         Cargo.toml
         ntfy-pin.json                               pinned ntfy version and archive checksums
