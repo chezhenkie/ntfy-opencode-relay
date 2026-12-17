@@ -888,8 +888,9 @@ impl Worker {
             }
             Err(error) => {
                 self.log.warn(&format!(
-                    "outbound publish failed kind={}: {error}",
-                    message.kind
+                    "outbound publish failed kind={}: {}",
+                    message.kind,
+                    without_url(&error.to_string())
                 ));
                 Err(error.to_string())
             }
@@ -1044,8 +1045,9 @@ impl Worker {
                 ));
             }
             self.log.warn(&format!(
-                "permission ask removed code={} reason=publish-failed: {error}",
-                registered.code
+                "permission ask removed code={} reason=publish-failed: {}",
+                registered.code,
+                without_url(&error.to_string())
             ));
         } else {
             self.last_topic = Some(notice.topic);
@@ -1407,6 +1409,15 @@ fn jitter(ms: i64) -> i64 {
         .unwrap_or(0);
     let factor = 0.8 + (nanos as f64 / 1_000_000_000.0) * 0.4;
     (ms as f64 * factor).round() as i64
+}
+
+/// Drops the `for url (...)` tail transport errors carry, so a logged
+/// failure never includes the topic name from the publish URL.
+pub(crate) fn without_url(message: &str) -> &str {
+    match message.find(" for url (") {
+        Some(start) => &message[..start],
+        None => message,
+    }
 }
 
 pub(crate) fn clip(value: &str, limit: usize) -> String {

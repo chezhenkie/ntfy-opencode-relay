@@ -142,7 +142,8 @@ impl SseTask {
                     auth_failures = 0;
                 }
                 if status < 500 && status != 429 {
-                    self.logger.error(&format!("subscribe failed: {message}"));
+                    self.logger
+                        .error(&format!("subscribe failed: {}", without_url(&message)));
                     if matches!(
                         self.wait(BACKOFF_MAX_MS, &mut topics, &mut shutdown).await,
                         Wait::Stop
@@ -294,7 +295,7 @@ impl SseTask {
         let wait = jitter(*backoff);
         self.logger.warn(&format!(
             "subscribe failed: {}; retry in {wait} ms",
-            clip(message, 300)
+            clip(without_url(message), 300)
         ));
         let stopped = matches!(self.wait(wait, topics, shutdown).await, Wait::Stop);
         *backoff = (*backoff * 2).min(BACKOFF_MAX_MS);
@@ -346,6 +347,15 @@ fn dash_if_empty(value: &str) -> &str {
         "-"
     } else {
         value
+    }
+}
+
+/// Drops the `for url (...)` tail transport errors carry, so a logged
+/// failure never includes the subscribed topic names from the request URL.
+fn without_url(message: &str) -> &str {
+    match message.find(" for url (") {
+        Some(start) => &message[..start],
+        None => message,
     }
 }
 
@@ -574,5 +584,15 @@ mod tests {
         assert_eq!(fake.requests.lock().unwrap().len(), 2);
         shutdown_tx.send(true).unwrap();
         let _ = tokio::time::timeout(Duration::from_secs(2), handle).await;
+    }
+
+    #[test]
+    fn transport_error_logs_drop_the_request_url() {
+        let message = "http transport: error sending request for url (http://127.0.0.1:8811/a,b,c)";
+        assert_eq!(
+            without_url(message),
+            "http transport: error sending request"
+        );
+        assert_eq!(without_url("sse stream ended"), "sse stream ended");
     }
 }
