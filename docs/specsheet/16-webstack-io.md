@@ -30,7 +30,7 @@
 - Outbound: every POST body the relay sends (initialize, notification, tools call) is serialized once to bytes, hashed over those bytes, and sent with the `bodyHash` head field set to that value, unchanged on any resend within the same call.
 - Inbound, strict: every reply that carries a body must carry the `bodyHash` head field, verified before the JSON-RPC body is parsed. Absent, malformed, and wrong values all fail closed as tool error `internal` with the body length and the short forms only (`blake3:` plus eight hex characters, or `invalid`); the body is not parsed, not returned to the agent, and no full hash or body byte is logged. Bare acceptance is not built on this route, unlike bridge version 1 in `15-traffic-hashing.md`.
 - The `notifications/initialized` answer is an empty 202 with no body; it is accepted as a transport acknowledgement for that notification only, with nothing parsed. A status-only refusal with no JSON-RPC body (for example 401 or 429 from the gatehouse front checks) is mapped by status in section 8 and its body bytes are discarded unparsed.
-- Web side, built and scoped by client list: gatehouse `/mcp` now sets the head field on every reply that carries a body and verifies it on requests (web project commit `ffa6860`, local there at the time of writing), with strictness for a client gated by gatehouse `mcp.requireHashClients`; unlisted clients keep absent-accepted while a present wrong field fails closed for every client. The relay client id must be listed there at enablement (section 7); the relay builds no absent-accepted fallback of its own.
+- Web side, built and scoped by client list: gatehouse `/mcp` now sets the head field on every reply that carries a body and verifies it on requests (web project commit `e718f16`, pushed there), with strictness for a client gated by gatehouse `mcp.requireHashClients`; unlisted clients keep absent-accepted while a present wrong field fails closed for every client. The relay client id must be listed there at enablement (section 7); the relay builds no absent-accepted fallback of its own.
 
 ## 4. Crate, transport seam, and defence stages
 
@@ -96,7 +96,7 @@
 
 ## 12. Open items
 
-- Web-side `/mcp` head field: built at web commit `ffa6860` and scoped by `mcp.requireHashClients`; what remains open is listing the relay client id at enablement and proving the section 7 probe end to end, which blocks only enablement, never the relay builds in phases 1 to 5.
+- Web-side `/mcp` head field: built at web commit `e718f16` (pushed web-side) and scoped by `mcp.requireHashClients`; what remains open is listing the relay client id at enablement and proving the section 7 probe end to end, which blocks only enablement, never the relay builds in phases 1 to 5.
 - Defence surfaces and profile selection at the relay edge are undefined until the phase 4 port spec change; the webmoat screen keeps running on fetched pages regardless.
 - Web-initiated incoming tasks (phase 7): originator, authentication, and delivery acknowledgement are undefined.
 - Non-loopback gatehouse URLs: gatehouse terminates no TLS, so a remote-peer deployment needs a private link or a TLS terminator in front of it, as the web specs record; the relay `web.timeoutMs` alignment with the gatehouse ask wait is a machine-step setting, not a negotiated value.

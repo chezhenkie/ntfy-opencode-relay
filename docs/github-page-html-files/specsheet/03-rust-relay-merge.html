@@ -370,7 +370,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The OpenAPI description is marked experimental and the stream is volatile by contract: a slow consumer overflows and fails the stream, and events during a disconnect are missed. Both points drive the failure model in section 8.</p>
 <h2 id="4-target-structure"><span class="num">5</span>4. Target structure</h2>
 <div class="rule"></div>
-<p>The target structure is one Cargo workspace, one binary, and two tasks. That was the merge-era target; the shipped workspace has 11 crates (core, inbound, ntfy, opencode, outbound, control, native, app, deploy, auth, admin) and four binaries.</p>
+<p>The target structure is one Cargo workspace, one binary, and two tasks. That was the merge-era target; the shipped workspace has 12 crates (core, inbound, ntfy, opencode, outbound, control, native, web, app, deploy, auth, admin) and four binaries.</p>
 <pre><code>rust/
   Cargo.toml, Cargo.lock, rust-toolchain.toml
   crates/
