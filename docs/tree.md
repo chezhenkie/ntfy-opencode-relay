@@ -84,7 +84,7 @@ ntfy-proj\
         src\supervisor.rs                             restart policy for the SSE and outbound tasks
         src\native.rs                                 native supervisor, wake gate, idle sleep, base-url watcher
         src\edge.rs                                   interface-bound edge listener, follows the record
-        src\mcp.rs                                    stdio MCP server and send_file tool
+        src\mcp.rs                                    stdio MCP server: send_file, ask and result tools
         tests\mcp.rs                                  spawned stdio handshake, tool contract, fake publish
         tests\main.rs                                 CLI contract: usage text and exit codes
         src\api_client.rs                             rediscovering OpenCode client

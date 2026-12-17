@@ -159,21 +159,9 @@ impl WebClient {
         self
     }
 
-    /// True only while the route is active under spec 16 section 6: the
-    /// section is present, `enabled` is true, and the URL parses as http or
-    /// https with a host and the token file is configured.
+    /// True only while the route is active under spec 16 section 6.
     pub fn is_active(&self) -> bool {
-        match &self.config {
-            Some(config) => {
-                config.enabled
-                    && config
-                        .gatehouse_url
-                        .as_deref()
-                        .is_some_and(url_is_configured)
-                    && config.token_file.is_some()
-            }
-            None => false,
-        }
+        route_is_active(self.config.as_ref())
     }
 
     /// One gatehouse `ask` tool call. Field shapes are validated before the
@@ -443,6 +431,23 @@ impl WebClient {
             body_len,
             status: reply.status,
         })
+    }
+}
+
+/// True only while the route is active under spec 16 section 6: the
+/// section is present, `enabled` is true, and the URL parses as http or
+/// https with a host and the token file is configured.
+pub fn route_is_active(config: Option<&WebConfig>) -> bool {
+    match config {
+        Some(config) => {
+            config.enabled
+                && config
+                    .gatehouse_url
+                    .as_deref()
+                    .is_some_and(url_is_configured)
+                && config.token_file.is_some()
+        }
+        None => false,
     }
 }
 

@@ -682,6 +682,7 @@ dependencies = [
  "ntfy-relay-ntfy",
  "ntfy-relay-opencode",
  "ntfy-relay-outbound",
+ "ntfy-relay-web",
  "serde",
  "serde_json",
  "tokio",

@@ -16,6 +16,7 @@ ntfy-relay-native = { path = "../native" }
 ntfy-relay-ntfy = { path = "../ntfy" }
 ntfy-relay-opencode = { path = "../opencode" }
 ntfy-relay-outbound = { path = "../outbound" }
+ntfy-relay-web = { path = "../web" }
 async-trait = "0.1"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

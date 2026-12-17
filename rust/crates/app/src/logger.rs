@@ -269,6 +269,16 @@ fn writer_loop(file: Option<PathBuf>, max_bytes: u64, receiver: Receiver<Command
     writer.flush();
 }
 
+impl ntfy_relay_web::log::Log for Logger {
+    fn info(&self, message: &str) {
+        Logger::info(self, message);
+    }
+
+    fn warn(&self, message: &str) {
+        Logger::warn(self, message);
+    }
+}
+
 impl ntfy_relay_outbound::log::Log for Logger {
     fn debug(&self, message: &str) {
         Logger::debug(self, message);

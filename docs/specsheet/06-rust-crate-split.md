@@ -44,7 +44,7 @@ rust/
 Dependency direction:
 
 ```text
-app      -> inbound, outbound, opencode, ntfy, control, native, core
+app      -> inbound, outbound, opencode, ntfy, control, native, web, core
 control  -> core
 web      -> core, control
 inbound  -> core
