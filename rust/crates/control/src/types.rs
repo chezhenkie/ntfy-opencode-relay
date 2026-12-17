@@ -98,9 +98,44 @@ pub struct ModePlanData {
     pub command: Vec<String>,
 }
 
+/// One `POST /v1/prompt` file entry: a bare host path, or a host path with
+/// the sender `bodyHash` beside it. The digest covers the exact file
+/// bytes; a supplied digest opts that file into verification, and bare
+/// paths stay accepted in version 1.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum PromptFileInput {
+    Object {
+        path: String,
+        #[serde(rename = "bodyHash")]
+        body_hash: String,
+    },
+    Bare(String),
+}
+
+impl PromptFileInput {
+    /// The host path to attach, in either entry form.
+    pub fn path(&self) -> &str {
+        match self {
+            PromptFileInput::Object { path, .. } => path,
+            PromptFileInput::Bare(path) => path,
+        }
+    }
+
+    /// The sender digest when the object form supplied one.
+    pub fn body_hash(&self) -> Option<&str> {
+        match self {
+            PromptFileInput::Object { body_hash, .. } => Some(body_hash),
+            PromptFileInput::Bare(_) => None,
+        }
+    }
+}
+
 /// `POST /v1/prompt` body. `project` is a discovered project path (its topic
 /// also resolves); a null `session` routes like a phone prompt, or creates a
-/// session when `create` is set. `files` are host paths the relay attaches.
+/// session when `create` is set. `files` are the host paths the relay
+/// attaches, each bare or carrying a sender `bodyHash` (see
+/// `PromptFileInput`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PromptRequest {
     pub project: String,
@@ -109,7 +144,7 @@ pub struct PromptRequest {
     #[serde(default)]
     pub text: String,
     #[serde(default)]
-    pub files: Vec<String>,
+    pub files: Vec<PromptFileInput>,
     #[serde(default)]
     pub create: bool,
 }
@@ -376,6 +411,31 @@ mod tests {
         assert_eq!(request.text, "");
         assert!(request.files.is_empty());
         assert!(!request.create);
+    }
+
+    #[test]
+    fn a_prompt_file_entry_is_a_bare_path_or_a_hashed_object() {
+        let hash = compute_body_hash(b"file bytes");
+        let mut body = String::from(
+            r#"{"project":"/srv/app","files":["/srv/app/a.txt",{"path":"/srv/app/b.txt","bodyHash":""#,
+        );
+        body.push_str(&hash);
+        body.push_str(r#""}]}"#);
+        let request: PromptRequest = serde_json::from_str(&body).expect("prompt body");
+        assert_eq!(request.files.len(), 2);
+        assert_eq!(request.files[0].path(), "/srv/app/a.txt");
+        assert_eq!(request.files[0].body_hash(), None);
+        assert_eq!(request.files[1].path(), "/srv/app/b.txt");
+        assert_eq!(request.files[1].body_hash(), Some(hash.as_str()));
+        for incomplete in [
+            r#"{"project":"/srv/app","files":[{"path":"/srv/app/b.txt"}]}"#,
+            r#"{"project":"/srv/app","files":[{"bodyHash":"blake3:x"}]}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<PromptRequest>(incomplete).is_err(),
+                "{incomplete}"
+            );
+        }
     }
 
     #[test]

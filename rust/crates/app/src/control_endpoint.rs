@@ -137,7 +137,7 @@ impl AppHandler {
             Err(_) => {
                 return Response::error(
                     ErrorCode::Invalid,
-                    "body must be {\"project\":\"<path>\",\"text\":\"<text>\"}",
+                    "body must be {\"project\":\"<path>\",\"text\":\"<text>\",\"files\":[\"<path>\" or {\"path\":\"<path>\",\"bodyHash\":\"blake3:<64 hex>\"}]}",
                 )
             }
         };
@@ -158,8 +158,29 @@ impl AppHandler {
             return Response::error(ErrorCode::Invalid, "text or at least one file is required");
         }
         for file in &request.files {
-            if !Path::new(file).is_file() {
-                return Response::error(ErrorCode::Invalid, &format!("file not found: {file}"));
+            let path = file.path();
+            if !Path::new(path).is_file() {
+                return Response::error(ErrorCode::Invalid, &format!("file not found: {path}"));
+            }
+            if let Some(hash) = file.body_hash() {
+                if !is_valid_body_hash(hash) {
+                    return Response::error(
+                        ErrorCode::Invalid,
+                        "file bodyHash must be blake3: plus 64 lowercase hex characters",
+                    );
+                }
+                let bytes = match std::fs::read(path) {
+                    Ok(bytes) => bytes,
+                    Err(_) => {
+                        return Response::error(
+                            ErrorCode::Invalid,
+                            &format!("file not found: {path}"),
+                        )
+                    }
+                };
+                if !verify_body_hash(&bytes, hash) {
+                    return Response::error(ErrorCode::Invalid, "file bodyHash mismatch");
+                }
             }
         }
         self.ask_timeout(
@@ -321,17 +342,44 @@ struct CarrierProbe {
 const CARRIER_POST_ROUTES: [&str; 4] =
     ["/v1/prompt", "/v1/reply", "/v1/wake/ack", "/v1/bridge/ack"];
 
-/// GET routes whose answer carries the response carrier. The lane inbox is
-/// not one: each of its entries carries its own `bodyHash`.
+/// GET routes whose answer carries the response carrier.
 const CARRIER_GET_ROUTES: [&str; 3] = ["/v1/sessions", "/v1/stats", "/v1/wake"];
 
+/// POST routes whose answer carries the response carrier: the control
+/// actions above plus the two bridge-lane deliveries. Lane requests keep
+/// their own carrier parsing, which accepts bare JSON in version 1.
+const RESPONSE_CARRIER_POST_ROUTES: [&str; 6] = [
+    "/v1/prompt",
+    "/v1/reply",
+    "/v1/wake/ack",
+    "/v1/bridge/ack",
+    "/v1/bridge",
+    "/v1/bridge/reply",
+];
+
+/// GET routes whose answer carries the response carrier: the control reads
+/// above plus the lane inbox. The inbox outer JSON is wrapped; each entry
+/// inside keeps its stored sender `bodyHash` or stays bare.
+const RESPONSE_CARRIER_GET_ROUTES: [&str; 4] =
+    ["/v1/sessions", "/v1/stats", "/v1/wake", "/v1/bridge/inbox"];
+
 /// True for the fixed method and path pairs that carry the control-action
-/// wrappers. Every other route keeps its bare request and answer, and a
+/// request wrapper. Every other POST keeps its own request parsing, and a
 /// wrong method on a carrier path answers bare.
 fn carrier_route(method: &str, path: &str) -> bool {
     match method {
         "POST" => CARRIER_POST_ROUTES.contains(&path),
         "GET" => CARRIER_GET_ROUTES.contains(&path),
+        _ => false,
+    }
+}
+
+/// True for the fixed method and path pairs whose handler answer carries
+/// the response wrapper. Pre-routing refusals and wrong methods stay bare.
+fn response_carrier_route(method: &str, path: &str) -> bool {
+    match method {
+        "POST" => RESPONSE_CARRIER_POST_ROUTES.contains(&path),
+        "GET" => RESPONSE_CARRIER_GET_ROUTES.contains(&path),
         _ => false,
     }
 }
@@ -387,7 +435,7 @@ fn request_carrier(body: &[u8]) -> Result<Vec<u8>, Response> {
     }
 }
 
-/// Wraps one control-action answer. The digest covers the exact bytes the
+/// Wraps one carrier answer. The digest covers the exact bytes the
 /// relay serialized once, and the wrapper carries those bytes unchanged.
 fn wrap_body_hash(response: Response) -> Response {
     let hash = compute_body_hash(response.body.as_bytes());
@@ -529,7 +577,7 @@ impl Handler for AppHandler {
             ("POST", "/v1/bridge/reply") => self.bridge_queue(&body),
             _ => Response::fail(405, ErrorCode::Invalid, "method not allowed"),
         };
-        if carrier {
+        if response_carrier_route(method, path) {
             wrap_body_hash(response)
         } else {
             response
@@ -660,7 +708,8 @@ impl BridgeInbox {
 
 /// Builds the `GET /v1/bridge/inbox` response. Each item is inserted
 /// verbatim from its stored bytes: the wrapper form with its stored
-/// `bodyHash` beside the body, or the bare envelope bytes.
+/// `bodyHash` beside the body, or the bare envelope bytes. The dispatch
+/// wraps this outer JSON in the response carrier.
 pub fn bridge_inbox_response(entries: &[BridgeInboxEntry]) -> Response {
     let mut out = String::from("{\"ok\":true,\"data\":{\"inbox\":[");
     for (index, entry) in entries.iter().enumerate() {
@@ -1383,7 +1432,7 @@ mod tests {
     }
 
     #[test]
-    fn carrier_routes_are_the_fixed_pairs_and_the_inbox_stays_out() {
+    fn carrier_routes_are_the_fixed_pairs() {
         for (method, path) in [
             ("POST", "/v1/prompt"),
             ("POST", "/v1/reply"),
@@ -1394,16 +1443,25 @@ mod tests {
             ("GET", "/v1/wake"),
         ] {
             assert!(carrier_route(method, path), "{method} {path}");
+            assert!(response_carrier_route(method, path), "{method} {path}");
         }
         for (method, path) in [
             ("POST", "/v1/bridge"),
             ("POST", "/v1/bridge/reply"),
             ("GET", "/v1/bridge/inbox"),
+        ] {
+            assert!(!carrier_route(method, path), "{method} {path}");
+            assert!(response_carrier_route(method, path), "{method} {path}");
+        }
+        for (method, path) in [
             ("GET", "/v1/topics"),
             ("POST", "/v1/topics/add"),
             ("GET", "/v1/prompt"),
+            ("POST", "/v1/sessions"),
+            ("GET", "/v1/bridge"),
         ] {
             assert!(!carrier_route(method, path), "{method} {path}");
+            assert!(!response_carrier_route(method, path), "{method} {path}");
         }
     }
 
@@ -1465,5 +1523,193 @@ mod tests {
         let stats = run(&handler, "GET", "/v1/stats", b"").await;
         let value: Value = serde_json::from_str(&stats.body).expect("stats wrapper");
         assert_eq!(value["body"]["data"]["pid"], 1);
+    }
+
+    #[tokio::test]
+    async fn lane_routes_answer_wrapped_and_the_inbox_outer_is_wrapped() {
+        use ntfy_relay_control::types::BridgeTarget;
+        let envelope = BridgeEnvelope {
+            v: 1,
+            id: "a1b2c3d4e5f60718".to_string(),
+            kind: "request".to_string(),
+            bridge: "bridge:mail".to_string(),
+            target: BridgeTarget {
+                project: "/srv/app".to_string(),
+                session: None,
+            },
+            action: "read".to_string(),
+            args: json!({}),
+            reply: None,
+        };
+        let stored_body = serde_json::to_string(&envelope).expect("envelope json");
+        let stored_hash = compute_body_hash(stored_body.as_bytes());
+        let entry = BridgeInboxEntry {
+            envelope: envelope.clone(),
+            body: stored_body.clone(),
+            body_hash: Some(stored_hash.clone()),
+        };
+        let inner_inbox = bridge_inbox_response(std::slice::from_ref(&entry)).body;
+        let (tx, mut rx) = call_channel::channel(4);
+        let inbox_entry = entry.clone();
+        tokio::spawn(async move {
+            while let Some(call) = rx.recv().await {
+                match call {
+                    ControlCall::Bridge { reply, .. } => {
+                        let _ = reply.send(Response::new(
+                            200,
+                            "{\"ok\":true,\"data\":{\"id\":\"a1b2c3d4e5f60718\"}}".to_string(),
+                        ));
+                    }
+                    ControlCall::BridgeQueue { reply, .. } => {
+                        let _ = reply.send(Response::error(
+                            ErrorCode::Conflict,
+                            "bridge id already pending",
+                        ));
+                    }
+                    ControlCall::BridgeInbox(reply) => {
+                        let _ =
+                            reply.send(bridge_inbox_response(std::slice::from_ref(&inbox_entry)));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let handler = AppHandler {
+            calls: tx,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+        };
+        let delivered = run(&handler, "POST", "/v1/bridge", stored_body.as_bytes()).await;
+        let inner = "{\"ok\":true,\"data\":{\"id\":\"a1b2c3d4e5f60718\"}}";
+        assert_eq!(delivered.status, 200, "{}", delivered.body);
+        assert_eq!(
+            delivered.body,
+            format!(
+                "{{\"bodyHash\":\"{}\",\"body\":{inner}}}",
+                compute_body_hash(inner.as_bytes())
+            )
+        );
+        let queued_body = r#"{"v":1,"id":"b1b2c3d4e5f60718","kind":"response","bridge":"bridge:mail","target":{"project":"/srv/app","session":"ses_1"},"action":"read","args":{},"reply":"a1b2c3d4e5f60718"}"#;
+        let refused = run(&handler, "POST", "/v1/bridge/reply", queued_body.as_bytes()).await;
+        assert_eq!(refused.status, 409, "{}", refused.body);
+        let value: Value = serde_json::from_str(&refused.body).expect("refusal wrapper");
+        assert!(
+            value["bodyHash"].as_str().is_some_and(is_valid_body_hash),
+            "{}",
+            refused.body
+        );
+        assert_eq!(value["body"]["ok"], false);
+        assert!(
+            value["body"]["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("already pending")),
+            "{}",
+            refused.body
+        );
+        let inbox = run(&handler, "GET", "/v1/bridge/inbox", b"").await;
+        assert_eq!(inbox.status, 200, "{}", inbox.body);
+        let value: Value = serde_json::from_str(&inbox.body).expect("inbox wrapper");
+        assert_eq!(
+            value["bodyHash"],
+            compute_body_hash(inner_inbox.as_bytes()),
+            "{}",
+            inbox.body
+        );
+        assert_eq!(value["body"]["data"]["inbox"][0]["bodyHash"], stored_hash);
+        assert_eq!(
+            value["body"]["data"]["inbox"][0]["body"]["id"],
+            "a1b2c3d4e5f60718"
+        );
+    }
+
+    #[tokio::test]
+    async fn prompt_files_verify_a_supplied_hash_before_delivery() {
+        let home = temp("prompt-file-hash");
+        let file_path = home.join("note.txt");
+        fs::write(&file_path, b"attachment bytes").unwrap();
+        let path = file_path.to_string_lossy().into_owned();
+        let hash = compute_body_hash(b"attachment bytes");
+        let captured: Arc<Mutex<Vec<PromptRequest>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen = captured.clone();
+        let (tx, mut rx) = call_channel::channel(4);
+        tokio::spawn(async move {
+            while let Some(call) = rx.recv().await {
+                if let ControlCall::Prompt { request, reply } = call {
+                    seen.lock()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                        .push(request);
+                    let _ = reply.send(Response::new(200, "{\"ok\":true,\"data\":{}}".to_string()));
+                }
+            }
+        });
+        let handler = AppHandler {
+            calls: tx,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+        };
+        let prompt =
+            |files: Value| json!({"project": "proj-a", "text": "", "files": files}).to_string();
+        let hashed = run(
+            &handler,
+            "POST",
+            "/v1/prompt",
+            prompt(json!([{"path": path, "bodyHash": hash}])).as_bytes(),
+        )
+        .await;
+        assert_eq!(hashed.status, 200, "{}", hashed.body);
+        let bare = run(
+            &handler,
+            "POST",
+            "/v1/prompt",
+            prompt(json!([path.as_str()])).as_bytes(),
+        )
+        .await;
+        assert_eq!(bare.status, 200, "{}", bare.body);
+        {
+            let seen = captured.lock().unwrap_or_else(|poison| poison.into_inner());
+            assert_eq!(seen.len(), 2);
+            assert_eq!(seen[0].files[0].path(), path.as_str());
+            assert_eq!(seen[0].files[0].body_hash(), Some(hash.as_str()));
+            assert_eq!(seen[1].files[0].path(), path.as_str());
+            assert_eq!(seen[1].files[0].body_hash(), None);
+        }
+        for (files, message) in [
+            (
+                json!([{"path": path.clone(), "bodyHash": "blake3:not-hex"}]),
+                "file bodyHash must be",
+            ),
+            (
+                json!([{"path": path.clone(), "bodyHash": format!("blake3:{}", "0".repeat(64))}]),
+                "file bodyHash mismatch",
+            ),
+            (json!([{"path": path.clone()}]), "body must be"),
+        ] {
+            let refused = run(&handler, "POST", "/v1/prompt", prompt(files).as_bytes()).await;
+            assert_eq!(refused.status, 400, "{}", refused.body);
+            let value: Value = serde_json::from_str(&refused.body).expect("refusal wrapper");
+            assert!(
+                value["body"]["error"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(message)),
+                "{}",
+                refused.body
+            );
+            assert_eq!(
+                captured
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .len(),
+                2,
+                "refused prompt reached delivery"
+            );
+        }
+        let missing = home.join("absent.txt").to_string_lossy().into_owned();
+        let refused = run(
+            &handler,
+            "POST",
+            "/v1/prompt",
+            prompt(json!([{"path": missing, "bodyHash": hash}])).as_bytes(),
+        )
+        .await;
+        assert_eq!(refused.status, 400, "{}", refused.body);
+        assert!(refused.body.contains("file not found"), "{}", refused.body);
     }
 }

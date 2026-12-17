@@ -1368,11 +1368,11 @@ async fn control_prompt(
         .files
         .iter()
         .map(|file| PromptFile {
-            path: PathBuf::from(file),
-            name: Path::new(file)
+            path: PathBuf::from(file.path()),
+            name: Path::new(file.path())
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| file.clone()),
+                .unwrap_or_else(|| file.path().to_string()),
         })
         .collect();
     let mut created = false;
