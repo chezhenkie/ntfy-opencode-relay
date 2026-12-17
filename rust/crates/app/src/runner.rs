@@ -976,16 +976,7 @@ fn apply_project_map(
         .join("\n");
     if detail != *detail_signature {
         *detail_signature = detail;
-        let keys = next.topics();
-        logger.info(&format!(
-            "topics now {}: {}",
-            next.len(),
-            if keys.is_empty() {
-                "(none)".to_string()
-            } else {
-                keys.join(",")
-            }
-        ));
+        logger.info(&format!("topics now {}", next.len()));
     }
 
     let mut keys = next.topics();
@@ -1461,8 +1452,7 @@ async fn control_prompt(
                 actions.store.set_pending(&entry.topic, None, at);
             }
             logger.info(&format!(
-                "control prompt session={session} topic={} created={created} files={}",
-                entry.topic,
+                "control prompt session={session} created={created} files={}",
                 files.len()
             ));
             Response::ok(PromptData {

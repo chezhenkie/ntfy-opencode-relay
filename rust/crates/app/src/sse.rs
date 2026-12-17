@@ -276,9 +276,8 @@ impl SseTask {
         };
         if let Some(dropped) = dropped {
             self.logger.warn(&format!(
-                "message queue full, dropped oldest id={} topic={}",
-                dash_if_empty(&dropped.message.id),
-                dash_if_empty(&dropped.message.topic)
+                "message queue full, dropped oldest id={}",
+                dash_if_empty(&dropped.message.id)
             ));
         }
         self.notify.notify_one();

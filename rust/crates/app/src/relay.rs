@@ -124,9 +124,8 @@ impl Relay {
         };
         if let Err(reason) = should_accept(message, &options) {
             self.logger.debug(&format!(
-                "filtered {} topic={} id={}",
+                "filtered {} id={}",
                 reason.as_str(),
-                message.topic,
                 dash_if_empty(&message.id)
             ));
             return;
@@ -146,8 +145,7 @@ impl Relay {
         self.last_processed
             .fetch_max(message_time, Ordering::Relaxed);
         self.logger.info(&format!(
-            "accepted topic={} id={} bytes={}",
-            message.topic,
+            "accepted id={} bytes={}",
             message_id,
             message.message.len()
         ));
@@ -324,8 +322,7 @@ impl Relay {
             };
             let Some(entry) = projects.get(&queued.message.topic).cloned() else {
                 self.logger.debug(&format!(
-                    "filtered unknown-topic topic={} id={}",
-                    queued.message.topic,
+                    "filtered unknown-topic id={}",
                     dash_if_empty(&queued.message.id)
                 ));
                 handled += 1;

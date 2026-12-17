@@ -152,8 +152,7 @@ pub fn build_project_map(projects: &[ProjectInfo], roots: &[PathBuf]) -> Project
         let existing = &topics[index];
         if entry.last_activity > existing.last_activity {
             warnings.push(format!(
-                "duplicate topic {}: keeping {} (active {}), losing {}",
-                entry.topic,
+                "duplicate topic: keeping {} (active {}), losing {}",
                 entry.canonical.display(),
                 entry.last_activity,
                 existing.canonical.display()
@@ -161,8 +160,7 @@ pub fn build_project_map(projects: &[ProjectInfo], roots: &[PathBuf]) -> Project
             topics[index] = entry;
         } else {
             warnings.push(format!(
-                "duplicate topic {}: keeping {} (active {}), losing {}",
-                entry.topic,
+                "duplicate topic: keeping {} (active {}), losing {}",
                 existing.canonical.display(),
                 existing.last_activity,
                 entry.canonical.display()
@@ -179,8 +177,8 @@ pub fn build_project_map(projects: &[ProjectInfo], roots: &[PathBuf]) -> Project
                 kept_topics.push(entry);
             } else {
                 warnings.push(format!(
-                    "skip {}: over {MAX_TOPICS} topics, lastActivity {}",
-                    entry.topic, entry.last_activity
+                    "skip over {MAX_TOPICS} topics: lastActivity {}",
+                    entry.last_activity
                 ));
             }
         }
@@ -306,7 +304,7 @@ mod tests {
         assert!(map
             .warnings()
             .iter()
-            .any(|warning| warning.contains("duplicate topic same")));
+            .any(|warning| warning.contains("duplicate topic: keeping")));
     }
 
     #[test]

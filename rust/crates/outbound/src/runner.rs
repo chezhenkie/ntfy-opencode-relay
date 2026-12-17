@@ -754,14 +754,14 @@ impl Worker {
                 ));
             }
             LaneMsg::Attached {
-                topic,
                 published,
                 skipped,
                 bytes,
+                ..
             } => {
                 if published > 0 || skipped > 0 {
                     self.log.info(&format!(
-                        "auto-attach topic={topic} published={published} skipped={skipped} bytes={bytes}"
+                        "auto-attach published={published} skipped={skipped} bytes={bytes}"
                     ));
                 }
             }
@@ -888,8 +888,8 @@ impl Worker {
             }
             Err(error) => {
                 self.log.warn(&format!(
-                    "outbound publish failed kind={} topic={}: {error}",
-                    message.kind, message.topic
+                    "outbound publish failed kind={}: {error}",
+                    message.kind
                 ));
                 Err(error.to_string())
             }
@@ -952,8 +952,8 @@ impl Worker {
                     self.seen.forget(id);
                 }
                 self.log.error(&format!(
-                    "outbound publish dropped kind={} topic={} after {} attempts",
-                    message.kind, message.topic, PUBLISH_ATTEMPTS
+                    "outbound publish dropped kind={} after {} attempts",
+                    message.kind, PUBLISH_ATTEMPTS
                 ));
             }
             Err(_) => self.retries.push_back(RetryPush {
