@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16-webstack-io.md - relay-to-webstack route</title>
+<style>
+#tb{
+  position:fixed;top:0;left:0;right:0;height:24px;z-index:10;
+  display:flex;align-items:center;justify-content:flex-end;gap:7px;
+  padding:0 28px;background:var(--page-bg);color:var(--tb-ink);
+  font:10px/1 var(--font-ui);
+  user-select:none;transition:background .25s,color .25s;
+}
+#tb .s{width:1px;height:12px;background:var(--tb-line)}
+#tb .tb-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:18px;padding:0 6px 3px;cursor:pointer;
+  color:inherit;background:transparent;
+  border:1px solid var(--tb-line);border-radius:2px;
+  white-space:nowrap;
+}
+#tb .tb-btn svg{width:13px;height:13px}
+#tb .tb-btn:disabled{opacity:.4;cursor:default}
+#tb .tb-btn.back{font-weight:300;letter-spacing:.2px;margin-right:auto}
+#tb .tb-btn.back svg{transform:translateY(1px)}
+#tb .brk{display:none}
+#tb .tb-btn.on{background:var(--tb-ink);color:var(--page-bg);border-color:var(--tb-ink)}
+#tb .tb-btn.fold{min-width:68px}
+#tb .tb-btn.fold::after{
+  content:"";width:0;height:0;margin-left:4px;
+  border-left:3px solid transparent;border-right:3px solid transparent;
+  border-top:4px solid currentColor;
+}
+#tb .group{position:relative;display:inline-flex}
+#tb .menu{
+  display:none;position:absolute;top:21px;right:0;z-index:20;
+  flex-direction:column;min-width:100%;padding:2px;
+  background:var(--page-bg);border:1px solid var(--tb-line);border-radius:2px;
+}
+#tb .menu.open{display:flex}
+#tb .menu button{
+  height:16px;padding:0 6px;cursor:pointer;text-align:left;
+  font:inherit;color:inherit;background:transparent;border:0;border-radius:1px;
+  white-space:nowrap;
+}
+#tb .menu button:hover,#tb .menu button:focus-visible{background:var(--tb-line)}
+html[data-theme="dark"] #tb .menu button:hover:not([aria-checked="true"]),
+html[data-theme="dark"] #tb .menu button:focus-visible:not([aria-checked="true"]){background:color-mix(in srgb,var(--accent) 20%,var(--page-bg));color:var(--page-ink)}
+#tb .menu button[aria-checked="true"]{background:var(--accent);color:var(--pick-ink)}
+#tb .toggle{
+  position:relative;width:44px;height:20px;padding:0;cursor:pointer;
+  background:transparent;border:0;color:inherit;
+}
+#tb .toggle-thumb{
+  position:absolute;top:2px;left:5px;width:16px;height:16px;
+  border-radius:2px;background:var(--thumb);border:1px solid var(--thumb-line);
+  transition:transform .25s cubic-bezier(.4,0,.2,1),background .25s,border-color .25s;
+}
+#tb .toggle.on .toggle-thumb{transform:translateX(17px)}
+#tb .toggle svg{
+  position:absolute;top:50%;width:12px;height:12px;
+  transform:translateY(-50%);pointer-events:none;
+  transition:opacity .25s;
+}
+#tb .toggle .ico-l{left:7px;opacity:1}
+#tb .toggle .ico-r{right:8px;opacity:.45}
+#tb .toggle.on .ico-l{opacity:.45}
+#tb .toggle.on .ico-r{opacity:1}
+#tb .sl{display:inline-flex;align-items:center;gap:4px}
+#tb .sl svg{width:10px;height:10px;flex-shrink:0}
+#tb .sl input[type=range]{
+  -webkit-appearance:none;appearance:none;width:48px;height:3px;
+  padding:0;margin:0;cursor:pointer;outline:none;
+  background:var(--tb-line);border:1px solid var(--tb-line);border-radius:2px;
+}
+#tb .sl input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:10px;height:10px;
+  background:var(--page-bg);border:1px solid var(--tb-ink);border-radius:2px;
+  cursor:pointer;
+}
+#tb .sl input[type=range]::-moz-range-thumb{
+  width:10px;height:10px;background:var(--page-bg);
+  border:1px solid var(--tb-ink);border-radius:2px;cursor:pointer;
+}
+#tb .sl .v{min-width:14px;text-align:center;font-variant-numeric:tabular-nums}
+#tb .tb-btn:focus-visible,#tb .toggle:focus-visible,#tb .sl input:focus-visible,#tb .menu button:focus-visible{
+  outline:2px solid var(--tb-ink);outline-offset:1px;
+}
+@media(max-width:780px){
+  #tb{height:auto;min-height:44px;flex-wrap:wrap;justify-content:flex-start;padding:3px 10px;gap:4px}
+  #tb .s{display:none}
+  #tb .tb-btn span{display:none}
+  #tb .tb-btn.back{margin-right:0}
+  #tb .brk{display:block;flex-basis:100%;height:0}
+}
+@media(prefers-reduced-motion:reduce){
+  #tb *{transition:none!important}
+}
+:root{
+  color-scheme:light;
+  --page-bg:#F3F3F1;
+  --page-ink:#20242A;
+  --page-muted:#4E545C;
+  --page-line:#C9CCD1;
+  --card:#FFFFFF;
+  --accent:#9A6400;
+  --pick-ink:#000000;
+  --tb-ink:#4E545C;
+  --tb-line:#C9CCD1;
+  --thumb:#CBCBCB;
+  --thumb-line:#888888;
+  --print-bg:#FFFFFF;
+  --print-ink:#000000;
+  --print-muted:#333333;
+  --print-line:#9A9A9A;
+  --font-serif:Georgia,'Times New Roman',serif;
+  --font-ui:'Segoe UI',Helvetica,Arial,sans-serif;
+  --font-mono:'Cascadia Code',Consolas,monospace;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --page-bg:#0F1A2B;
+  --page-ink:#C9C9C9;
+  --page-muted:#999999;
+  --page-line:#737373;
+  --card:#143231;
+  --accent:#4FD1C5;
+  --pick-ink:#000000;
+  --tb-ink:#999999;
+  --tb-line:#737373;
+  --thumb:#2E2E2E;
+  --thumb-line:#777777;
+}
+html[data-print="on"]{color-scheme:light}
+[data-os="windows"]{
+  --font-ui:"Segoe UI Variable Text","Segoe UI",sans-serif;
+  --font-serif:Georgia,"Times New Roman",serif;
+  --font-mono:"Cascadia Mono","Cascadia Code",Consolas,monospace;
+}
+[data-os="mac"]{
+  --font-ui:-apple-system,"SF Pro Text","Helvetica Neue",sans-serif;
+  --font-serif:"New York","Times New Roman",Times,serif;
+  --font-mono:"SF Mono",Menlo,Monaco,monospace;
+}
+[data-os="ios"]{
+  --font-ui:-apple-system,"SF Pro Text","Helvetica Neue",sans-serif;
+  --font-serif:"New York",Georgia,"Times New Roman",serif;
+  --font-mono:"SF Mono",Menlo,monospace;
+}
+[data-os="android"]{
+  --font-ui:Roboto,"Noto Sans",sans-serif;
+  --font-serif:"Noto Serif",serif;
+  --font-mono:"Roboto Mono","Droid Sans Mono","Noto Sans Mono",monospace;
+}
+[data-os="linux"]{
+  --font-ui:Ubuntu,"Cantarell","Noto Sans",sans-serif;
+  --font-serif:"Liberation Serif","Noto Serif",serif;
+  --font-mono:"Ubuntu Mono","DejaVu Sans Mono",monospace;
+}
+body{
+  margin:0;
+  background:var(--page-bg);
+  color:var(--page-ink);
+  font-family:var(--font-ui);
+  font-size:16px;
+  line-height:1.6;
+  transition:background .25s,color .25s;
+}
+[data-font="serif"] body{font-family:var(--font-serif)}
+h1,h2,h3,h4,h5,h6{
+  color:var(--page-ink);
+  font-family:inherit;
+  font-weight:400;
+  line-height:1.3;
+  margin:0 0 .5em;
+  transition:color .25s;
+}
+a{color:var(--accent);text-decoration:none;transition:color .2s}
+a:hover{text-decoration:underline}
+hr{border:none;border-top:1px solid var(--line);margin:2em 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{
+  @page{margin:12mm}
+  :root{
+    color-scheme:light!important;
+    --page-bg:var(--print-bg)!important;
+    --page-ink:var(--print-ink)!important;
+    --page-muted:var(--print-muted)!important;
+    --page-line:var(--print-line)!important;
+    --card:var(--print-bg)!important;
+    --accent:var(--print-ink)!important;
+    --pick-ink:var(--print-bg)!important;
+    --tb-ink:var(--print-muted)!important;
+    --tb-line:var(--print-line)!important;
+  }
+  #tb{display:none}
+  .wrap{max-width:none;padding:0}
+  body{background:var(--page-bg)!important;color:var(--page-ink)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  header,table,pre,.callout,.kicker,.lede,.rule{break-inside:avoid}
+}
+*{box-sizing:border-box}
+.wrap{max-width:990px;margin:0 auto;padding:64px 32px 96px}
+header{border-top:6px solid var(--accent);padding-top:28px;margin-bottom:8px;transition:border-color .25s}
+.kicker{font-family:var(--font-ui);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--page-muted);margin:0 0 14px;transition:color .25s}
+h1{font-size:38px;font-weight:400;line-height:1.2;color:var(--page-ink);margin:0 0 12px;letter-spacing:-.01em;transition:color .25s}
+h1 em{font-style:italic;color:var(--accent);transition:color .25s}
+.lede{font-family:var(--font-serif);font-size:18px;line-height:1.5;color:var(--accent);margin:0 0 4px;font-style:italic;transition:color .25s}
+.lede small{display:block;font-style:normal;font-family:var(--font-ui);font-size:12.5px;color:var(--page-muted);margin-top:10px;transition:color .25s}
+h2{font-size:26px;font-weight:400;color:var(--page-ink);margin:56px 0 6px;letter-spacing:-.01em;transition:color .25s}
+h2 .num{font-family:var(--font-ui);font-size:14px;color:var(--accent);vertical-align:super;margin-right:8px;transition:color .25s}
+h2+.rule{height:1px;background:var(--page-line);margin:0 0 22px;transition:background .25s}
+h3{font-weight:600;color:var(--page-ink);font-size:19px;margin:26px 0 6px;transition:color .25s}
+h1,h2,h3,h4,h5,h6{scroll-margin-top:36px}
+p{margin:0 0 16px}
+em{font-family:var(--font-serif);color:var(--accent);transition:color .25s}
+strong{color:var(--accent);font-weight:600;transition:color .25s}
+table{width:100%;border-collapse:collapse;margin:20px 0 28px;background:var(--card);border:1px solid var(--page-line);transition:background .25s,border-color .25s}
+th,td{text-align:left;padding:10px 14px;vertical-align:top}
+th{font-family:var(--font-ui);font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--page-muted);background:var(--card);border-bottom:2px solid var(--accent);font-weight:600;transition:background .25s,color .25s,border-color .25s}
+td{font-family:var(--font-ui);font-size:14.5px;border-bottom:1px solid var(--page-line);color:var(--page-ink);transition:background .25s,border-color .25s,color .25s}
+table em{font-family:inherit}
+tr:last-child td{border-bottom:none}
+.callout{border-left:4px solid var(--accent);background:var(--card);padding:16px 20px;margin:22px 0;font-family:var(--font-serif);font-style:italic;color:var(--page-muted);transition:background .25s,border-color .25s,color .25s}
+.callout strong{font-family:var(--font-ui);font-style:normal}
+ul,ol{margin:0 0 18px;padding-left:26px}
+li{margin:0 0 8px}
+li::marker{color:var(--accent)}
+code{font-family:var(--font-mono);font-size:13px;background:transparent;color:var(--page-ink);border:1px solid var(--page-line);padding:1px 5px;border-radius:3px;transition:background .25s,color .25s,border-color .25s}
+pre{background:var(--card);color:var(--page-ink);border:1px solid var(--page-line);padding:16px 20px;border-radius:4px;overflow-x:auto;margin:18px 0 24px;font-family:var(--font-mono);font-size:13px;line-height:1.6;transition:background .25s,color .25s,border-color .25s}
+pre code{background:none;color:inherit;border:0;padding:0}
+@media(max-width:620px){.wrap{padding:66px 18px 72px}h1{font-size:28px}}
+</style>
+<script>(function(){
+  var ua=navigator.userAgent;
+  var os='unknown';
+  if(/Android/i.test(ua))os='android';
+  else if(/iPhone|iPad|iPod/i.test(ua))os='ios';
+  else if(/Windows/i.test(ua))os='windows';
+  else if(/Macintosh|Mac OS X/i.test(ua))os='mac';
+  else if(/Linux/i.test(ua))os='linux';
+  document.documentElement.dataset.os=os;
+})();</script>
+<script>(function(){
+  var p=/[?&]mode=(dark|light)\b/.exec(window.location.search||'');
+  var mq=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');
+  var root=document.documentElement;
+  root.setAttribute('data-theme',p?p[1]:(mq&&mq.matches?'dark':'light'));
+  root.setAttribute('data-font','sans-serif');
+  root.setAttribute('data-print','off');
+})();</script>
+</head>
+<body>
+<div id="tb" role="group" aria-label="Page controls">
+  <button class="tb-btn back" id="back" type="button" disabled aria-label="Go back" title="Go back">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M20 12H5M11 6l-6 6 6 6"/>
+    </svg>
+    <span>go back</span>
+  </button>
+  <button class="tb-btn" id="print" type="button" aria-pressed="false" aria-label="Print friendly" title="Print friendly">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M6 9V3h12v6"/>
+      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+      <rect x="6" y="14" width="12" height="8" rx="1"/>
+    </svg>
+    <span>print friendly</span>
+  </button>
+  <span class="s" aria-hidden="true"></span>
+  <button class="toggle on" id="mode" type="button" role="switch" aria-checked="true" aria-label="Light mode" title="Light or dark mode">
+    <span class="toggle-thumb" aria-hidden="true"></span>
+    <svg class="ico-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+    </svg>
+    <svg class="ico-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="5"/>
+      <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+      <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+    </svg>
+  </button>
+  <button class="toggle on" id="font" type="button" role="switch" aria-checked="true" aria-label="Sans-serif" title="Serif or sans-serif">
+    <span class="toggle-thumb" aria-hidden="true"></span>
+    <svg class="ico-l" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
+      <line x1="3" y1="3" x2="11" y2="3"/>
+      <line x1="7" y1="3" x2="7" y2="11"/>
+      <line x1="3" y1="11" x2="11" y2="11"/>
+    </svg>
+    <svg class="ico-r" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
+      <line x1="7" y1="3" x2="7" y2="11"/>
+    </svg>
+  </button>
+  <span class="s" aria-hidden="true"></span>
+  <div class="group">
+    <button class="tb-btn fold" id="dark-theme" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="dark-menu" title="Dark theme">dark theme</button>
+    <div class="menu" id="dark-menu" role="menu" aria-label="Dark theme"></div>
+  </div>
+  <div class="group">
+    <button class="tb-btn fold" id="light-theme" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="light-menu" title="Light theme">light theme</button>
+    <div class="menu" id="light-menu" role="menu" aria-label="Light theme"></div>
+  </div>
+  <span class="s" aria-hidden="true"></span>
+  <span class="brk" aria-hidden="true"></span>
+  <div class="sl">
+    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
+      <rect x="1" y="1" width="10" height="10"/>
+      <polygon points="1,1 11,1 1,11" fill="currentColor"/>
+    </svg>
+    <input type="range" id="brightness" min="-3" max="3" step="1" value="0" aria-label="Brightness">
+    <span class="v" id="brightness-value" aria-hidden="true">0</span>
+  </div>
+  <div class="sl">
+    <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+      <circle cx="6" cy="3" r="1.8"/>
+      <circle cx="3.5" cy="7.5" r="1.8"/>
+      <circle cx="8.5" cy="7.5" r="1.8"/>
+    </svg>
+    <input type="range" id="saturation" min="-3" max="3" step="1" value="0" aria-label="Saturation">
+    <span class="v" id="saturation-value" aria-hidden="true">0</span>
+  </div>
+</div>
+<div class="wrap">
+  <header>
+    <h1 id="16-webstack-iomd---relay-to-webstack-route">16-webstack-io.md - relay-to-webstack route</h1>
+  </header>
+  <main>
+<h2 id="header"><span class="num">1</span>Header</h2>
+<div class="rule"></div>
+<ul>
+<li>Status: specified in this part, not built yet. The crate, the app MCP parity, the defence-tier port, and the config repoint build in the phases in section 10. Nothing on this route carries live agent traffic until the enablement gate in section 7 passes in full.</li>
+<li>Scope: the relay side of the web route only: the new <code>web</code> crate that carries relay-to-webstack IO, the strict <code>bodyHash</code> head-field carrier on the relay-to-gatehouse hop, the defence stage hooks, the <code>web</code> config section, the app MCP parity tools, and the owner-present repoint step. Gatehouse and webmoat internals stay in the web project&#39;s own specs (03 gatehouse, 07 MCP surface, 08 traffic hashing); this part pins only the peer interface and the relay behaviour.</li>
+<li>Decided for this build (owner, at build start): the carrier is the <code>bodyHash</code> HTTP head field beside the body, strict in both directions with no bare acceptance on this route; the route stays off until the defence tiers land; the crate is <code>rust/crates/web</code> (package <code>ntfy-relay-web</code>).</li>
+<li>Related: <code>00-overview.md</code>, <code>06-rust-crate-split.md</code>, <code>12-control-path.md</code>, <code>15-traffic-hashing.md</code>, <code>rust/crates/control/src/types.rs</code>, <code>rust/crates/app/src/mcp.rs</code>, <code>rust/crates/core/src/config.rs</code>.</li>
+</ul>
+<h2 id="1-route-and-place-in-the-chain"><span class="num">2</span>1. Route and place in the chain</h2>
+<div class="rule"></div>
+<ul>
+<li>Chain: agent to relay MCP server in <code>app</code>, relay to gatehouse over MCP, gatehouse directly to webmoat over loopback, webmoat to the container, and the record back the same way. The agent keeps the same ask and result tools it has today; after the repoint the registration name and tool names for the model are unchanged and only the server command behind the web entry changes.</li>
+<li>The <code>web</code> crate carries IO only: transport, hashing, log sanitizing, and the defence stage hooks. It carries no session, topic, prompt-delivery, or phone meaning; that stays in <code>app</code>. It does not call the bridge, webmoat, the container, or any container runtime, and it starts nothing.</li>
+<li>The crate cannot start the web stack. When gatehouse is down the ask fails <code>unavailable</code>; the bridged first-ask wake path stays the bridge lane in <code>12-control-path.md</code>, unchanged by this route. No wake producer is built here.</li>
+<li>Ntfy traffic and the relay-to-OpenCode prompt JSON are untouched and carry no hash field from this work; <code>15-traffic-hashing.md</code> scope is unchanged. No hash field is added inside any MCP or JSON-RPC body.</li>
+</ul>
+<h2 id="2-gatehouse-peer-interface"><span class="num">3</span>2. Gatehouse peer interface</h2>
+<div class="rule"></div>
+<ul>
+<li>Transport: MCP Streamable HTTP, POST <code>/mcp</code>, stateless JSON responses, one JSON-RPC 2.0 object per request, no session id authority. The endpoint URL comes from relay config (<code>web.gatehouseUrl</code>, placeholder <code>&lt;gatehouse-mcp-url&gt;</code>); the relay uses the configured scheme as-is and adds no TLS policy of its own in v1.</li>
+<li>Authentication: <code>Authorization: Bearer &lt;token&gt;</code> on every POST. The token is one gatehouse client token minted by the gatehouse operator for the relay client id, held in the relay token file (section 6), read per request, and never logged. Gatehouse maps the token to the client id; the relay sends no client id, task id, budget, or deadline.</li>
+<li>Client sequence per <code>web</code> client instance: <code>initialize</code> once (protocol versions up to the gatehouse-supported fallback), then the <code>notifications/initialized</code> notification, then one <code>tools/call</code> per ask or result. A failed initialize fails the call; there is no retry (section 8).</li>
+<li>Tools, same names, descriptions, and input schemas the agent has today: <code>ask</code> takes <code>query</code> (required, 1 to 2000 characters), <code>urls</code> (required, 1 to 5 strings), and optional <code>engine</code> (<code>chromium</code> or <code>firefox</code>, default <code>chromium</code>); <code>result</code> takes <code>taskId</code> (8 to 64 of <code>[A-Za-z0-9_-]</code>). The crate validates these field shapes before the defence stage and refuses a bad shape as tool error <code>invalid</code> without transport.</li>
+<li>Answers: a tool success carries the record JSON text, or <code>{&quot;taskId&quot;,&quot;state&quot;}</code> while the task runs. A done record of any outcome is a successful tool result; only transport, admission, and lookup failures are tool errors, with the gatehouse codes <code>invalid</code>, <code>busy</code>, <code>host_denied</code>, <code>not_found</code>, <code>lost</code>, <code>unavailable</code>, and <code>internal</code>. The relay returns the record text to the agent unchanged and interprets no record field.</li>
+<li>Timeouts: one client timeout for every POST (<code>web.timeoutMs</code>, section 6) must exceed the gatehouse ask wait, or a slow ask ends as <code>unavailable</code> transport error while the task may still finish gatehouse-side. On a timeout after <code>ask</code> the agent has no task id from that call and starts no automatic retry; the model decides.</li>
+</ul>
+<h2 id="3-carrier-strict-bodyhash-head-field"><span class="num">4</span>3. Carrier: strict bodyHash head field</h2>
+<div class="rule"></div>
+<ul>
+<li>The carrier is the HTTP head field <code>bodyHash</code> beside the body, the same name, value shape, and covered bytes as the pin in <code>15-traffic-hashing.md</code> section 2 and the web project&#39;s loopback carrier: <code>blake3:</code> plus 64 lowercase hex over the exact bytes transferred, computed after serializing once, sent unchanged, verified over the exact received bytes before parsing, forwarding to the agent, or acting on the body. There is no canonical form and no re-serialization before hashing.</li>
+<li>No wrapper object and no in-body field: MCP JSON-RPC bodies keep their schema, and a nested body could not be verified over exact transferred bytes without re-serialization, which the pin forbids. The digest helpers are the <code>control</code> crate functions (<code>compute_body_hash</code>, <code>verify_body_hash</code>, <code>is_valid_body_hash</code>); the <code>web</code> crate adds no hashing code and no second <code>blake3</code> dependency.</li>
+<li>Outbound: every POST body the relay sends (initialize, notification, tools call) is serialized once to bytes, hashed over those bytes, and sent with the <code>bodyHash</code> head field set to that value, unchanged on any resend within the same call.</li>
+<li>Inbound, strict: every reply that carries a body must carry the <code>bodyHash</code> head field, verified before the JSON-RPC body is parsed. Absent, malformed, and wrong values all fail closed as tool error <code>internal</code> with the body length and the short forms only (<code>blake3:</code> plus eight hex characters, or <code>invalid</code>); the body is not parsed, not returned to the agent, and no full hash or body byte is logged. Bare acceptance is not built on this route, unlike bridge version 1 in <code>15-traffic-hashing.md</code>.</li>
+<li>The <code>notifications/initialized</code> answer is an empty 202 with no body; it is accepted as a transport acknowledgement for that notification only, with nothing parsed. A status-only refusal with no JSON-RPC body (for example 401 or 429 from the gatehouse front checks) is mapped by status in section 8 and its body bytes are discarded unparsed.</li>
+<li>Enablement prerequisite, outside this repository: gatehouse as built sets and verifies <code>bodyHash</code> only on the gatehouse-to-webmoat loopback hop, not on <code>/mcp</code>. The strict inbound rule above therefore needs the web side to set the head field on <code>/mcp</code> replies and verify it on <code>/mcp</code> requests before the repoint; section 7 gates enablement on that. The relay builds no absent-accepted fallback around the missing web side.</li>
+</ul>
+<h2 id="4-crate-transport-seam-and-defence-stages"><span class="num">5</span>4. Crate, transport seam, and defence stages</h2>
+<div class="rule"></div>
+<ul>
+<li>New workspace member <code>rust/crates/web</code> (package <code>ntfy-relay-web</code>), built into <code>ntfy-relay</code> through <code>app</code>. Its only workspace dependencies are <code>core</code> and <code>control</code>; transport goes through the workspace <code>reqwest</code> dependency inside the crate, with <code>serde</code>, <code>serde_json</code>, <code>tokio</code>, and <code>async-trait</code> as in the other crates.</li>
+<li>Transport seam: one async post operation taking the URL, the bearer token, the <code>bodyHash</code> value, the exact body bytes, and the timeout, returning the status, the optional <code>bodyHash</code> head field, and the exact reply bytes. The production implementation lives in the crate over <code>reqwest</code> (rustls). Tests script status, headers, and bytes through the same seam with no network.</li>
+<li>Token seam: the crate reads the token file per request through its config (section 6), so a rotated gatehouse token applies on the next call with no restart. A missing, unreadable, or empty token file fails the call as <code>unavailable</code> before any transport. The token value never enters a log line, an error string, or a test assertion message.</li>
+<li>Pipeline for <code>ask</code>, in order: field validation; prompt-defence stage; serialize once; hash stage computes the head field; transport post. Pipeline for a reply, in order: transport result; hash stage verifies when a body is present; JSON-RPC parse; return the tool result or tool error unchanged. <code>result</code> calls run the transport and hash stages only.</li>
+<li>Defence stages are named hooks in the crate: <code>PromptDefence</code>, <code>Hash</code>, and <code>Transport</code>. Transport and hash are active from the first build. <code>PromptDefence</code> is a named pass-through slot in the first builds: it receives the outbound ask payload before serialization and returns it unchanged, and it runs on no inbound reply in this spec. Which surfaces the ported tiers screen, the profile names and selection, and any reply-side screening are pinned by a spec change when the tiers port; until then the route stays off (sections 6 and 7).</li>
+<li>The tier port reimplements the web screen profiles (cheap, standard, max) from the web project&#39;s defence spec by reading it; no code is shared across repositories and no other repository is edited from this work.</li>
+</ul>
+<h2 id="5-app-mcp-parity"><span class="num">6</span>5. App MCP parity</h2>
+<div class="rule"></div>
+<ul>
+<li><code>app</code> <code>mcp.rs</code> gains the <code>ask</code> and <code>result</code> tools with the same names, descriptions, and input schemas as the gatehouse surface in section 2, served by the existing stdio MCP server next to <code>send_file</code>. Session logic stays in <code>app</code>; the handler validates nothing about web meaning beyond the tool argument shapes and passes the record text through as the tool result text.</li>
+<li><code>tools/list</code> includes <code>ask</code> and <code>result</code> only while the route is active under section 6 (web section present, <code>enabled: true</code>, URL and token file configured). While inactive the tools are unlisted, and a direct call gets tool error <code>unavailable</code> with reason <code>disabled</code> and no transport. The config is re-read for the listing and per tool call, as <code>send_file</code> already re-reads its config per call.</li>
+<li><code>send_file</code>, the daemon, topic routing, and every ntfy path are unchanged by the parity tools.</li>
+</ul>
+<h2 id="6-configuration"><span class="num">7</span>6. Configuration</h2>
+<div class="rule"></div>
+<ul>
+<li>One optional top-level <code>web</code> section in the core config, following the existing section pattern: <code>enabled</code> (bool, absent section or <code>false</code> means off), <code>gatehouseUrl</code> (string), <code>tokenFile</code> (string path), and <code>timeoutMs</code> (positive integer, default 120000). The loader reports keys outside this set in <code>unknown_keys</code> like the other sections, so a typo stays visible without a rejected start.</li>
+<li>When <code>enabled</code> is true, <code>gatehouseUrl</code> must parse as an http or https URL and <code>tokenFile</code> must be non-empty; violations refuse the web calls as <code>unavailable</code> and warn once, they do not reject relay startup. When disabled or absent, URL and token values are not validated, so a root can pre-stage the section before the token is minted.</li>
+<li>The token file holds the raw gatehouse bearer token as one line with surrounding ASCII whitespace trimmed. It lives under the relay root, is user-only by the standing file rules, and is read per request. No token value, URL, or query is ever written to a log, the state file, or config output beyond the configured path.</li>
+<li><code>timeoutMs</code> must exceed the gatehouse ask wait on the target install; the machine step in section 7 sets it with the other values. No deploy profile, install default, or state file change ships with the section: an absent <code>web</code> section is a complete config, and the repoint edits the live config by hand at the machine step.</li>
+</ul>
+<h2 id="7-enablement-gate-and-config-repoint"><span class="num">8</span>7. Enablement gate and config repoint</h2>
+<div class="rule"></div>
+<ul>
+<li>The route carries live traffic only when every gate item holds; setting <code>enabled: true</code> and changing the agent registration before all four pass is out of spec for this route. The items, in order:</li>
+<li>One, the defence tiers have landed: the prompt-defence stage is no longer the pass-through slot, its profile selection is configured, and its tests pass. Two, the web side sets and verifies the <code>bodyHash</code> head field on <code>/mcp</code> in both directions, proven with the relay probe (correct field accepted, tampered body refused, missing field refused). Three, the relay client token is minted gatehouse-side, the token file is in place under the relay root, and <code>gatehouseUrl</code> and <code>timeoutMs</code> are set. Four, one end-to-end ask is proven before the route is called working: agent ask through relay and gatehouse to a screened record and back, with a log spot-check showing ids, counts, and byte sizes only.</li>
+<li>Repoint (machine step, owner present, outside this repository&#39;s tracked files): the agent web MCP registration entry changes its server command from the gatehouse stdio shim to <code>ntfy-relay mcp</code>, keeping the registration name so the model-facing tool names do not change, and the live relay config gains the <code>web</code> section with <code>enabled: true</code>. Rollback is pointing the entry back at the gatehouse shim and setting <code>web.enabled</code> to <code>false</code>; no other file moves.</li>
+<li>Live-root writes, installs, and service changes for this step happen only on an explicit instruction naming the exact path and action, under the standing rule. This spec authorizes no such write by itself.</li>
+</ul>
+<h2 id="8-limits-errors-and-logs"><span class="num">9</span>8. Limits, errors, and logs</h2>
+<div class="rule"></div>
+<ul>
+<li>Limits: the crate buffers request and reply bodies in memory. A serialized request over 32 KiB is refused <code>invalid</code> before transport (the schema caps make this unreachable in practice). A reply body over 8 MiB is refused <code>unavailable</code> and discarded unparsed beyond the hash check outcome; the cap is a crate constant with a test.</li>
+<li>No automatic retry on any POST in the crate. <code>ask</code> is not retried because a resend can mint a second task against quota; <code>result</code> is not retried because a record is read once gatehouse-side and a lost reply cannot be assumed unconsumed. The model or operator decides any repeat call.</li>
+<li>Error mapping: a gatehouse tool error that passes hash verification is returned to the agent unchanged. Inbound hash failure (absent, malformed, wrong) is tool error <code>internal</code> with body length and short forms only. Connect failure, timeout, and over-cap replies are <code>unavailable</code>. A status-only 401 is <code>unavailable</code> with reason <code>auth</code>; a status-only 429 is <code>busy</code> with <code>retryAfterMs</code> from <code>Retry-After</code> seconds times 1000, default 1000.</li>
+<li>A missing token is <code>unavailable</code> before transport. The inactive route is <code>unavailable</code> with reason <code>disabled</code>.</li>
+<li>Logs: ids, counts, byte sizes, and status codes only, for example an ask outcome line carrying the task id when gatehouse returned one, the byte count, and the outcome or error code. Query text, URLs, record text, token bytes, and full hash values never enter a log line or an error string, under the standing log rule.</li>
+</ul>
+<h2 id="9-vectors-and-tests"><span class="num">10</span>9. Vectors and tests</h2>
+<div class="rule"></div>
+<ul>
+<li>The algorithm pin is the five shared vectors in <code>15-traffic-hashing.md</code> section 5, computed by the same <code>control</code> helpers; their digests are not restated here. The relay surface vectors (the exact initialize, ask <code>tools/call</code>, running-state reply, and record reply bytes) are pinned in the <code>web</code> crate tests when the crate builds, with each expected head field asserted against the digest of the exact bytes in the test.</li>
+<li>Fake-transport tests through the seam in section 4 cover: a correct field passes in both directions; outbound bytes captured at the seam carry the digest of those exact bytes; a wrong inbound field refuses before parsing; a malformed inbound field refuses with the <code>invalid</code> short form; a missing inbound field refuses (bare acceptance is a failure on this route); a tampered body with the original field refuses; an empty 202 acknowledgement passes for the notification only; gatehouse tool errors and running states pass through unchanged; 401 and 429 status-only replies map as in section 8; a missing token fails before transport; an over-cap reply refuses; and captured log output contains no query, URL, record text, token, or full hash.</li>
+<li>The app MCP tests cover the parity listing: ask and result listed only while the route is active, the disabled direct call refuses without transport, and a scripted record passes through as the tool result text unchanged.</li>
+<li>Build gates for the code phases, all passing before any commit: <code>cargo test --workspace</code>, <code>cargo clippy --workspace --all-targets -- -D warnings</code>, <code>cargo fmt --check</code>, <code>npm run links</code>, <code>npm run secrets</code>, and <code>npm run site</code>.</li>
+</ul>
+<h2 id="10-build-phases"><span class="num">11</span>10. Build phases</h2>
+<div class="rule"></div>
+<ul>
+<li>Phase 1, spec: this part, wired into the <code>00-overview.md</code> index and table, <code>docs/tree.md</code>, and the site front page table.</li>
+<li>Phase 2, crate skeleton: the <code>web</code> crate with transport seam and production transport, strict carrier both directions, config section, defence stage hooks with the pass-through prompt slot, and the fake-transport tests. No MCP parity yet; the route is unreachable by the agent.</li>
+<li>Phase 3, MCP parity in <code>app</code>: <code>ask</code> and <code>result</code> tools with the active listing rule, plus app tests.</li>
+<li>Phase 4, defence port (later session): the tiers reimplemented behind the prompt-defence stage under a spec change to this part naming surfaces and profile selection, with its own tests. The route stays off in config until this phase lands.</li>
+<li>Phase 5, enablement: the section 7 gate items one and two proven (tiers landed; web-side <code>/mcp</code> head field live), still with no live config change.</li>
+<li>Phase 6, repoint: the owner-present machine step in section 7, ending with the one proven end-to-end ask and the rollback kept in place.</li>
+<li>Phase 7, incoming web-initiated tasks (future, not built): a web-initiated task would hash-check in the crate and deliver through the existing prompt path with no new agent-side channel. The originator and its authentication are undefined today and need their own spec change before any build.</li>
+<li>Commits land per phase locally; push only when told. Docs, changelog, and the handoff finish with the build, not before it, except the phase 1 spec wiring above.</li>
+</ul>
+<h2 id="11-bridge-future-actions-not-built"><span class="num">12</span>11. Bridge future actions (not built)</h2>
+<div class="rule"></div>
+<ul>
+<li>Bridge control over this route (permissions and stats) is future work through the existing loopback control endpoint in <code>12-control-path.md</code>; that spec is unchanged until those actions are built, and this part then marks them built by a spec change there. No bridge lane change ships in phases 1 to 6.</li>
+<li>When the route works end to end, the bridge board is informed in one message naming the commit, the strict head-field carrier, and that bridge permissions and stats follow later.</li>
+</ul>
+<h2 id="12-open-items"><span class="num">13</span>12. Open items</h2>
+<div class="rule"></div>
+<ul>
+<li>Web-side <code>/mcp</code> head field: setting and verifying <code>bodyHash</code> on the gatehouse MCP endpoint is web project work and blocks only enablement (section 7), never the relay builds in phases 1 to 5.</li>
+<li>Defence surfaces and profile selection at the relay edge are undefined until the phase 4 port spec change; the webmoat screen keeps running on fetched pages regardless.</li>
+<li>Web-initiated incoming tasks (phase 7): originator, authentication, and delivery acknowledgement are undefined.</li>
+<li>Non-loopback gatehouse URLs: gatehouse terminates no TLS, so a remote-peer deployment needs a private link or a TLS terminator in front of it, as the web specs record; the relay <code>web.timeoutMs</code> alignment with the gatehouse ask wait is a machine-step setting, not a negotiated value.</li>
+<li>Cancel: gatehouse exposes no cancel tool, so the parity surface exposes none; operator cancel stays gatehouse-side.</li>
+</ul>
+  </main>
+</div>
+<script>const ThemeEngine=(function(){
+
+  function hexToRgb(hex){
+    if(typeof hex!=='string'||hex[0]!=='#'){
+      throw new Error('hexToRgb: expected a hex color string starting with "#"');
+    }
+    const h=hex.substring(1);
+    if(h.length!==6||!/^[0-9a-fA-F]{6}$/.test(h)){
+      throw new Error('hexToRgb: expected 6 hex digits after "#" (got "'+hex+'")');
+    }
+    return[
+      parseInt(h.substring(0,2),16),
+      parseInt(h.substring(2,4),16),
+      parseInt(h.substring(4,6),16)
+    ];
+  }
+
+  function rgbToHex(r,g,b){
+    const c=v=>Math.max(0,Math.min(255,Math.round(v)));
+    return'#'+[c(r),c(g),c(b)].map(v=>v.toString(16).padStart(2,'0')).join('');
+  }
+
+  function rgbToHsl(r,g,b){
+    r/=255;g/=255;b/=255;
+    const max=Math.max(r,g,b),min=Math.min(r,g,b);
+    let h,s;
+    const l=(max+min)/2;
+    if(max===min){
+      h=s=0;
+    }else{
+      const d=max-min;
+      s=l>0.5?d/(2-max-min):d/(max+min);
+      switch(max){
+        case r:h=((g-b)/d+(g<b?6:0))/6;break;
+        case g:h=((b-r)/d+2)/6;break;
+        case b:h=((r-g)/d+4)/6;break;
+      }
+    }
+    return[h*360,s,l];
+  }
+
+  function hslToRgb(h,s,l){
+    h/=360;
+    let r,g,b;
+    if(s===0){
+      r=g=b=l;
+    }else{
+      const hue2rgb=(p,q,t)=>{
+        if(t<0)t+=1;
+        if(t>1)t-=1;
+        if(t<1/6)return p+(q-p)*6*t;
+        if(t<1/2)return q;
+        if(t<2/3)return p+(q-p)*(2/3-t)*6;
+        return p;
+      };
+      const q=l<0.5?l*(1+s):l+s-l*s;
+      const p=2*l-q;
+      r=hue2rgb(p,q,h+1/3);
+      g=hue2rgb(p,q,h);
+      b=hue2rgb(p,q,h-1/3);
+    }
+    return[Math.round(r*255),Math.round(g*255),Math.round(b*255)];
+  }
+
+  function clampStep(step){
+    return Math.max(-3,Math.min(3,Number(step)||0));
+  }
+
+  function adjustBrightness(rgb,step){
+    step=clampStep(step);
+    if(!step)return rgb.slice();
+    const factor=1+step*0.08;
+    return rgb.map(v=>Math.max(0,Math.min(255,Math.round(v*factor))));
+  }
+
+  function adjustSaturation(rgb,step){
+    step=clampStep(step);
+    if(!step)return rgb.slice();
+    const[h,s,l]=rgbToHsl(rgb[0],rgb[1],rgb[2]);
+    const newS=Math.max(0,Math.min(1,s*(1+step*0.15)));
+    return hslToRgb(h,newS,l);
+  }
+
+  function adjustColor(hex,brightness,saturation){
+    let rgb=hexToRgb(hex);
+    rgb=adjustBrightness(rgb,brightness);
+    rgb=adjustSaturation(rgb,saturation);
+    return rgbToHex(rgb[0],rgb[1],rgb[2]);
+  }
+
+  function inkOn(hex){
+    const rgb=hexToRgb(hex);
+    const c=rgb.map(v=>{
+      const p=v/255;
+      return p<=0.04045?p/12.92:Math.pow((p+0.055)/1.055,2.4);
+    });
+    const l=0.2126*c[0]+0.7152*c[1]+0.0722*c[2];
+    return l>0.179?'#000000':'#FFFFFF';
+  }
+
+  const THEMES={
+    dark:{
+      harbor:{bg:'#0F1A2B',card:'#143231',ink:'#C9C9C9',muted:'#999999',line:'#737373',accent:'#4FD1C5'},
+      github:{bg:'#0D1117',card:'#010409',ink:'#C9D1D9',muted:'#8B949E',line:'#6E7681',accent:'#3B82F6'},
+      solarized:{bg:'#002B36',card:'#073642',ink:'#9DB0B0',muted:'#8FA5AA',line:'#93A1A1',accent:'#D96F3C'},
+      oledblack:{bg:'#000000',card:'#1A1A1A',ink:'#EDEDED',muted:'#A8A8A8',line:'#6E6E6E',accent:'#D4D4D4'},
+      ayu:{bg:'#0B0E14',card:'#0F131A',ink:'#BFBDB6',muted:'#59C2FF',line:'#6C7380',accent:'#E6B450'}
+    },
+    light:{
+      vercel:{bg:'#F3F3F1',card:'#FFFFFF',ink:'#20242A',muted:'#4E545C',line:'#C9CCD1',accent:'#9A6400'},
+      tokyonight:{bg:'#F3F3F1',card:'#F0F4FC',ink:'#232A3D',muted:'#4B5468',line:'#C6CEDF',accent:'#2F5BB7'},
+      cursor:{bg:'#F3F3F1',card:'#F0F7F1',ink:'#212A24',muted:'#4C5850',line:'#C5D2C7',accent:'#2A6350'},
+      orng:{bg:'#F3F3F1',card:'#FFF6EE',ink:'#2A2420',muted:'#5C4F46',line:'#DBC8B9',accent:'#B4471E'}
+    }
+  };
+
+  const THUMB={
+    dark:{bg:'#2E2E2E',line:'#777777'},
+    light:{bg:'#CBCBCB',line:'#888888'}
+  };
+
+  function apply(state){
+    state=state||{};
+    const mode=state.mode==='dark'?'dark':'light';
+    const dark=THEMES.dark[state.dark]?state.dark:'harbor';
+    const light=THEMES.light[state.light]?state.light:'vercel';
+    const theme=THEMES[mode][mode==='dark'?dark:light];
+    const print=!!state.print;
+    const font=state.font==='serif'?'serif':'sans-serif';
+    const b=clampStep(state.brightness),s=clampStep(state.saturation);
+
+    const root=document.documentElement;
+    root.setAttribute('data-theme',mode);
+    root.setAttribute('data-font',font);
+    root.setAttribute('data-print',print?'on':'off');
+    root.setAttribute('data-dark',dark);
+    root.setAttribute('data-light',light);
+
+    const vars={};
+    if(print){
+      vars['--page-bg']='var(--print-bg)';
+      vars['--page-ink']='var(--print-ink)';
+      vars['--page-muted']='var(--print-muted)';
+      vars['--page-line']='var(--print-line)';
+      vars['--card']='var(--print-bg)';
+      vars['--accent']='var(--print-ink)';
+      vars['--pick-ink']='var(--print-bg)';
+      vars['--tb-ink']='var(--print-muted)';
+      vars['--tb-line']='var(--print-line)';
+      vars['--thumb']=THUMB.light.bg;
+      vars['--thumb-line']=THUMB.light.line;
+    }else{
+      const bg=adjustColor(theme.bg,b,s);
+      const card=adjustColor(theme.card,b,s);
+      const ink=adjustColor(theme.ink,b,s);
+      const muted=adjustColor(theme.muted,b,s);
+      const line=adjustColor(theme.line,b,s);
+      const accent=adjustColor(theme.accent,b,s);
+      vars['--page-bg']=bg;
+      vars['--page-ink']=ink;
+      vars['--page-muted']=muted;
+      vars['--page-line']=line;
+      vars['--card']=card;
+      vars['--accent']=accent;
+      vars['--pick-ink']=inkOn(accent);
+      vars['--tb-ink']=muted;
+      vars['--tb-line']=line;
+      vars['--thumb']=THUMB[mode].bg;
+      vars['--thumb-line']=THUMB[mode].line;
+    }
+    for(const[prop,value]of Object.entries(vars)){
+      root.style.setProperty(prop,value);
+    }
+  }
+
+  return{apply,THEMES,inkOn};
+})();</script>
+<script>const LinkState=(function(){
+  function readParams(){
+    var s=(window.location&&window.location.search)||'';
+    if(s.charAt(0)==='?')s=s.slice(1);
+    if(!s)return null;
+    var out={};
+    s.split('&').forEach(function(p){
+      var i=p.indexOf('=');
+      if(i>0)out[p.slice(0,i)]=p.slice(i+1);
+    });
+    var mode=(out.mode==='dark'||out.mode==='light')?out.mode:null;
+    var dark=ThemeEngine.THEMES.dark[out.dark]?out.dark:null;
+    var light=ThemeEngine.THEMES.light[out.light]?out.light:null;
+    if(!mode&&!dark&&!light)return null;
+    return{mode:mode,dark:dark,light:light};
+  }
+
+  function pickQuery(state){
+    return '?mode='+(state.mode==='dark'?'dark':'light')+
+           '&dark='+state.dark+'&light='+state.light;
+  }
+
+  function syncLinks(state){
+    var nodes=document.querySelectorAll?document.querySelectorAll('a[href]'):[];
+    for(var i=0;i<nodes.length;i++){
+      var a=nodes[i];
+      var href=a.getAttribute('href')||'';
+      if(href.charAt(0)==='#'||href.slice(0,2)==='//')continue;
+      if(/^[a-z][a-z0-9+.-]*:/i.test(href))continue;
+      var cut=href.search(/[?#]/);
+      var path=cut<0?href:href.slice(0,cut);
+      var hash=href.indexOf('#')<0?'':href.slice(href.indexOf('#'));
+      if(!/\.html$/.test(path))continue;
+      a.setAttribute('href',path+pickQuery(state)+'&via=1'+hash);
+    }
+  }
+
+  function syncUrl(state){
+    try{
+      if(window.history&&window.history.replaceState){
+        var via=/[?&]via=1\b/.test(window.location.search)?'&via=1':'';
+        window.history.replaceState(null,'',pickQuery(state)+via+window.location.hash);
+      }
+    }catch(e){}
+  }
+
+  return{readParams:readParams,syncLinks:syncLinks,syncUrl:syncUrl};
+})();</script>
+<script>const MenuBar=(function(){
+  let printBtn,modeBtn,fontBtn,bri,sat,briOut,satOut;
+  let state={mode:'light',dark:'harbor',light:'vercel',font:'sans-serif',print:false};
+  let onChange=null,manual=false,mq=null;
+
+  function init(opts){
+    opts=opts||{};
+    onChange=opts.onChange||null;
+    mq=window.matchMedia?window.matchMedia('(prefers-color-scheme: dark)'):null;
+
+    state.mode=opts.mode==='dark'||opts.mode==='light'
+      ?opts.mode
+      :(mq&&mq.matches?'dark':'light');
+    if(opts.dark&&ThemeEngine.THEMES.dark[opts.dark])state.dark=opts.dark;
+    if(opts.light&&ThemeEngine.THEMES.light[opts.light])state.light=opts.light;
+    if(opts.manual)manual=true;
+    if(opts.font)state.font=opts.font;
+
+    printBtn=document.getElementById('print');
+    modeBtn=document.getElementById('mode');
+    fontBtn=document.getElementById('font');
+    bri=document.getElementById('brightness');
+    briOut=document.getElementById('brightness-value');
+    sat=document.getElementById('saturation');
+    satOut=document.getElementById('saturation-value');
+
+    printBtn.addEventListener('click',()=>setPrint(!state.print));
+    modeBtn.addEventListener('click',()=>{
+      manual=true;
+      setPrint(false,true);
+      setMode(state.mode==='dark'?'light':'dark');
+    });
+    fontBtn.addEventListener('click',()=>setFont(state.font==='serif'?'sans-serif':'serif'));
+    bri.addEventListener('input',()=>{syncSliders();emit();});
+    sat.addEventListener('input',()=>{syncSliders();emit();});
+
+    buildMenu('dark-menu','dark');
+    buildMenu('light-menu','light');
+    document.getElementById('dark-theme').addEventListener('click',e=>{
+      e.stopPropagation();
+      toggleMenu('dark-theme','dark-menu');
+    });
+    document.getElementById('light-theme').addEventListener('click',e=>{
+      e.stopPropagation();
+      toggleMenu('light-theme','light-menu');
+    });
+    document.getElementById('dark-menu').addEventListener('keydown',menuKey);
+    document.getElementById('light-menu').addEventListener('keydown',menuKey);
+    document.addEventListener('click',e=>{
+      if(!e.target.closest||!e.target.closest('.group'))closeMenus();
+    });
+    document.addEventListener('keydown',e=>{
+      if(e.key!=='Escape')return;
+      let openBtn=null;
+      [['dark-theme','dark-menu'],['light-theme','light-menu']].forEach(pair=>{
+        if(document.getElementById(pair[1]).classList.contains('open')){
+          openBtn=document.getElementById(pair[0]);
+        }
+      });
+      closeMenus();
+      if(openBtn)openBtn.focus();
+    });
+
+    if(mq){
+      const follow=e=>{if(!manual)setMode(e.matches?'dark':'light');};
+      if(mq.addEventListener)mq.addEventListener('change',follow);
+      else if(mq.addListener)mq.addListener(follow);
+    }
+
+    bri.value='0';
+    sat.value='0';
+    syncUI();
+    emit();
+  }
+
+  function syncSliders(){
+    const b=stepOf(bri),s=stepOf(sat);
+    bri.value=String(b);
+    sat.value=String(s);
+    briOut.textContent=String(b);
+    satOut.textContent=String(s);
+  }
+
+  function syncMenus(){
+    [['dark','dark-menu'],['light','light-menu']].forEach(pair=>{
+      const menu=document.getElementById(pair[1]);
+      Array.prototype.forEach.call(menu.children,row=>{
+        row.setAttribute('aria-checked',String(row.textContent===state[pair[0]]));
+      });
+    });
+  }
+
+  function syncUI(){
+    const light=state.mode==='light';
+    const sans=state.font==='sans-serif';
+    modeBtn.classList.toggle('on',light);
+    modeBtn.setAttribute('aria-checked',String(light));
+    modeBtn.setAttribute('aria-label',light?'Light mode':'Dark mode');
+    fontBtn.classList.toggle('on',sans);
+    fontBtn.setAttribute('aria-checked',String(sans));
+    fontBtn.setAttribute('aria-label',sans?'Sans-serif':'Serif');
+    printBtn.classList.toggle('on',state.print);
+    printBtn.setAttribute('aria-pressed',String(state.print));
+    syncSliders();
+    syncMenus();
+  }
+
+  function stepOf(el){
+    const n=parseInt(el.value,10);
+    return isNaN(n)?0:Math.max(-3,Math.min(3,n));
+  }
+
+  function copy(){
+    return{
+      mode:state.mode,
+      dark:state.dark,
+      light:state.light,
+      font:state.font,
+      print:state.print,
+      brightness:stepOf(bri),
+      saturation:stepOf(sat)
+    };
+  }
+
+  function emit(){
+    if(onChange)onChange(copy());
+  }
+
+  function setMode(mode){
+    state.mode=mode==='dark'?'dark':'light';
+    syncUI();
+    emit();
+  }
+
+  function setTheme(mode,name){
+    if(!ThemeEngine.THEMES[mode]||!ThemeEngine.THEMES[mode][name])return;
+    manual=true;
+    setPrint(false,true);
+    state[mode]=name;
+    state.mode=mode;
+    syncUI();
+    emit();
+  }
+
+  function setFont(font){
+    state.font=font==='serif'?'serif':'sans-serif';
+    syncUI();
+    emit();
+  }
+
+  function setPrint(on,quiet){
+    state.print=!!on;
+    if(!quiet)syncUI();
+    if(!quiet)emit();
+  }
+
+  function buildMenu(id,mode){
+    const menu=document.getElementById(id);
+    Object.keys(ThemeEngine.THEMES[mode]).forEach(name=>{
+      const row=document.createElement('button');
+      row.type='button';
+      row.setAttribute('role','menuitemradio');
+      row.setAttribute('aria-checked',String(state[mode]===name));
+      row.textContent=name;
+      row.addEventListener('click',()=>{
+        setTheme(mode,name);
+        closeMenus();
+        document.getElementById(mode==='dark'?'dark-theme':'light-theme').focus();
+      });
+      menu.appendChild(row);
+    });
+  }
+
+  function closeMenus(){
+    [['dark-theme','dark-menu'],['light-theme','light-menu']].forEach(pair=>{
+      document.getElementById(pair[1]).classList.remove('open');
+      document.getElementById(pair[0]).setAttribute('aria-expanded','false');
+    });
+  }
+
+  function toggleMenu(btnId,menuId){
+    const btn=document.getElementById(btnId);
+    const menu=document.getElementById(menuId);
+    const open=!menu.classList.contains('open');
+    closeMenus();
+    if(open){
+      menu.classList.add('open');
+      btn.setAttribute('aria-expanded','true');
+      const rows=Array.prototype.slice.call(menu.children);
+      const pick=rows.filter(row=>row.getAttribute('aria-checked')==='true')[0]||rows[0];
+      if(pick)pick.focus();
+    }
+  }
+
+  function menuKey(e){
+    const rows=Array.prototype.slice.call(this.children);
+    const n=rows.length;
+    if(!n)return;
+    const i=rows.indexOf(document.activeElement);
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();
+      rows[(i+(e.key==='ArrowDown'?1:-1)+n)%n].focus();
+    }else if(e.key==='Home'||e.key==='End'){
+      e.preventDefault();
+      rows[e.key==='Home'?0:n-1].focus();
+    }
+  }
+
+  function getValues(){
+    return copy();
+  }
+
+  function setValues(opts){
+    opts=opts||{};
+    if(opts.mode==='dark'||opts.mode==='light')state.mode=opts.mode;
+    if(opts.dark&&ThemeEngine.THEMES.dark[opts.dark])state.dark=opts.dark;
+    if(opts.light&&ThemeEngine.THEMES.light[opts.light])state.light=opts.light;
+    if(opts.font)state.font=opts.font;
+    if(opts.print!==undefined)state.print=!!opts.print;
+    if(opts.brightness!==undefined)bri.value=String(Math.max(-3,Math.min(3,Number(opts.brightness)||0)));
+    if(opts.saturation!==undefined)sat.value=String(Math.max(-3,Math.min(3,Number(opts.saturation)||0)));
+    syncUI();
+    emit();
+  }
+
+  function isManual(){
+    return manual;
+  }
+
+  return{init,getValues,setValues,setMode,setTheme,setFont,setPrint,isManual};
+})();</script>
+<script>(function(){
+  var params=LinkState.readParams()||{};
+  var manual=!!(params.mode||params.dark||params.light);
+  MenuBar.init({
+    mode:params.mode||undefined,
+    dark:params.dark||undefined,
+    light:params.light||undefined,
+    manual:manual,
+    onChange:function(state){
+      ThemeEngine.apply(state);
+      LinkState.syncLinks(state);
+      if(MenuBar.isManual())LinkState.syncUrl(state);
+    }
+  });
+  var backBtn=document.getElementById('back');
+  if(backBtn){
+    var syncBack=function(){
+      var nav=window.navigation;
+      var can;
+      if(nav&&typeof nav.canGoBack==='boolean'){
+        can=nav.canGoBack;
+        // Firefox treats each file:// page as its own origin for the
+        // Navigation API, so a page opened from a local link reports no
+        // back entry. The via marker proves the link and history.length
+        // proves it was not opened in a new tab.
+        if(!can&&window.location.protocol==='file:'&&window.history.length>1&&/[?&]via=1\b/.test(window.location.search))can=true;
+      }else{
+        can=window.history.length>1;
+      }
+      backBtn.disabled=!can;
+      backBtn.title=can?'Go back':'No earlier page';
+      backBtn.setAttribute('aria-label',backBtn.title);
+    };
+    syncBack();
+    if(window.addEventListener)window.addEventListener('pageshow',syncBack);
+    backBtn.addEventListener('click',function(){window.history.back();});
+  }
+  LinkState.syncLinks(MenuBar.getValues());
+})();</script>
+</body>
+</html>
