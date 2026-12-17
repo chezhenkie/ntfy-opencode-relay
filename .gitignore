@@ -16,4 +16,3 @@ my-machine-specs-PRIVATE.md
 # rust build output
 target/
 build/
-kanban/
