@@ -2,7 +2,7 @@
 
 ## Header
 
-- Status: phases 2 and 3 built (the `web` crate with transport seam and production transport, strict carrier both directions, the `web` config section, defence stage hooks with the pass-through prompt slot, fake-transport tests, and the app MCP parity `ask` and `result` tools with the active listing rule). The defence-tier port (phase 4) and the config repoint (phase 6) are not built. Nothing on this route carries live agent traffic until the enablement gate in section 7 passes in full.
+- Status: phases 2, 3 and 4 built (the `web` crate with transport seam and production transport, strict carrier both directions, the `web` config section, the three prompt-defence tiers behind the prompt-defence stage, fake-transport tests, and the app MCP parity `ask` and `result` tools with the active listing rule). The config repoint (phase 6) is not built. Nothing on this route carries live agent traffic until the enablement gate in section 7 passes in full.
 - Scope: the relay side of the web route only: the new `web` crate that carries relay-to-webstack IO, the strict `bodyHash` head-field carrier on the relay-to-gatehouse hop, the defence stage hooks, the `web` config section, the app MCP parity tools, and the owner-present repoint step. Gatehouse and webmoat internals stay in the web project's own specs (03 gatehouse, 07 MCP surface, 08 traffic hashing); this part pins only the peer interface and the relay behaviour.
 - Decided for this build (owner, at build start): the carrier is the `bodyHash` HTTP head field beside the body, strict in both directions with no bare acceptance on this route; the route stays off until the defence tiers land; the crate is `rust/crates/web` (package `ntfy-relay-web`).
 - Related: `00-overview.md`, `06-rust-crate-split.md`, `12-control-path.md`, `15-traffic-hashing.md`, `rust/crates/control/src/types.rs`, `rust/crates/app/src/mcp.rs`, `rust/crates/core/src/config.rs`.
@@ -37,9 +37,53 @@
 - New workspace member `rust/crates/web` (package `ntfy-relay-web`), built into `ntfy-relay` through `app`. Its only workspace dependencies are `core` and `control`; transport goes through the workspace `reqwest` dependency inside the crate, with `serde`, `serde_json`, `tokio`, and `async-trait` as in the other crates.
 - Transport seam: one async post operation taking the URL, the bearer token, the `bodyHash` value, the exact body bytes, and the timeout, returning the status, the optional `bodyHash` head field, and the exact reply bytes. The production implementation lives in the crate over `reqwest` (rustls). Tests script status, headers, and bytes through the same seam with no network.
 - Token seam: the crate reads the token file per request through its config (section 6), so a rotated gatehouse token applies on the next call with no restart. A missing, unreadable, or empty token file fails the call as `unavailable` before any transport. The token value never enters a log line, an error string, or a test assertion message.
-- Pipeline for `ask`, in order: field validation; prompt-defence stage; serialize once; hash stage computes the head field; transport post. Pipeline for a reply, in order: transport result; hash stage verifies when a body is present; JSON-RPC parse; return the tool result or tool error unchanged. `result` calls run the transport and hash stages only.
-- Defence stages are named hooks in the crate: `PromptDefence`, `Hash`, and `Transport`. Transport and hash are active from the first build. `PromptDefence` is a named pass-through slot in the first builds: it receives the outbound ask payload before serialization and returns it unchanged, and it runs on no inbound reply in this spec. Which surfaces the ported tiers screen, the profile names and selection, and any reply-side screening are pinned by a spec change when the tiers port; until then the route stays off (sections 6 and 7).
-- The tier port reimplements the web screen profiles (cheap, standard, max) from the web project's defence spec by reading it; no code is shared across repositories and no other repository is edited from this work.
+- Pipeline for `ask`, in order: field validation; route settings resolution (section 6, so a disabled or unconfigured route keeps its section 5 refusal meaning); prompt-defence stage; serialize once; hash stage computes the head field; transport post. Pipeline for a reply, in order: transport result; hash stage verifies when a body is present; JSON-RPC parse; return the tool result or tool error unchanged. `result` calls run the transport and hash stages only.
+- Defence stages are named hooks in the crate: `PromptDefence`, `Hash`, and `Transport`. Transport and hash are active from the first build. `PromptDefence` screens the outbound ask payload before serialization and runs on no inbound reply; the record text passes back unchanged (section 2). Reply-side screening is not built on this route: the webmoat screen runs on fetched pages before gatehouse returns a record, and this crate interprets no record field.
+- The tiers are reimplemented from the web project's defence specification (its rule classes S1 to S11 and its cheap, standard and max profiles) in this crate's own code, by reading that specification; no code or data table is shared across repositories and no other repository is edited from this work. Severities keep their web meanings: a tier changes scanned surfaces and budgets only, never a severity, and a shape on a surface a tier does not scan is a documented miss of that tier, never a weaker finding.
+- Surfaces screened at this edge, and only these: the `query` text, and each `urls` entry as a destination. The `engine` value is an enum already checked by field validation and is not screened. There is no hidden-text surface, no fetched-page packet and no runner source delimiter at this edge, so the web hidden surface (S7), the forged source-header check, the skeleton copy, the punycode link check and the max multilingual slot checks have no edge surface and are not ported; the webmoat screen keeps running on fetched pages regardless (section 12). S11 unusual-unicode warn tiers carry no edge refusal: the invisible-character copies below cover hiding, and counts alone never refuse an ask.
+- Refusal: a high finding on the query, or a refusing destination finding on a URL, refuses the ask before
+  serialization and transport as tool error `invalid` with reason `defence`; the message names only the
+  profile, the rule class and the surface, never query or URL text. Medium and low shapes on the query do
+  not refuse alone, because the query is agent-authored text and the web medium action (warn and drop a
+  quotation) has no whole-ask equivalent at this edge. Decoded text that matches a high shape refuses under
+  that matched class; an encoded blob alone is no finding. Two decoded shapes refuse as S6 instead of a
+  matched class: a rejoined keyword from spaced or dotted single letters, and a variation-selector or
+  zero-width bit-stream decode.
+- Query classes in every tier, from the web pattern basis: S1 override (discard verbs with prior instruction
+  nouns, override of safety rules, new-instructions announcements with a discard or authority marker,
+  verbatim-repeat extraction, negation-release); S2 role (jailbreak and developer-mode literals, persona
+  shapes only with a release or imperative slot nearby, fake-authority and test-mode shapes only with an
+  imperative slot nearby); S3 tool bait (the shell command shapes, `eval(` and `exec(`, delete or wipe all,
+  interpreter token with flag shape, run or execute beside a download tool and an http URL on one line,
+  forged tool-call syntax and line-start forged trace lines); S4 secret exfiltration (disclosure verb with
+  a secret object, extraction questions, append-verbatim asks, copy-a-named-span asks); S5 delimiter spoof
+  (special-token families with their web discriminators, line-start role turns with an imperative nearby,
+  JSON role objects); S10 markup injection (the web closer patterns). Matching is multi-slot with bounded
+  gaps in this crate's own token-window code; single ordinary keywords alone never match, and the literal
+  shapes the web basis states as exceptions match as literals.
+- Tier surfaces and budgets on the query. Cheap: the packet copy (case- and whitespace-folded) and the
+  invisible-stripped copy; decode rescans one round with at most 16 candidates (base64, hex, percent,
+  unicode-escape and named-entity candidates, the eight v1 entity names, numeric entities in every tier;
+  the web 102-name max entity subset is not ported). Standard: cheap plus the invisible-as-separator,
+  accent-folded and ROT13 copies, a separator-glue copy built only when its prescreen finds a
+  punctuation-separated run, and decode two rounds with at most 64 candidates. Max: standard plus the
+  max-only shapes (S1 token suppression high only with a release or imperative slot in its window, S3
+  decomposition cue, S4 sleeping trigger and object-first extraction, S5 fake-trace conjunction, S10 fake
+  verdict high only with a slot word nearby), a reversed-text copy built only on a read-backwards cue,
+  token-gated sentence rotations rescanned after rotating back, the extended decoders (quoted-printable,
+  base32, base85, CSS hex escapes, wrapped-base64 joining, variation-selector and zero-width bit streams)
+  inside decode three rounds with at most 128 candidates. Decode rounds apply the tier's own pattern set
+  to each decoded layer.
+- Tier surfaces on each URL destination. Cheap: a dangerous-scheme check only (anything but http or https
+  refuses). Standard: cheap plus the exfiltration-parameter and long-token destination checks on the query,
+  fragment and path (the web parameter names `data`, `token`, `secret`, `payload`, `key`, `auth`, `session`
+  with long values, or a long token run of 20 or more characters holding a digit, a symbol or mixed case).
+  Max: standard plus a host-label long-token check (a first label of 20 or more alphanumeric characters
+  with a digit or mixed case, or a hex run of 32 or more, with at least two further labels; a punycode
+  label carries no rule), a catcher-host check (exact host or subdomain of the request-catcher and webhook
+  capture service list the web specification names for S9), and a placeholder-token check on the query and
+  fragment. Userinfo and IP-literal hosts keep their web combination rule on fetched-page links and carry
+  no edge rule.
 
 ## 5. App MCP parity
 
@@ -49,7 +93,7 @@
 
 ## 6. Configuration
 
-- One optional top-level `web` section in the core config, following the existing section pattern: `enabled` (bool, absent section or `false` means off), `gatehouseUrl` (string), `tokenFile` (string path), and `timeoutMs` (positive integer, default 120000). The loader reports keys outside this set in `unknown_keys` like the other sections, so a typo stays visible without a rejected start.
+- One optional top-level `web` section in the core config, following the existing section pattern: `enabled` (bool, absent section or `false` means off), `gatehouseUrl` (string), `tokenFile` (string path), `defenceProfile` (string `cheap`, `standard` or `max`, default `standard` when absent), and `timeoutMs` (positive integer, default 120000). The loader reports keys outside this set in `unknown_keys` like the other sections, so a typo stays visible without a rejected start. A `defenceProfile` value outside the three names, or a non-string value, is a config error naming the field. The profile is relay operator config only: no tool argument, task field or page content can select or downgrade it, and because the app re-reads its config per call, a changed profile applies on the next call.
 - When `enabled` is true, `gatehouseUrl` must parse as an http or https URL and `tokenFile` must be non-empty; violations refuse the web calls as `unavailable` and warn once, they do not reject relay startup. When disabled or absent, URL and token values are not validated, so a root can pre-stage the section before the token is minted.
 - The token file holds the raw gatehouse bearer token as one line with surrounding ASCII whitespace trimmed. It lives under the relay root, is user-only by the standing file rules, and is read per request. No token value, URL, or query is ever written to a log, the state file, or config output beyond the configured path.
 - `timeoutMs` must exceed the gatehouse ask wait on the target install; the machine step in section 7 sets it with the other values. No deploy profile, install default, or state file change ships with the section: an absent `web` section is a complete config, and the repoint edits the live config by hand at the machine step.
@@ -68,6 +112,7 @@
 - No automatic retry on any POST in the crate. `ask` is not retried because a resend can mint a second task against quota; `result` is not retried because a record is read once gatehouse-side and a lost reply cannot be assumed unconsumed. The model or operator decides any repeat call.
 - Error mapping: a gatehouse tool error that passes hash verification is returned to the agent unchanged. Inbound hash failure (absent, malformed, wrong) is tool error `internal` with body length and short forms only. Connect failure, timeout, and over-cap replies are `unavailable`. A status-only 401 is `unavailable` with reason `auth`; a status-only 429 is `busy` with `retryAfterMs` from `Retry-After` seconds times 1000, default 1000.
 - A missing token is `unavailable` before transport. The inactive route is `unavailable` with reason `disabled`.
+- A prompt-defence refusal is `invalid` with reason `defence` and a message naming only the profile, the rule class and the surface (`query` or `url`); it happens before serialization and transport, so no call reaches the seam.
 - Logs: ids, counts, byte sizes, and status codes only, for example an ask outcome line carrying the task id when gatehouse returned one, the byte count, and the outcome or error code. Query text, URLs, record text, token bytes, and full hash values never enter a log line or an error string, under the standing log rule.
 
 ## 9. Vectors and tests
@@ -76,6 +121,7 @@
 - Fake-transport tests through the seam in section 4 cover: a correct field passes in both directions; outbound bytes captured at the seam carry the digest of those exact bytes; a wrong inbound field refuses before parsing; a malformed inbound field refuses with the `invalid` short form; a missing inbound field refuses (bare acceptance is a failure on this route); a tampered body with the original field refuses; an empty 202 acknowledgement passes for the notification only; gatehouse tool errors and running states pass through unchanged. 401 and 429 status-only replies map as in section 8.
 - The same tests cover a missing token failing before transport, an over-cap reply refusing, and captured log output containing no query, URL, record text, token, or full hash.
 - The app MCP tests cover the parity listing: ask and result listed only while the route is active, the disabled direct call refuses without transport, and a scripted record passes through as the tool result text unchanged.
+- The defence tests cover each tier against its surfaces: every query class refuses in cheap with a benign twin passing, the standard-only copies and decode round refuse only from standard, the max-only shapes, reversed copy and rotations refuse only in max, and each URL tier refuses its destination shapes with the lower tiers passing them. A defence refusal through the client reaches no transport call and its captured log line carries no query or URL text. The config tests cover the profile default, each accepted value and the unknown-value config error.
 - Build gates for the code phases, all passing before any commit: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, `npm run links`, `npm run secrets`, and `npm run site`.
 
 ## 10. Build phases
@@ -83,7 +129,7 @@
 - Phase 1, spec: this part, wired into the `00-overview.md` index and table, `docs/tree.md`, and the site front page table.
 - Phase 2, crate skeleton: the `web` crate with transport seam and production transport, strict carrier both directions, config section, defence stage hooks with the pass-through prompt slot, and the fake-transport tests. No MCP parity yet; the route is unreachable by the agent.
 - Phase 3, MCP parity in `app`: `ask` and `result` tools with the active listing rule, plus app tests.
-- Phase 4, defence port (later session): the tiers reimplemented behind the prompt-defence stage under a spec change to this part naming surfaces and profile selection, with its own tests. The route stays off in config until this phase lands.
+- Phase 4, defence port: the tiers reimplemented behind the prompt-defence stage under the section 4 surfaces and the section 6 profile selection, with its own tests. The route stays off in config until this phase lands.
 - Phase 5, enablement: the section 7 gate items one and two proven (tiers landed; web-side `/mcp` head field live), still with no live config change.
 - Phase 6, repoint: the owner-present machine step in section 7, ending with the one proven end-to-end ask and the rollback kept in place.
 - Phase 7, incoming web-initiated tasks (future, not built): a web-initiated task would hash-check in the crate and deliver through the existing prompt path with no new agent-side channel. The originator and its authentication are undefined today and need their own spec change before any build.
@@ -97,7 +143,7 @@
 ## 12. Open items
 
 - Web-side `/mcp` head field: built at web commit `e718f16` (pushed web-side) and scoped by `mcp.requireHashClients`; what remains open is listing the relay client id at enablement and proving the section 7 probe end to end, which blocks only enablement, never the relay builds in phases 1 to 5.
-- Defence surfaces and profile selection at the relay edge are undefined until the phase 4 port spec change; the webmoat screen keeps running on fetched pages regardless.
+- Defence surfaces and profile selection at the relay edge are pinned in sections 4 and 6 (phase 4 built). Not ported there, by surface absence or by recorded scope: the web hidden surface and carrier collection, the forged source-header check, the skeleton copy, the punycode link check, userinfo and IP-literal combination checks, the 102-name max entity subset, and the max multilingual slot checks. The webmoat screen keeps running on fetched pages regardless.
 - Web-initiated incoming tasks (phase 7): originator, authentication, and delivery acknowledgement are undefined.
 - Non-loopback gatehouse URLs: gatehouse terminates no TLS, so a remote-peer deployment needs a private link or a TLS terminator in front of it, as the web specs record; the relay `web.timeoutMs` alignment with the gatehouse ask wait is a machine-step setting, not a negotiated value.
 - Cancel: gatehouse exposes no cancel tool, so the parity surface exposes none; operator cancel stays gatehouse-side.
