@@ -79,6 +79,36 @@ pub struct FrontConfig {
     pub wake_timeout_ms: u64,
 }
 
+/// The prompt-defence tier for the relay-to-webstack route (docs/specsheet
+/// 16 sections 4 and 6). Operator config only; an absent value means
+/// `Standard`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WebDefenceProfile {
+    Cheap,
+    #[default]
+    Standard,
+    Max,
+}
+
+impl WebDefenceProfile {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "cheap" => Some(Self::Cheap),
+            "standard" => Some(Self::Standard),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cheap => "cheap",
+            Self::Standard => "standard",
+            Self::Max => "max",
+        }
+    }
+}
+
 /// The relay-to-webstack route (docs/specsheet 16). Absent means off. When
 /// not enabled, the URL and token values are not validated, so a root can
 /// pre-stage the section before the token is minted; an enabled section
@@ -89,6 +119,7 @@ pub struct WebConfig {
     pub enabled: bool,
     pub gatehouse_url: Option<String>,
     pub token_file: Option<PathBuf>,
+    pub defence_profile: WebDefenceProfile,
     pub timeout_ms: u64,
 }
 
@@ -918,10 +949,22 @@ fn parse_web(
         Some(Value::String(path)) => Some(resolve_path(path.trim(), base_dir, home)?),
         Some(_) => return Err(ConfigError::new("config: web.tokenFile must be a string")),
     };
+    let defence_profile = match raw.get("defenceProfile") {
+        None | Some(Value::Null) => WebDefenceProfile::Standard,
+        Some(Value::String(value)) => WebDefenceProfile::parse(value.trim()).ok_or_else(|| {
+            ConfigError::new("config: web.defenceProfile must be cheap, standard or max")
+        })?,
+        Some(_) => {
+            return Err(ConfigError::new(
+                "config: web.defenceProfile must be a string",
+            ))
+        }
+    };
     Ok(Some(WebConfig {
         enabled,
         gatehouse_url,
         token_file,
+        defence_profile,
         timeout_ms,
     }))
 }
@@ -1492,6 +1535,7 @@ mod tests {
                 enabled: true,
                 gatehouse_url: Some("http://gatehouse.test/mcp".to_string()),
                 token_file: Some(base().join("gatehouse.token")),
+                defence_profile: WebDefenceProfile::Standard,
                 timeout_ms: 45_000,
             })
         );
@@ -1504,6 +1548,27 @@ mod tests {
         assert!(!web.enabled);
         assert_eq!(web.timeout_ms, DEFAULT_WEB_TIMEOUT_MS);
         assert_eq!(web.token_file, None);
+        assert_eq!(web.defence_profile, WebDefenceProfile::Standard);
+    }
+
+    #[test]
+    fn web_defence_profile_values_parse_and_default() {
+        for (value, expected) in [
+            ("cheap", WebDefenceProfile::Cheap),
+            ("standard", WebDefenceProfile::Standard),
+            ("max", WebDefenceProfile::Max),
+        ] {
+            let mut raw = minimal();
+            raw["web"] = json!({ "defenceProfile": value });
+            let config = load_config_from_text(&raw.to_string(), None, &home()).unwrap();
+            assert_eq!(
+                config.web.expect("web section").defence_profile,
+                expected,
+                "{value}"
+            );
+            assert_eq!(expected.as_str(), value);
+        }
+        assert_eq!(WebDefenceProfile::default(), WebDefenceProfile::Standard);
     }
 
     #[test]
@@ -1544,6 +1609,16 @@ mod tests {
         raw["web"] = json!({ "enabled": true, "gatehouseUrl": 12 });
         let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
         assert!(error.message().contains("web.gatehouseUrl"), "{error}");
+
+        let mut raw = minimal();
+        raw["web"] = json!({ "enabled": true, "defenceProfile": "turbo" });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("web.defenceProfile"), "{error}");
+
+        let mut raw = minimal();
+        raw["web"] = json!({ "enabled": true, "defenceProfile": 3 });
+        let error = load_config_from_text(&raw.to_string(), None, &home()).unwrap_err();
+        assert!(error.message().contains("web.defenceProfile"), "{error}");
     }
 
     #[test]
