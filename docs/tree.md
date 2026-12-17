@@ -6,7 +6,6 @@ ntfy-proj\
   CHANGELOG.md                    change list, versioned
   requirements.md                 host, network and client requirements
   AGENT-NOTES-NTFY.md             accepted decision record: standalone and managed install states
-  BRIDGE-LANE-NOTE.md             /v1/bridge routes on the loopback control endpoint
   LICENSE                         MIT
   package.json                    type module, Node >= 20, pins, tlds, links, secrets and site scripts
   .gitignore                      ignored local files and build output

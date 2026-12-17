@@ -5,7 +5,7 @@
 - Status: implemented on the relay loopback control endpoint for the control-action JSON carriers, the bridge-lane request JSON and inbox items, prompt-attachment file verification and the outgoing bridge-lane response JSON including the inbox outer JSON. The lane request and inbox-item carriers released in 0.7.10 and the control-action carriers in 0.7.11 are live on 0.7.11; prompt-attachment verification and outgoing lane wrapping are built and pending the next release. Requiring a digest on incoming JSON and the relay-to-OpenCode prompt JSON contract remain open in Open items.
 - Target direction: all bridge traffic is eventually hashed. Outgoing bridge-lane answers are hashed; prompt-attachment files are hashed when the sender supplies a digest, and requiring digests on incoming bridge JSON remains the target; future bridge traffic surfaces use the same pin.
 - Scope: the relay project's hashing contract: the BLAKE3 value, the JSON `bodyHash` carriers on the control endpoint, the helpers in `ntfy-relay-control`, in-memory storage, pinned vectors, tests and open relay work. `12-control-path.md` carries the route and OpenCode action fields; the bridge project's traffic-hashing spec carries the shared pin and the cross-project decisions.
-- Related: `12-control-path.md`, `BRIDGE-LANE-NOTE.md`, `AGENT-NOTES-NTFY.md`, `docs/open-work.md`, `rust\crates\control\src\types.rs`, `rust\crates\app\src\control_endpoint.rs`, `rust\crates\app\src\runner.rs`.
+- Related: `12-control-path.md`, `AGENT-NOTES-NTFY.md`, `docs/open-work.md`, `rust\crates\control\src\types.rs`, `rust\crates\app\src\control_endpoint.rs`, `rust\crates\app\src\runner.rs`.
 
 ## 1. Scope and position in the chain
 
