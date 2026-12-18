@@ -5,20 +5,29 @@
 // its HTTP API; the optional cleanup also edits a local cache file.
 //
 // The container, host route, and relay process are covered by
-// tools\startup-check.ps1 and ntfy-deploy status; this suite proves the publish and subscribe requests
+// `ntfy-relay status` and `ntfy-deploy status`; this suite proves the publish and subscribe requests
 // the relay and the phone actually use.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_BASE_URL,
+  assert,
+  createRequest,
+  encodeTopic,
+  marker,
+  readToken,
+  short,
+} from './shared.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 const DEFAULT_TOPIC = 'e2e-smoke';
 const DEFAULT_TIMEOUT_MS = 10000;
-const DEFAULT_BASE_URL = process.platform === 'win32' ? 'http://[::1]:8810' : 'http://127.0.0.1:8810';
 const OUT_TAG = 'oc-out';
+const request = createRequest(DEFAULT_TIMEOUT_MS);
 
 function usage() {
   console.log(`usage: node smoke.mjs [options]
@@ -88,68 +97,6 @@ function parseArgs(argv) {
   return options;
 }
 
-function tokenFileDefault() {
-  if (process.env.NTFY_TOKEN_FILE) return path.resolve(process.env.NTFY_TOKEN_FILE);
-  if (process.env.NTFY_RELAY_HOME) return path.join(process.env.NTFY_RELAY_HOME, 'ntfy-token.txt');
-  if (process.env.LOCALAPPDATA) return path.join(process.env.LOCALAPPDATA, 'ntfy-relay', 'ntfy-token.txt');
-  return path.join(repoRoot, 'bin', 'ntfy-relay', 'ntfy-token.txt');
-}
-
-function readToken(file) {
-  const resolved = file || tokenFileDefault();
-  let raw;
-  try {
-    raw = fs.readFileSync(resolved, 'utf8');
-  } catch (error) {
-    throw new Error(`cannot read token file ${resolved}: ${error.code || error.message}`);
-  }
-  const token = raw.trim();
-  if (!token || /\s/.test(token)) {
-    throw new Error(`token file ${resolved} is empty or holds whitespace`);
-  }
-  return token;
-}
-
-function short(value) {
-  return String(value && value.message ? value.message : value).replace(/\s+/g, ' ').slice(0, 300);
-}
-
-function assert(condition, message) {
-  if (!condition) throw new Error(message);
-}
-
-function marker(label) {
-  return `e2e-${label}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
-}
-
-function encodeTopic(topic) {
-  return encodeURIComponent(topic);
-}
-
-async function request(method, url, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (options.token) headers.authorization = `Bearer ${options.token}`;
-  let response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      body: options.body,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(options.timeoutMs || DEFAULT_TIMEOUT_MS),
-    });
-  } catch (error) {
-    throw new Error(`${method} ${url} failed: ${short(error)}`);
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  return {
-    status: response.status,
-    headers: response.headers,
-    bytes,
-    body: new TextDecoder().decode(bytes),
-  };
-}
-
 function parseJson(response, label) {
   try {
     return JSON.parse(response.body);
@@ -193,7 +140,9 @@ async function waitForSse(ctx, message) {
     assert(response.status === 200, `publish before sse returned ${response.status}`);
   };
   const fallback = setTimeout(() => {
-    publishNow().catch(() => {});
+    publishNow().catch((error) => {
+      console.error(`sse fallback publish failed: ${short(error)}`);
+    });
   }, 1000);
   try {
     const response = await fetch(url, {
@@ -258,7 +207,7 @@ check('health-anonymous', async (ctx) => {
 });
 
 check('publish-denied-anonymous', async (ctx) => {
-  const probe = marker('anon-publish');
+  const probe = marker('e2e', 'anon-publish');
   const response = await request('POST', `${ctx.baseUrl}/${encodeTopic(ctx.topic)}`, {
     headers: { Title: 'e2e smoke', 'content-type': 'text/plain;charset=UTF-8' },
     body: probe,
@@ -294,7 +243,7 @@ check('token-random-refused', async (ctx) => {
   const publish = await request('POST', `${ctx.baseUrl}/${encodeTopic(ctx.topic)}`, {
     token,
     headers: { Title: 'e2e smoke bad token', 'content-type': 'text/plain;charset=UTF-8' },
-    body: marker('bad-token'),
+    body: marker('e2e', 'bad-token'),
     timeoutMs: ctx.timeoutMs,
   });
   assert(publish.status === 401 || publish.status === 403, `publish returned ${publish.status}`);
@@ -307,7 +256,7 @@ check('token-random-refused', async (ctx) => {
 });
 
 check('publish-header', async (ctx) => {
-  const body = marker('header');
+  const body = marker('e2e', 'header');
   const response = await request('POST', `${ctx.baseUrl}/${encodeTopic(ctx.topic)}`, {
     token: ctx.token,
     headers: { Title: 'e2e smoke', Tags: OUT_TAG, 'content-type': 'text/plain;charset=UTF-8' },
@@ -337,7 +286,7 @@ check('read-back', async (ctx) => {
 });
 
 check('sse-live', async (ctx) => {
-  const body = marker('sse');
+  const body = marker('e2e', 'sse');
   const started = Date.now();
   const event = await waitForSse(ctx, body);
   assert(event.event === 'message', `event is ${event.event}`);
@@ -345,7 +294,7 @@ check('sse-live', async (ctx) => {
 });
 
 check('publish-json', async (ctx) => {
-  const body = marker('json');
+  const body = marker('e2e', 'json');
   const title = 'e2e smoke json';
   const response = await request('POST', `${ctx.baseUrl}/`, {
     token: ctx.token,
@@ -366,7 +315,7 @@ check('publish-json', async (ctx) => {
 
 check('attachment-roundtrip', async (ctx) => {
   const name = `e2e-${randomBytes(4).toString('hex')}.txt`;
-  const payload = Buffer.from(`e2e attachment ${marker('file')}\n`, 'ascii');
+  const payload = Buffer.from(`e2e attachment ${marker('e2e', 'file')}\n`, 'ascii');
   const query = `filename=${encodeURIComponent(name)}&title=${encodeURIComponent('e2e smoke file')}`;
   const response = await request('PUT', `${ctx.baseUrl}/${encodeTopic(ctx.topic)}?${query}`, {
     token: ctx.token,
@@ -422,7 +371,7 @@ async function cleanupTopic(ctx) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const token = readToken(options.tokenFile);
+  const token = readToken(options.tokenFile, repoRoot);
   const ctx = {
     baseUrl: options.baseUrl,
     token,

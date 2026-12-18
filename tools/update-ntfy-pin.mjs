@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Rewrites rust/crates/native/ntfy-pin.json for one upstream release.
+// Rewrites rust/crates/native/ntfy-pin.json for one upstream release, and
+// syncs the other pin copies: ARG NTFY_VERSION / ARG NTFY_SHA256 in
+// container/Dockerfile and the ntfy version comment in container/server.yml.
 //
 // The archive checksums come from the release's checksums.txt; the binary
 // checksums are computed from the extracted member, because upstream does not
 // publish them. Usage: node tools/update-ntfy-pin.mjs 2.38.2
 
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PIN = path.join(HERE, '..', 'rust', 'crates', 'native', 'ntfy-pin.json');
+const DOCKERFILE = path.join(HERE, '..', 'container', 'Dockerfile');
+const SERVER_YML = path.join(HERE, '..', 'container', 'server.yml');
 // The release targets this project bundles. Add a row when a target ships.
 const PLATFORMS = [
   { os: 'windows', arch: 'amd64', kind: 'zip', binary: 'ntfy.exe' },
@@ -24,20 +28,67 @@ function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
+function runToMember(command, args, out) {
+  const fd = fs.openSync(out, 'w');
+  try {
+    const result = spawnSync(command, args, { stdio: ['ignore', fd, 'pipe'] });
+    if (result.error) {
+      result.error.stderr = '';
+      throw result.error;
+    }
+    if (result.status !== 0) {
+      const stderr = result.stderr ? result.stderr.toString() : '';
+      const error = new Error(`${command} exited ${result.status}: ${stderr.trim()}`);
+      error.stderr = stderr;
+      error.status = result.status;
+      throw error;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function member(archive, kind, name, work) {
   const out = path.join(work, 'member');
   if (kind === 'zip') {
     try {
-      execFileSync('unzip', ['-p', archive, name], { stdio: ['ignore', fs.openSync(out, 'w'), 'ignore'] });
-    } catch {
-      execFileSync('tar', ['-xOf', archive, name], { stdio: ['ignore', fs.openSync(out, 'w'), 'ignore'] });
+      runToMember('unzip', ['-p', archive, name], out);
+    } catch (error) {
+      const detail = error.stderr ? error.stderr.toString().trim() : error.message;
+      console.error(`unzip failed for ${name}: ${detail}; falling back to tar`);
+      runToMember('tar', ['-xOf', archive, name], out);
     }
   } else {
-    execFileSync('tar', ['-xzf', archive, '-O', name], {
-      stdio: ['ignore', fs.openSync(out, 'w'), 'ignore'],
-    });
+    runToMember('tar', ['-xzf', archive, '-O', name], out);
   }
   return out;
+}
+
+function replaceOnce(file, pattern, replacement, label) {
+  const text = fs.readFileSync(file, 'utf8');
+  const globalPattern = new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
+  );
+  const matches = [...text.matchAll(globalPattern)];
+  if (matches.length !== 1) {
+    throw new Error(`${label}: expected exactly one match in ${file}, found ${matches.length}`);
+  }
+  fs.writeFileSync(file, text.replace(globalPattern, replacement));
+  console.log(`synced ${label}: ${file}`);
+}
+
+function syncPinCopies(version, assets) {
+  const linux = assets.find((asset) => asset.os === 'linux' && asset.arch === 'amd64');
+  if (!linux) throw new Error('linux amd64 asset missing from pin data');
+  replaceOnce(DOCKERFILE, /^ARG NTFY_VERSION=.*$/m, `ARG NTFY_VERSION=${version}`, 'Dockerfile NTFY_VERSION');
+  replaceOnce(DOCKERFILE, /^ARG NTFY_SHA256=.*$/m, `ARG NTFY_SHA256=${linux.sha256}`, 'Dockerfile NTFY_SHA256');
+  replaceOnce(
+    SERVER_YML,
+    /^# ntfy \d+\.\d+\.\d+ has no cache-size key;.*$/m,
+    `# ntfy ${version} has no cache-size key; the message cache is bounded by time only.`,
+    'server.yml ntfy version',
+  );
 }
 
 async function main() {
@@ -87,6 +138,7 @@ async function main() {
     const text = `${JSON.stringify({ version, assets }, null, 2)}\n`;
     fs.writeFileSync(PIN, text);
     console.log(`wrote ${PIN}`);
+    syncPinCopies(version, assets);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

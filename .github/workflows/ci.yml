@@ -23,11 +23,15 @@ jobs:
     # Node is a toolchain here, not a runtime dependency: this job runs the
     # action pin check, the TLD table check and the doc link and ASCII check.
     steps:
-      # Actions are pinned to commit SHAs; the trailing comment names the tag.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      # Actions are pinned to commit SHAs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24"
+      - name: Version sync
+        shell: bash
+        run: |
+          node -e 'const fs=require("fs");const cargo=fs.readFileSync("rust/Cargo.toml","utf8");const wp=cargo.indexOf("[workspace.package]");const m=wp>=0?cargo.slice(wp).match(/version\s*=\s*"([^"]+)"/):null;const cargoVersion=m?m[1]:"(missing)";const pkgVersion=JSON.parse(fs.readFileSync("package.json","utf8")).version;if(cargoVersion!==pkgVersion){console.error("FAIL version mismatch: rust/Cargo.toml workspace.package version="+cargoVersion+" package.json version="+pkgVersion);process.exit(1);}console.log("PASS version="+cargoVersion);'
       - name: Action pins
         run: npm run pins
       - name: Link safety
@@ -48,11 +52,12 @@ jobs:
       run:
         working-directory: rust
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: rust
       - name: Format
@@ -69,9 +74,11 @@ jobs:
       run:
         working-directory: rust
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: rust
       - name: Install cargo-audit
@@ -85,8 +92,8 @@ jobs:
     name: container (ubuntu)
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24"
       - name: Build image
@@ -129,10 +136,10 @@ jobs:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24"
       - name: Secret history

@@ -32,7 +32,6 @@ const tracked = () => {
 };
 
 const slug = (heading) => {
-  const seen = new Map();
   const base = heading
     .toLowerCase()
     .replace(/`/g, "")
@@ -46,9 +45,16 @@ const anchorsOf = (file) => {
   const text = readFileSync(file, "utf8");
   const counts = new Map();
   const out = new Set();
-  let fence = false;
+  let fence = null;
   for (const line of text.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const fenceChar = fenceMatch[1][0];
+      const fenceLen = fenceMatch[1].length;
+      if (!fence) fence = { char: fenceChar, len: fenceLen };
+      else if (fenceChar === fence.char && fenceLen >= fence.len) fence = null;
+      continue;
+    }
     if (fence) continue;
     const m = /^#{1,6}\s+(.+?)\s*$/.exec(line);
     if (!m) continue;

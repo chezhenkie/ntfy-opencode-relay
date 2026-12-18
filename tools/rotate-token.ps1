@@ -42,10 +42,12 @@ function Get-RelayConfigPath {
 }
 
 function Read-RelayConfig {
+    $path = Get-RelayConfigPath
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
     try {
-        return (Get-Content -Path (Get-RelayConfigPath) -Raw -ErrorAction Stop | ConvertFrom-Json)
+        return (Get-Content -Path $path -Raw -ErrorAction Stop | ConvertFrom-Json)
     } catch {
-        return $null
+        Fail "relay-config invalid path=$path error=$($_.Exception.Message)"
     }
 }
 
@@ -202,7 +204,7 @@ if ($Expires) {
 }
 
 if (-not $Label) { $Label = 'phone-' + (Get-Date -Format 'yyyyMMdd-HHmm') }
-$File = Get-TokenFile $User
+$File = Get-TokenFile
 $Tokens = Get-UserTokens $User
 if ($RevokeOld -and $Tokens.Count -eq 0) { Fail "no-token user=$User" }
 
@@ -286,7 +288,9 @@ else {
 if ($RestartRelay) {
     $oldPid = Get-RelayLockPid
     if (Test-RelayProcess $oldPid) {
-        & (Join-Path (Get-RelayRoot) 'ntfy-admin.exe') stop *> $null
+        $stopOutput = & (Join-Path (Get-RelayRoot) 'ntfy-admin.exe') stop 2>&1 | Out-String
+        $stopCode = $LASTEXITCODE
+        if ($stopCode -ne 0) { Fail "relay-stop-command exit=$stopCode output=$stopOutput" }
         $deadline = (Get-Date).AddSeconds(15)
         while ((Test-RelayProcess $oldPid) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
         if (Test-RelayProcess $oldPid) {
@@ -296,8 +300,9 @@ if ($RestartRelay) {
         if (Test-RelayProcess $oldPid) { Fail "relay-stop pid=$oldPid" }
         Write-Host "PASS relay-stopped pid=$oldPid"
     }
-    & (Join-Path (Get-RelayRoot) 'ntfy-relay.exe') ensure *> $null
-    if ($LASTEXITCODE -ne 0) { Fail "relay-ensure exit=$LASTEXITCODE see logs\relay-ensure.log" }
+    $ensureOutput = & (Join-Path (Get-RelayRoot) 'ntfy-relay.exe') ensure 2>&1 | Out-String
+    $ensureCode = $LASTEXITCODE
+    if ($ensureCode -ne 0) { Fail "relay-ensure exit=$ensureCode output=$ensureOutput see logs\relay-ensure.log" }
     $newPid = Get-RelayLockPid
     if (-not (Test-RelayProcess $newPid)) { Fail 'relay-start no live process' }
     Write-Host "PASS relay-started pid=$newPid"

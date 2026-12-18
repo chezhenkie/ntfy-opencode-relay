@@ -6,8 +6,8 @@
 // index at docs\index.html is preserved: the converter would overwrite it from
 // docs\index.md.
 //
-// The converter is a local tool. Set FOTON_MD_HTML to its path; the default is
-// the opencode scripts copy.
+// The converter is a local tool. Set FOTON_MD_HTML to its path; there is no
+// default, so a machine-specific layout is never baked into this script.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -17,18 +17,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..");
 const docs = join(repo, "docs");
 const published = join(docs, "github-page-html-files");
-const converter =
-  process.env.FOTON_MD_HTML ||
-  join(
-    process.env.USERPROFILE || "",
-    ".config",
-    "opencode",
-    "scripts",
-    "foton-md-html-converter-x64.exe",
-  );
+const converter = process.env.FOTON_MD_HTML || "";
 
+if (!converter) {
+  console.error("FAIL FOTON_MD_HTML is not set: set FOTON_MD_HTML to the converter path");
+  process.exit(1);
+}
 if (!existsSync(converter)) {
-  console.error(`FAIL converter not found: ${converter}`);
+  console.error(`FAIL converter not found: ${converter} (from FOTON_MD_HTML)`);
   process.exit(1);
 }
 
@@ -47,8 +43,16 @@ function restoreIndex() {
 
 function convert(target) {
   const run = spawnSync(converter, ["--target", target], { encoding: "utf8" });
-  if (run.status !== 0) {
-    throw new Error(`convert ${target}\n${run.stdout ?? ""}${run.stderr ?? ""}`);
+  if (run.error || run.status !== 0) {
+    const detail = [
+      run.error ? `error=${run.error.message}` : "",
+      `status=${run.status}`,
+      run.stdout || "",
+      run.stderr || "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    throw new Error(`convert ${target} failed\n${detail}`);
   }
   return (run.stdout || "").trim().split("\n").pop();
 }

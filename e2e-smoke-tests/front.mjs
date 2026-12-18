@@ -9,20 +9,29 @@
 // be asleep (idleMinutes elapsed); it proves both writes survive the wake and
 // that another connection is answered while the first is held.
 
-import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_BASE_URL,
+  assert,
+  createRequest,
+  encodeTopic,
+  marker,
+  readToken,
+  short,
+  sleep,
+} from './shared.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
-const DEFAULT_BASE_URL = process.platform === 'win32' ? 'http://[::1]:8810' : 'http://127.0.0.1:8810';
 const DEFAULT_TOPIC = 'e2e-front';
 const DEFAULT_TIMEOUT_MS = 120000;
 const DEFAULT_SIZE_MB = 16;
 const DEFAULT_ASLEEP_MS = 120000;
 const OUT_TAG = 'oc-out';
+const request = createRequest(DEFAULT_TIMEOUT_MS);
 
 function usage() {
   console.log(`usage: node front.mjs [options]
@@ -99,78 +108,6 @@ function parseArgs(argv) {
     throw new Error('--size-mb above the 40 MiB server limit');
   }
   return options;
-}
-
-function tokenFileDefault() {
-  if (process.env.NTFY_TOKEN_FILE) return path.resolve(process.env.NTFY_TOKEN_FILE);
-  if (process.env.NTFY_RELAY_HOME) {
-    return path.join(process.env.NTFY_RELAY_HOME, 'ntfy-token.txt');
-  }
-  if (process.env.LOCALAPPDATA) {
-    return path.join(process.env.LOCALAPPDATA, 'ntfy-relay', 'ntfy-token.txt');
-  }
-  return path.join(repoRoot, 'bin', 'ntfy-relay', 'ntfy-token.txt');
-}
-
-function readToken(file) {
-  const resolved = file || tokenFileDefault();
-  let raw;
-  try {
-    raw = fs.readFileSync(resolved, 'utf8');
-  } catch (error) {
-    throw new Error(`cannot read token file ${resolved}: ${error.code || error.message}`);
-  }
-  const token = raw.trim();
-  if (!token || /\s/.test(token)) {
-    throw new Error(`token file ${resolved} is empty or holds whitespace`);
-  }
-  return token;
-}
-
-function marker(label) {
-  return `front-${label}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
-}
-
-function encodeTopic(topic) {
-  return encodeURIComponent(topic);
-}
-
-function assert(condition, message) {
-  if (!condition) throw new Error(message);
-}
-
-function short(value) {
-  return String(value && value.message ? value.message : value)
-    .replace(/\s+/g, ' ')
-    .slice(0, 300);
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function request(method, url, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (options.token) headers.authorization = `Bearer ${options.token}`;
-  let response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      body: options.body,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(options.timeoutMs || DEFAULT_TIMEOUT_MS),
-    });
-  } catch (error) {
-    throw new Error(`${method} ${url} failed: ${short(error)}`);
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  return {
-    status: response.status,
-    headers: response.headers,
-    bytes,
-    body: new TextDecoder().decode(bytes),
-  };
 }
 
 async function health(ctx) {
@@ -304,7 +241,7 @@ function websocket(ctx) {
 }
 
 async function checkWebsocket(ctx) {
-  ctx.wsMarker = marker('ws');
+  ctx.wsMarker = marker('front', 'ws');
   const subscriber = websocket(ctx);
   await sleep(500);
   const response = await publish(ctx, ctx.wsMarker);
@@ -350,8 +287,8 @@ async function checkAttachment(ctx) {
 
 async function checkWake(ctx) {
   const asleep = await waitAsleep(ctx);
-  const firstBody = marker('wake-first');
-  const secondBody = marker('wake-second');
+  const firstBody = marker('front', 'wake-first');
+  const secondBody = marker('front', 'wake-second');
   const started = Date.now();
   const first = publish(ctx, firstBody);
   await sleep(100);
@@ -391,7 +328,7 @@ async function main() {
   let ctx;
   try {
     ctx = parseArgs(process.argv.slice(2));
-    ctx.token = readToken(ctx.tokenFile);
+    ctx.token = readToken(ctx.tokenFile, repoRoot);
   } catch (error) {
     console.error(`FAIL setup: ${short(error)}`);
     process.exit(2);

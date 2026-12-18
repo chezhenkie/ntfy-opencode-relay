@@ -16,6 +16,9 @@ cache-file: /var/cache/ntfy/cache.db
 cache-duration: 72h
 attachment-cache-dir: /var/cache/ntfy/attachments
 attachment-expiry-duration: 72h
+# Bump: tools/update-ntfy-pin.mjs rewrites the version comment below and the
+# container/Dockerfile ARGs; the limits here stay in step with
+# rust/crates/native/src/server_config.rs.
 # ntfy 2.38.2 has no cache-size key; the message cache is bounded by time only.
 # Attachments and visitor requests carry explicit bounds instead.
 attachment-total-size-limit: "1G"
