@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.12
+
 ### Changes
 
 * Added `docs\specsheet\16-webstack-io.md`, the relay-to-webstack route spec: gatehouse MCP peer interface, strict `bodyHash` head-field carrier in both directions, the `web` crate and defence stage hooks, the `web` config section, app MCP parity, the enablement gate and repoint step. Spec only; no route code is built or live yet.
@@ -9,11 +11,18 @@
 * Built phase 3 of spec 16: the app MCP parity tools `ask` and `result` in `ntfy-relay mcp`, listed only while the web route is active and passing the gatehouse reply text back unchanged. The route stays off by config until the defence tiers land; no live traffic moves.
 * Built phase 4 of spec 16: the prompt-defence tiers (`cheap`, `standard`, `max`, selected by the new `web.defenceProfile` config field, default `standard`) behind the defence stage in the `web` crate, screening the ask query and URL destinations before transport and refusing as `invalid` with reason `defence`. The route stays off by config until the enablement gate passes; no live traffic moves.
 * Proved spec 16 enablement gate items one and two: the defence tiers have landed with passing tests, and the strict `bodyHash` head field is proven live against gatehouse with the relay probe (a correct field accepted through the relay client sequence, a tampered body refused, and a missing field refused for the client listed in `mcp.requireHashClients`). No live config changed; the token mint, the relay client listing and the repoint stay with phase 6.
+* Enabled spec 16 phase 6 live: the relay client token is minted gatehouse-side and the client is listed for strict hash checking, the live relay config carries the `web` section (`enabled`, `gatehouseUrl`, `tokenFile`, `timeoutMs` 120000), a fresh 0.7.12 build is installed live, and one proof ask through the relay MCP server returned a screened record through gatehouse (record outcome `failed`, reason `no_model_key`, on the enablement host). No agent registration entry existed to repoint; the existing `ntfy` registration lists `ask` and `result` while the route is active, and rollback is `web.enabled` false.
 * Added `docs\specsheet\15-traffic-hashing.md`, the relay's traffic-integrity hashing spec: the JSON `bodyHash` carriers on the loopback control endpoint, exact-byte BLAKE3 rule, in-memory storage, pinned vectors, tests and open relay items. It records the closed ten-input vector package, exact shared tile and envelope inputs, future bridge surfaces and the latest shared bridge decisions. Spec 12, `AGENT-NOTES-NTFY.md`, `docs\index.md`, `docs\tree.md` and `docs\open-work.md` point to it.
 * Prompt-attachment file hashing on `POST /v1/prompt`: `files` entries accept a bare host path or `{"path":"<host path>","bodyHash":"blake3:<64 hex>"}` with both keys required. A supplied digest is verified over the exact file bytes read once in memory before delivery; a malformed or mismatching digest is `400 invalid`, an incomplete entry fails the body parse as `400 invalid`, and bare paths stay accepted in version 1. The relay mints and returns no file hash and writes no hash file.
 * Outgoing bridge-lane answers are hash-wrapped: handler answers on `POST /v1/bridge` and `POST /v1/bridge/reply` and the `GET /v1/bridge/inbox` outer JSON are now `{"bodyHash":"blake3:<64 hex>","body":<response JSON>}` over the exact emitted bytes, with handler errors inside `body`. Inbox entries stay verbatim with their stored sender hash or bare, and incoming lane requests keep version 1 bare acceptance.
 * Log output no longer includes topic names. Relay log lines carry ids, counts and byte sizes in place of topic values, including the control prompt line and the discovery duplicate and cap warnings.
 * Deleted `BRIDGE-LANE-NOTE.md`. Spec 12 carries the normative bridge route fields and spec 15 the hashing; no contract content was unique to the note.
+
+### Gate
+
+* Fresh build installed live: 0.7.12 built from this source as windows-gnu release binaries, staged with the pinned ntfy 2.38.2 archive (checksum verified against the pin), and installed live with the four executables placed, configs and tokens kept, and the relay restarted ready. No tag, push or GitHub release was cut in this step; the commits stay local until told.
+* Web route proof: `tools/list` on the live relay MCP server shows `send_file`, `ask` and `result`; one ask for the example domain returned a screened record through gatehouse (fetch 200, 2373 bytes) ending `failed` with reason `no_model_key` because the enablement host has no model key configured web-side. The appended relay log and MCP stderr bytes from the proof window contain no query, URL or token bytes.
+* Tests: no code changed since the full workspace run at `e1f20a6` (942 passed, 1 ignored on Linux; clippy and fmt clean); this release adds the version bump and the spec 16 phase 6 docs only. Links, secrets and site gates pass for the docs.
 
 ## 0.7.11
 
