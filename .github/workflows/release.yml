@@ -147,7 +147,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json rust/Cargo.toml rust/Cargo.lock container/Dockerfile container/server.yml
-          git commit -m "ntfy-opencode-relay $VERSION"
+          if git diff --cached --quiet; then
+            echo "version already set in the tree; no bump commit needed"
+          else
+            git commit -m "ntfy-opencode-relay $VERSION"
+          fi
           git tag "v$VERSION"
           git push origin HEAD:main
           git push origin "v$VERSION"
