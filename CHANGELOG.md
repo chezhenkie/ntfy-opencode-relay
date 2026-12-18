@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Defined the relay-to-OpenCode prompt JSON contract (spec 15 section 6): the JSON carries no `bodyHash` in any form and has no verification step, because the receiving session API defines the format and checks nothing custom; bridge JSON in `text` stays byte-exact as hashed bridge to relay, and prompt-attachment file digests stay relay-side checks. Answered on the bridge board. Spec only; no code change.
+
 ## 0.7.12
 
 ### Changes
