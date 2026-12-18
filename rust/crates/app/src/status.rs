@@ -1,4 +1,4 @@
-//! One-shot `status` output for `startup-check.ps1` and manual checks.
+//! One-shot `ntfy-relay status` output for manual checks.
 //!
 //! Reads the config, lock, state, log tail, and the read-only platform rows
 //! from `status_checks`. It never writes, starts, or repairs anything, and a

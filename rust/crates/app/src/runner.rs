@@ -344,11 +344,13 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
     }
     let forms = Arc::new(forms);
 
-    let store = Arc::new(StateStore::new(
-        config.state_file.clone(),
-        state,
-        logger.clone(),
-    ));
+    let store = Arc::new(
+        StateStore::new(config.state_file.clone(), state, logger.clone()).map_err(|error| {
+            let message = format!("state writer thread: {error}");
+            logger.error(&message);
+            message
+        })?,
+    );
     let home =
         home_dir().ok_or_else(|| "config: cannot determine the home directory".to_string())?;
     let api = build_api(&config, &home, logger.clone()).inspect_err(|error| logger.error(error))?;
@@ -2006,11 +2008,14 @@ mod tests {
             });
             let (asks, _) = AskStore::open(root.join(ASK_FILE), 0);
             let (forms, _) = FormStore::open(root.join(FORM_FILE), 0);
-            let store = Arc::new(StateStore::new(
-                root.join("state.json"),
-                State::new(),
-                Logger::new(None, LogLevel::Info, false, 1024),
-            ));
+            let store = Arc::new(
+                StateStore::new(
+                    root.join("state.json"),
+                    State::new(),
+                    Logger::new(None, LogLevel::Info, false, 1024),
+                )
+                .unwrap(),
+            );
             Self {
                 root,
                 config,

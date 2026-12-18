@@ -78,17 +78,25 @@ impl Logger {
     pub fn new(file: Option<PathBuf>, level: LogLevel, echo: bool, max_bytes: u64) -> Self {
         let (sender, receiver) = mpsc::channel::<Command>();
         let worker_file = file.clone();
-        let worker = thread::Builder::new()
+        // A failed spawn degrades to echo only: no sender means log lines
+        // are dropped after echo, and flush/drop stay no-ops.
+        let (sender, worker) = match thread::Builder::new()
             .name("log-writer".to_string())
             .spawn(move || writer_loop(worker_file, max_bytes, receiver))
-            .expect("log writer thread");
+        {
+            Ok(worker) => (Some(sender), Some(worker)),
+            Err(error) => {
+                eprintln!("log writer thread failed: {error}");
+                (None, None)
+            }
+        };
         Self {
             inner: Arc::new(Inner {
                 file,
                 threshold: level.as_rank(),
                 echo,
-                sender: Mutex::new(Some(sender)),
-                worker: Mutex::new(Some(worker)),
+                sender: Mutex::new(sender),
+                worker: Mutex::new(worker),
             }),
         }
     }
@@ -146,10 +154,13 @@ impl Logger {
         if rank < self.inner.threshold {
             return;
         }
-        let line = format!(
-            "{} {level} {message}",
-            format_timestamp(crate::util::now_ms())
-        );
+        // One sink for echo and file: flatten newlines so a message holding
+        // a title or an error cannot forge extra log lines.
+        let flat: String = message
+            .chars()
+            .map(|ch| if ch == '\r' || ch == '\n' { ' ' } else { ch })
+            .collect();
+        let line = format!("{} {level} {flat}", format_timestamp(crate::util::now_ms()));
         if self.inner.echo {
             if rank >= LogLevel::Warn.as_rank() {
                 eprintln!("{line}");
@@ -363,6 +374,20 @@ mod tests {
         assert!(text.contains(" INFO visible"));
         assert!(text.contains(" ERROR also visible"));
         assert_eq!(text.lines().count(), 2);
+    }
+
+    #[test]
+    fn embedded_newlines_cannot_forge_log_lines() {
+        let dir = temp_dir("newlines");
+        let file = dir.join("relay.log");
+        let logger = Logger::new(Some(file.clone()), LogLevel::Info, false, 1024);
+        logger.init().unwrap();
+        logger.info("first\r forged line\nsecond");
+        logger.flush();
+        let text = fs::read_to_string(&file).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text:?}");
+        assert_eq!(text.matches('\n').count(), 1, "{text:?}");
+        assert!(text.contains(" INFO first  forged line second"), "{text:?}");
     }
 
     #[test]

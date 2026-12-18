@@ -9,12 +9,14 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use ntfy_relay_core::asks::{Ask, AskStore, RegisterError, Registered};
+use ntfy_relay_core::clock::jitter;
 use ntfy_relay_core::config::OutboundConfig;
 use ntfy_relay_core::forms::FormStore;
+use ntfy_relay_core::text::without_url;
 use ntfy_relay_core::topic::{topic_for_project, ProjectRoots, TopicOwners};
 use ntfy_relay_ntfy::header::Priority;
 use ntfy_relay_ntfy::publish::Publisher;
@@ -1402,24 +1404,6 @@ async fn wait_or_stop(shutdown: &mut watch::Receiver<bool>, millis: i64) -> bool
     }
 }
 
-fn jitter(ms: i64) -> i64 {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.subsec_nanos())
-        .unwrap_or(0);
-    let factor = 0.8 + (nanos as f64 / 1_000_000_000.0) * 0.4;
-    (ms as f64 * factor).round() as i64
-}
-
-/// Drops the `for url (...)` tail transport errors carry, so a logged
-/// failure never includes the topic name from the publish URL.
-pub(crate) fn without_url(message: &str) -> &str {
-    match message.find(" for url (") {
-        Some(start) => &message[..start],
-        None => message,
-    }
-}
-
 pub(crate) fn clip(value: &str, limit: usize) -> String {
     if value.chars().count() <= limit {
         value.to_string()
@@ -1431,10 +1415,7 @@ pub(crate) fn clip(value: &str, limit: usize) -> String {
 }
 
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+    ntfy_relay_core::clock::now_ms()
 }
 
 #[cfg(test)]

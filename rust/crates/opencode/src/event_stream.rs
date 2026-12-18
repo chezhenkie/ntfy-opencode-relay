@@ -74,7 +74,7 @@ impl EventSource for HttpApi {
                     EVENT_HEADER_TIMEOUT.as_millis()
                 ))
             })?
-            .map_err(|error| ApiError::new(format!("GET /api/event: {error}")))?;
+            .map_err(|error| ApiError::new(format!("GET /api/event: {}", error.without_url())))?;
         let status = response.status().as_u16();
         let headers = response
             .headers()
@@ -100,7 +100,11 @@ impl EventSource for HttpApi {
             headers,
             chunks: response
                 .bytes_stream()
-                .map(|chunk| chunk.map_err(|error| ApiError::new(format!("event body: {error}"))))
+                .map(|chunk| {
+                    chunk.map_err(|error| {
+                        ApiError::new(format!("event body: {}", error.without_url()))
+                    })
+                })
                 .boxed(),
         })
     }

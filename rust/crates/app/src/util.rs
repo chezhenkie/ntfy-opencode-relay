@@ -1,15 +1,20 @@
 //! Small shared helpers with no state.
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Wall-clock milliseconds. Used for queue age, replay arithmetic, and logs;
-/// control holds use `core::clock` instead.
+/// control holds use the monotonic `core::clock::Clock` trait instead.
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+    ntfy_relay_core::clock::now_ms()
+}
+
+/// `-` for an empty id in a log line, the id unchanged otherwise.
+pub fn dash_if_empty(value: &str) -> &str {
+    if value.is_empty() {
+        "-"
+    } else {
+        value
+    }
 }
 
 /// `clip` in the Node relay: cap a value before it reaches a log line or push.
@@ -25,12 +30,7 @@ pub fn clip(value: &str, limit: usize) -> String {
 
 /// `Math.round(ms * (0.8 + Math.random() * 0.4))` without a PRNG dependency.
 pub fn jitter(ms: i64) -> i64 {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.subsec_nanos())
-        .unwrap_or(0);
-    let factor = 0.8 + (nanos as f64 / 1_000_000_000.0) * 0.4;
-    (ms as f64 * factor).round() as i64
+    ntfy_relay_core::clock::jitter(ms)
 }
 
 /// Folder name used in push titles. Falls back to `project`.

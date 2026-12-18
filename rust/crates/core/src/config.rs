@@ -25,6 +25,10 @@ pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 16_384;
 pub const DEFAULT_REPLAY_WINDOW_MINUTES: i64 = 60;
 pub const DEFAULT_OPENCODE_TIMEOUT_MS: u64 = 30_000;
 pub const DEFAULT_WEB_TIMEOUT_MS: u64 = 120_000;
+pub const DEFAULT_TURN_INLINE_MAX_BYTES: usize = 3400;
+pub const DEFAULT_AUTO_ATTACH_MAX_FILES: usize = 8;
+pub const DEFAULT_AUTO_ATTACH_MAX_FILE_BYTES: u64 = 10_485_760;
+pub const DEFAULT_AUTO_ATTACH_MAX_TOTAL_BYTES: u64 = 31_457_280;
 
 #[derive(Debug)]
 pub struct ConfigError {
@@ -299,7 +303,13 @@ const NTFY_KEYS: &[&str] = &[
     "native",
 ];
 const OPENCODE_KEYS: &[&str] = &["baseUrl", "timeoutMs"];
-const WEB_KEYS: &[&str] = &["enabled", "gatehouseUrl", "tokenFile", "timeoutMs"];
+const WEB_KEYS: &[&str] = &[
+    "enabled",
+    "gatehouseUrl",
+    "tokenFile",
+    "timeoutMs",
+    "defenceProfile",
+];
 const ADAPTER_KEYS: &[&str] = &["name", "agent", "model"];
 const MODEL_KEYS: &[&str] = &["providerID", "id", "variant"];
 const ROUTING_KEYS: &[&str] = &["delivery", "preferRunning"];
@@ -440,15 +450,15 @@ fn defaults() -> Value {
             },
             "permissionNotificationDelayMs": 15000,
             "turnText": {
-                "inlineMaxBytes": 3400,
+                "inlineMaxBytes": DEFAULT_TURN_INLINE_MAX_BYTES,
                 "attachmentPrefix": "turn",
             },
             "autoAttach": {
                 "enabled": true,
                 "extensions": DEFAULT_AUTO_ATTACH_EXTENSIONS,
-                "maxFiles": 8,
-                "maxFileBytes": 10485760,
-                "maxTotalBytes": 31457280,
+                "maxFiles": DEFAULT_AUTO_ATTACH_MAX_FILES,
+                "maxFileBytes": DEFAULT_AUTO_ATTACH_MAX_FILE_BYTES,
+                "maxTotalBytes": DEFAULT_AUTO_ATTACH_MAX_TOTAL_BYTES,
             },
         },
         "logging": {
@@ -1578,6 +1588,7 @@ mod tests {
             "enabled": false,
             "gatehouseUrl": "not a url at all",
             "tokenFile": "",
+            "defenceProfile": "max",
             "bogus": 1,
         });
         let config = load_config_from_text(&raw.to_string(), None, &home()).unwrap();
@@ -1585,7 +1596,12 @@ mod tests {
         assert!(!web.enabled);
         assert_eq!(web.gatehouse_url.as_deref(), Some("not a url at all"));
         assert_eq!(web.token_file, None);
+        assert_eq!(web.defence_profile, WebDefenceProfile::Max);
         assert_eq!(config.unknown_keys, vec!["web.bogus"]);
+        assert!(!config
+            .unknown_keys
+            .iter()
+            .any(|key| key == "web.defenceProfile"));
     }
 
     #[test]

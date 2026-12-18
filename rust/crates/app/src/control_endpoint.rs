@@ -5,6 +5,7 @@
 //! discovery, config write, or shutdown to the main loop.
 
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -589,9 +590,9 @@ impl Handler for AppHandler {
 /// a manager polls `pending` and clears one with `ack` after it starts the
 /// service. No relay event records a wake yet, so the list starts empty and
 /// stays empty until a producer is wired.
-#[allow(dead_code)]
 pub struct Wakes {
     inner: Mutex<Vec<WakeData>>,
+    #[cfg(test)]
     next: AtomicU64,
 }
 
@@ -599,13 +600,14 @@ impl Wakes {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(Vec::new()),
+            #[cfg(test)]
             next: AtomicU64::new(1),
         }
     }
 
     /// Records one wake and returns it as polled. The id is unique per relay
     /// process even for wakes recorded in the same millisecond.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn record(
         &self,
         service: Option<String>,

@@ -1,6 +1,6 @@
 //! Read-only platform rows for `ntfy-relay status`.
 //!
-//! This is the reporting half of `tools/startup-check.ps1`: the docker binary
+//! These are the platform rows `ntfy-relay status` reports: the docker binary
 //! and daemon, the container, the active network profile's edge or forwarder,
 //! legacy relay files, and loopback health. Nothing is started, repaired, or
 //! elevated, and a failed row does not change the exit code.
@@ -62,7 +62,7 @@ impl Verdict {
     }
 }
 
-/// One report line, in the startup-check shape: verdict, name, detail.
+/// One report line, in the `ntfy-relay status` shape: verdict, name, detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub name: &'static str,

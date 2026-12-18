@@ -21,6 +21,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::clock::now_ms;
 use crate::fsutil::BoundedRead;
 
 pub use crate::asks::OpenReport;
@@ -527,13 +528,6 @@ fn persist(path: &Path, forms: &[FormRecord]) -> io::Result<()> {
     Ok(())
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,6 +798,10 @@ mod tests {
     #[test]
     fn tombstones_cap_and_expire() {
         let store = FormStore::open(temp_path("tombstone-cap"), 0).0;
+        // Stamp before the removals bounds the last tombstone time from
+        // below; the after stamp below bounds it from above. One stamp
+        // cannot pin the boundary after the removals take wall-clock time.
+        let before = now_ms();
         for index in 0..(MAX_TOMBSTONES + 4) {
             let form = format!("frm_{index}");
             store
@@ -818,10 +816,12 @@ mod tests {
         assert!(store.answered("frm_0").is_none());
         let last = format!("frm_{}", MAX_TOMBSTONES + 3);
         assert!(store.answered(&last).is_some());
-        let stamp = now_ms();
-        assert!(store.answered_at(&last, stamp + TOMBSTONE_TTL_MS).is_some());
         assert!(store
-            .answered_at(&last, stamp + TOMBSTONE_TTL_MS + 1)
+            .answered_at(&last, before + TOMBSTONE_TTL_MS)
+            .is_some());
+        let after = now_ms();
+        assert!(store
+            .answered_at(&last, after + TOMBSTONE_TTL_MS + 1)
             .is_none());
     }
 }

@@ -252,13 +252,21 @@ mod tests {
         let logger = Logger::new(None, LogLevel::Error, false, 1024 * 1024);
         let mut bound = Vec::new();
         let mut last_bind_error = String::new();
-        sync(
-            &front,
-            &mut bound,
-            vec![address],
-            &logger,
-            &mut last_bind_error,
-        );
+        // Bind/drop/rebind race: the just-dropped listener's port may not be
+        // rebindable on the first try, so retry sync until the bind lands.
+        for _ in 0..50 {
+            sync(
+                &front,
+                &mut bound,
+                vec![address],
+                &logger,
+                &mut last_bind_error,
+            );
+            if bound.len() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         assert_eq!(bound.len(), 1);
         let reply = tokio::time::timeout(Duration::from_secs(2), async {
             loop {

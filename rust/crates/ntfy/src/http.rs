@@ -160,7 +160,7 @@ impl Transport for ReqwestTransport {
             .body(request.body)
             .send()
             .await
-            .map_err(|error| HttpError::Transport(error.to_string()))?;
+            .map_err(|error| HttpError::Transport(error.without_url().to_string()))?;
 
         let status = response.status().as_u16();
         let headers = response
@@ -183,7 +183,8 @@ impl Transport for ReqwestTransport {
         let mut body = BytesMut::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|error| HttpError::Transport(error.to_string()))?;
+            let chunk =
+                chunk.map_err(|error| HttpError::Transport(error.without_url().to_string()))?;
             if let Some(limit) = limit {
                 if body.len() as u64 + chunk.len() as u64 > limit {
                     return Err(HttpError::TooLarge { limit });

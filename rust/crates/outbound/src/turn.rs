@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ntfy_relay_core::config::DEFAULT_TURN_INLINE_MAX_BYTES;
 use ntfy_relay_core::link_safe::link_safe;
 use ntfy_relay_core::text::trim_js;
 
@@ -46,7 +47,7 @@ pub struct TurnSettings {
 impl Default for TurnSettings {
     fn default() -> Self {
         Self {
-            inline_max_bytes: 3400,
+            inline_max_bytes: DEFAULT_TURN_INLINE_MAX_BYTES,
             attachment_prefix: "turn".to_string(),
             debounce_ms: TURN_DEBOUNCE_MS,
             ttl_ms: TURN_BUFFER_TTL_MS,

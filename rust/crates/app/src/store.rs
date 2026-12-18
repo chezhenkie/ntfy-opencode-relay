@@ -35,7 +35,7 @@ pub struct StateStore {
 }
 
 impl StateStore {
-    pub fn new(file: PathBuf, state: State, logger: Logger) -> Self {
+    pub fn new(file: PathBuf, state: State, logger: Logger) -> io::Result<Self> {
         let (writer, receiver) = mpsc::channel::<Command>();
         let writer_logger = logger.clone();
         thread::Builder::new()
@@ -58,14 +58,13 @@ impl StateStore {
                         }
                     }
                 }
-            })
-            .expect("state writer thread");
-        Self {
+            })?;
+        Ok(Self {
             file,
             state: Mutex::new(state),
             writer,
             logger,
-        }
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -209,11 +208,8 @@ mod tests {
     fn store(name: &str) -> (Scratch, Arc<StateStore>) {
         let dir = temp_dir(name);
         let logger = Logger::new(None, LogLevel::Info, false, 1024);
-        let store = Arc::new(StateStore::new(
-            dir.join("state.json"),
-            State::new(),
-            logger,
-        ));
+        let store =
+            Arc::new(StateStore::new(dir.join("state.json"), State::new(), logger).unwrap());
         (dir, store)
     }
 

@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use ntfy_relay_core::text::without_url;
 
 /// One gatehouse reply as received, before any hash check or parsing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,15 +96,6 @@ fn header_value(response: &reqwest::Response, name: &str) -> Option<String> {
         .get(name)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string)
-}
-
-/// Drops the `for url (...)` tail transport errors carry, so a logged or
-/// returned failure never includes the request URL.
-pub(crate) fn without_url(message: &str) -> &str {
-    match message.find(" for url (") {
-        Some(start) => &message[..start],
-        None => message,
-    }
 }
 
 /// `without_url` plus a character cap, for error strings that reach a log

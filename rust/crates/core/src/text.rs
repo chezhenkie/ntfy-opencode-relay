@@ -6,6 +6,15 @@
 /// Relay ack cap, `ACK_MAX_BYTES` in the Node relay.
 pub const ACK_MAX_BYTES: usize = 3400;
 
+/// Drops the `for url (...)` tail transport errors carry, so a logged or
+/// returned failure never includes the request URL (and its topic names).
+pub fn without_url(message: &str) -> &str {
+    match message.find(" for url (") {
+        Some(start) => &message[..start],
+        None => message,
+    }
+}
+
 /// ECMAScript `\s`. Rust's `char::is_whitespace` differs at U+0085 and U+FEFF.
 pub fn is_js_space(ch: char) -> bool {
     matches!(

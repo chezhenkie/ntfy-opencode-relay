@@ -451,11 +451,12 @@ fn front_target() -> std::net::SocketAddr {
         .ok()
         .and_then(|backend| backend.front())
         .unwrap_or_else(|| {
-            if cfg!(windows) {
-                "[::1]:8810".parse().unwrap()
+            let addr = if cfg!(windows) {
+                format!("[::1]:{}", mode::DEFAULT_PORT)
             } else {
-                "127.0.0.1:8810".parse().unwrap()
-            }
+                format!("127.0.0.1:{}", mode::DEFAULT_PORT)
+            };
+            addr.parse().unwrap()
         })
 }
 

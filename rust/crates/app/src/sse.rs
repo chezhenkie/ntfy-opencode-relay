@@ -19,9 +19,11 @@ use ntfy_relay_ntfy::sse::SseParser;
 use ntfy_relay_ntfy::stream::{StreamResponse, StreamTransport};
 use tokio::sync::{watch, Mutex, Notify};
 
+use ntfy_relay_core::text::without_url;
+
 use crate::discovery::MAX_TOPICS;
 use crate::logger::Logger;
-use crate::util::{clip, jitter, now_ms};
+use crate::util::{clip, dash_if_empty, jitter, now_ms};
 
 pub const SSE_HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 pub const STABLE_CONNECTION: Duration = Duration::from_secs(60);
@@ -339,23 +341,6 @@ async fn read_detail_with(mut response: StreamResponse, timeout: Duration) -> St
     {
         Ok(detail) => detail,
         Err(_) => "detail timed out".to_string(),
-    }
-}
-
-fn dash_if_empty(value: &str) -> &str {
-    if value.is_empty() {
-        "-"
-    } else {
-        value
-    }
-}
-
-/// Drops the `for url (...)` tail transport errors carry, so a logged
-/// failure never includes the subscribed topic names from the request URL.
-fn without_url(message: &str) -> &str {
-    match message.find(" for url (") {
-        Some(start) => &message[..start],
-        None => message,
     }
 }
 

@@ -15,11 +15,11 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::clock::now_ms;
 use crate::fsutil::BoundedRead;
 
 /// File name next to the relay state file.
@@ -528,13 +528,6 @@ fn persist(path: &Path, asks: &[Ask]) -> io::Result<()> {
     Ok(())
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -781,12 +774,18 @@ mod tests {
     #[test]
     fn a_tombstone_expires_after_the_ttl() {
         let store = AskStore::open(temp_path("tombstone-ttl"), 0).0;
+        // Stamp before the removal bounds the tombstone time from below;
+        // the after stamp bounds it from above. One stamp cannot pin the
+        // boundary if the register/remove pair crosses a millisecond.
+        let before = now_ms();
         store.register("per_1", "ses_1", "proj", "One", 1).unwrap();
         store.remove("per_1").unwrap();
-        let now = now_ms();
-        assert!(store.answered_at("per_1", now + TOMBSTONE_TTL_MS).is_some());
+        let after = now_ms();
         assert!(store
-            .answered_at("per_1", now + TOMBSTONE_TTL_MS + 1)
+            .answered_at("per_1", before + TOMBSTONE_TTL_MS)
+            .is_some());
+        assert!(store
+            .answered_at("per_1", after + TOMBSTONE_TTL_MS + 1)
             .is_none());
     }
 }

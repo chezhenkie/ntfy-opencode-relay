@@ -38,7 +38,7 @@ use tokio::sync::Notify;
 use crate::discovery::ProjectMap;
 use crate::logger::Logger;
 use crate::store::StateStore;
-use crate::util::{clip, now_ms, project_name};
+use crate::util::{clip, dash_if_empty, now_ms, project_name};
 
 /// Messages handled by one `drain` call before the loop gets to poll discovery,
 /// prune, and the supervisor again.
@@ -673,14 +673,6 @@ impl Relay {
     }
 }
 
-fn dash_if_empty(value: &str) -> &str {
-    if value.is_empty() {
-        "-"
-    } else {
-        value
-    }
-}
-
 /// Allowed attachment hosts: the ntfy server host plus the active profile's
 /// public host or interface addresses. The record is read per attachment so a
 /// switch takes effect without a relay restart; a missing or invalid record
@@ -943,11 +935,8 @@ mod tests {
         )
         .unwrap();
         let logger = Logger::new(None, LogLevel::Debug, false, 1024);
-        let store = Arc::new(StateStore::new(
-            root.join("state.json"),
-            state,
-            logger.clone(),
-        ));
+        let store =
+            Arc::new(StateStore::new(root.join("state.json"), state, logger.clone()).unwrap());
         let adapter = Arc::new(FakeAdapter::default());
         adapter
             .sessions

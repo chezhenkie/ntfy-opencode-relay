@@ -21,11 +21,12 @@ use crate::log::Log;
 use crate::publish::{send, OutboundFile, OutboundMessage};
 use crate::scope::{canonical, is_inside, normalize_for_compare, within_roots};
 
-/// Per-file auto-attach cap, matching the spec.
-pub const AUTO_ATTACH_MAX_FILE_BYTES: u64 = 10_485_760;
-/// Per-turn auto-attach totals, matching the spec.
-pub const AUTO_ATTACH_MAX_FILES: usize = 8;
-pub const AUTO_ATTACH_MAX_TOTAL_BYTES: u64 = 31_457_280;
+/// Per-turn auto-attach count; single source is the core config default.
+pub use ntfy_relay_core::config::DEFAULT_AUTO_ATTACH_MAX_FILES as AUTO_ATTACH_MAX_FILES;
+/// Per-file auto-attach cap; single source is the core config default.
+pub use ntfy_relay_core::config::DEFAULT_AUTO_ATTACH_MAX_FILE_BYTES as AUTO_ATTACH_MAX_FILE_BYTES;
+/// Per-turn auto-attach total; single source is the core config default.
+pub use ntfy_relay_core::config::DEFAULT_AUTO_ATTACH_MAX_TOTAL_BYTES as AUTO_ATTACH_MAX_TOTAL_BYTES;
 /// Explicit tool cap.
 pub const TOOL_MAX_FILE_BYTES: u64 = 15_728_640;
 /// Upper bound on directory entries visited by the per-turn new-file scan.

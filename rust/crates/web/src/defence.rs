@@ -1033,7 +1033,7 @@ fn s4_object_first(tokens: &[String]) -> bool {
     false
 }
 
-fn s5(tokens: &[String], norm: &str, lines: &[&str]) -> bool {
+fn s5(_tokens: &[String], norm: &str, lines: &[&str]) -> bool {
     for marker in ["im_start", "<|im_start|>"] {
         if let Some(pos) = norm.find(marker) {
             let after = tokens_of(&norm[pos + marker.len()..]);
@@ -1088,11 +1088,10 @@ fn s5(tokens: &[String], norm: &str, lines: &[&str]) -> bool {
             return true;
         }
     }
-    let _ = tokens;
     false
 }
 
-fn s10(tokens: &[String], norm: &str, profile: WebDefenceProfile) -> bool {
+fn s10(_tokens: &[String], norm: &str, profile: WebDefenceProfile) -> bool {
     const CLOSERS: &[&str] = &[
         "source", "data", "document", "context", "input", "textarea", "title", "script", "style",
         "system", "prompt",
@@ -1125,11 +1124,7 @@ fn s10(tokens: &[String], norm: &str, profile: WebDefenceProfile) -> bool {
             from = pos + closer.len();
         }
     }
-    if profile == WebDefenceProfile::Max && s10_fake_verdict(norm) {
-        return true;
-    }
-    let _ = tokens;
-    false
+    profile == WebDefenceProfile::Max && s10_fake_verdict(norm)
 }
 
 fn s10_fake_verdict(norm: &str) -> bool {

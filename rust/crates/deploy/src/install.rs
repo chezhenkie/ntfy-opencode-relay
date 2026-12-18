@@ -50,10 +50,6 @@ const MAX_PREVIOUS: u32 = 9;
 
 /// The native backend listens here; the relay's own client uses it directly.
 const NATIVE_SERVER_PORT: u16 = 8811;
-/// The front is the phone-facing port and keeps the address the container
-/// published.
-const FRONT_PORT: u16 = 8810;
-
 const MANAGED_MARKER_TEXT: &str = "{\"version\":1,\"mode\":\"managed\"}\n";
 
 /// The default relay config names the relay-owned ntfy child and the front.
@@ -85,7 +81,7 @@ fn front_listen(platform: Platform) -> String {
         Platform::Windows => "[::1]",
         Platform::Linux => "127.0.0.1",
     };
-    format!("{host}:{FRONT_PORT}")
+    format!("{host}:{}", crate::mode::DEFAULT_PORT)
 }
 
 /// The two deployment shapes of one install root. Standalone keeps the relay
