@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Published 0.7.12: release workflow run `50272317783` passed, tag `v0.7.12` at `cdda0b5`, eight assets, and the previous `v0.7.11` release and remote tag deleted by the workflow. The workflow now tags without a bump commit when the tree already carries the requested version, so an explicit version input publishes that version as-is. The published build is installed live with previous copies kept, configs, tokens and the native child unchanged, the relay restarted ready and front health passing; the deploy edge row awaits a VPN interface address.
 * Fixed every item from the full docs and code scan: stale current claims corrected across the README, specs 00, 01, 03, 06, 08, 12 and 16, the manual index, agent notes and the hand-built diagrams (conditional MCP tool surface, live web route, 0.7.12 state, current test and crate counts, six flow diagrams); the 0.7.12 phase lines above are now past-tense phase history.
 * Relay code: `web.defenceProfile` is no longer reported as an unknown key; ntfy transport errors and OpenCode event-stream errors drop the request URL at construction so no topic-bearing URL reaches a log line; the logger sink flattens newlines so a logged title or error cannot forge log lines; duplicated `without_url`, `now_ms`, `jitter` and port helpers are single-sourced and the auto-attach caps are named constants in core config; writer-thread spawns no longer panic.
 * Tools and workflows: pin sync now covers the Dockerfile and `server.yml` copies, the docs-site converter path is supplied by environment with no machine default, malformed relay config and TLD ordering fail loudly, the e2e smoke scripts share one plumbing module, and CI checks the Cargo and package versions agree.
@@ -28,9 +29,9 @@
 
 ### Gate
 
-* Fresh build installed live: 0.7.12 built from this source as windows-gnu release binaries, staged with the pinned ntfy 2.38.2 archive (checksum verified against the pin), and installed live with the four executables placed, configs and tokens kept, and the relay restarted ready. No tag, push or GitHub release was cut in this step; the commits stay local until told.
+* Fresh build installed live: 0.7.12 built from this source as windows-gnu release binaries, staged with the pinned ntfy 2.38.2 archive (checksum verified against the pin), and installed live with the four executables placed, configs and tokens kept, and the relay restarted ready. At that step no tag, push or GitHub release had been cut; publication followed later in the same version (see Unreleased above).
 * Web route proof: `tools/list` on the live relay MCP server shows `send_file`, `ask` and `result`; one ask for the example domain returned a screened record through gatehouse (fetch 200, 2373 bytes) ending `failed` with reason `no_model_key` because the enablement host has no model key configured web-side. The appended relay log and MCP stderr bytes from the proof window contain no query, URL or token bytes.
-* Tests: no code changed since the full workspace run at `e1f20a6` (942 passed, 1 ignored on Linux; clippy and fmt clean); this release adds the version bump and the spec 16 phase 6 docs only. Links, secrets and site gates pass for the docs.
+* Tests: at that step no code had changed since the full workspace run at `e1f20a6` (942 passed, 1 ignored on Linux; clippy and fmt clean). The scan fixes in Unreleased landed in this version before publication and reran at 943 passed, 1 ignored. Links, secrets and site gates pass for the docs.
 
 ## 0.7.11
 
