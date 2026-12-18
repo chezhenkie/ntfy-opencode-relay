@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-admin"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "ntfy-relay-control",
  "serde",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-app"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "async-trait",
  "bytes",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-auth"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "ntfy-relay-native",
  "serde",
@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-control"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "blake3",
  "libc",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-core"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "async-trait",
  "serde",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-deploy"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "ntfy-relay-core",
  "ntfy-relay-native",
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-inbound"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "async-trait",
  "ntfy-relay-core",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-native"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "flate2",
  "futures-util",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-ntfy"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-opencode"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-outbound"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "async-trait",
  "bytes",
@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "ntfy-relay-web"
-version = "0.7.11"
+version = "0.7.12"
 dependencies = [
  "async-trait",
  "ntfy-relay-control",
