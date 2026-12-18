@@ -1,7 +1,7 @@
 # 9. Directory tree
 
 ```
-ntfy-proj\
+ntfy-opencode-relay\
   README.md                       entry point: parts, quick start, checks
   CHANGELOG.md                    change list, versioned
   requirements.md                 host, network and client requirements
@@ -133,7 +133,7 @@ ntfy-proj\
     index.html              site front page: diagram cards and a document table
     managed-root.md         standalone start and the external manager marker
     github-page-html-files\
-      the converted chapter and specsheet pages, and the four hand-built flow diagrams
+      the converted chapter and specsheet pages, and the six hand-built flow diagrams
     assets\front-page.png   front page screenshot used by the README
     phone-app-user-manual.md phone setup, commands, tags
     switching-networks-user-manual.md  switching Tailscale, Nord Meshnet, and LAN

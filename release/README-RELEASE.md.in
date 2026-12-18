@@ -4,8 +4,8 @@ Self-hosted ntfy @NTFY_VERSION@ for OpenCode: one Rust relay on the host, one
 token, and the pinned ntfy server. A fresh install runs ntfy as a relay-owned
 child behind the relay's front; the container shape is supported for a host that
 already has one. The relay publishes turn text, permission asks, and question
-forms to the phone, accepts prompts and native replies, and serves one MCP file
-tool.
+forms to the phone, accepts prompts and native replies, and serves the MCP file
+tool `send_file`, plus `ask` and `result` while the web route is active.
 
 ## Changes
 

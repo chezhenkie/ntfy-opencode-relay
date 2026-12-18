@@ -61,7 +61,10 @@ Reconnect and restart recover missed assistant text. Message-id dedupe prevents 
 
 ## *diagrams*
 
-The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the setup chapters and four diagrams: [inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html), [commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html), [ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html), and [bridge mode](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/bridge-relay-flow.html). The same pages are in `docs\github-page-html-files\`.
+The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the setup chapters and six diagrams: [inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html),
+[commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html), [ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html),
+[bridge mode](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/bridge-relay-flow.html), [hashing and keying](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/hashing-flow.html),
+and [relay crates](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/relay-crates-map.html). The same pages are in `docs\github-page-html-files\`.
 
 
 ## *requirements*
@@ -116,7 +119,7 @@ The default deployment is VPN-only: the active VPN profile is the only inbound p
 
 ## *development*
 
-The source is a Rust workspace under `rust\`; the Linux suite passes 905 tests and ignores 1. Crates: `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
+The source is a Rust workspace under `rust\`; the Linux suite passes 942 tests and ignores 1 at the `e1f20a6` gate. Crates (12): `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `web`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
 Build and test from `rust\`:
 
@@ -143,9 +146,9 @@ Protocols:
 | REST | ntfy server: `POST /<topic>` to publish, `PUT` for files, `GET /v1/health` | relay to ntfy |
 | REST | OpenCode server: `/api/session/<id>/prompt`, `/api/session/<id>/message`, `/api/session/<id>/permission`, `/api/session/<id>/compact`, `/api/skill` | relay to OpenCode |
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
-| MCP | `ntfy-relay mcp` on stdio, one tool `send_file` | OpenCode calls the relay |
+| MCP | `ntfy-relay mcp` on stdio, `send_file` always, plus `ask` and `result` only while the web route is active | OpenCode calls the relay |
 
-REST plus SSE is the data and control plane; MCP is a single-tool interface over the same publish path. The OpenCode side is that server's own local HTTP API, not the plugin or the TUI: the relay subscribes to `GET /api/event` and posts prompts and permission replies to `/api/session/...`, using the URL and password from the shared registration at `~/.local/state/opencode/service.json`; with `opencode.baseUrl` set, the URL comes from the config and the password from `~/.config/opencode/service.json`. See [specsheet 00](docs/specsheet/00-overview.md), [specsheet 02](docs/specsheet/02-message-routes.md) and [specsheet 08](docs/specsheet/08-comms-and-mcp.md).
+REST plus SSE is the data and control plane; MCP is the file-send interface over the same publish path, plus the web route tools while that route is active. The OpenCode side is that server's own local HTTP API, not the plugin or the TUI: the relay subscribes to `GET /api/event` and posts prompts and permission replies to `/api/session/...`, using the URL and password from the shared registration at `~/.local/state/opencode/service.json`; with `opencode.baseUrl` set, the URL comes from the config and the password from `~/.config/opencode/service.json`. See [specsheet 00](docs/specsheet/00-overview.md), [specsheet 02](docs/specsheet/02-message-routes.md) and [specsheet 08](docs/specsheet/08-comms-and-mcp.md).
 
 Repository layout:
 

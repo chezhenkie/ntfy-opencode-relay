@@ -340,9 +340,9 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>REST</td><td>OpenCode server reads: <code>GET /api/project</code>, <code>GET /api/session?project=...</code>, <code>GET /api/session/&lt;id&gt;</code>, <code>GET /api/session/active</code>, <code>GET /api/session/&lt;id&gt;/message</code></td><td>relay to OpenCode</td></tr>
 <tr><td>Loopback control endpoint</td><td><code>127.0.0.1:&lt;port&gt;</code> <code>/v1/...</code> (16 paths, spec 12) with the endpoint bearer</td><td>manager to relay</td></tr>
 <tr><td>SSE</td><td>ntfy <code>GET /&lt;topics&gt;/sse?since=</code>, and the OpenCode <code>GET /api/event</code> stream</td><td>long-lived read inside REST</td></tr>
-<tr><td>MCP</td><td><code>ntfy-relay mcp</code> on stdio, one tool <code>send_file</code></td><td>OpenCode calls the relay</td></tr>
+<tr><td>MCP</td><td><code>ntfy-relay mcp</code> on stdio, <code>send_file</code> always, plus <code>ask</code> and <code>result</code> only while the web route is active</td><td>OpenCode calls the relay</td></tr>
 </tbody></table>
-<p>REST plus SSE is the data and control plane. MCP is a single-tool facade over the same publish path. MCP is inbound only in the sense that the agent calls the relay; the relay never calls an MCP server itself. The framework never talks to ntfy directly; design rule 1 in <code>00-overview.md</code> is binding.</p>
+<p>REST plus SSE is the data and control plane. MCP, as served by the relay, is the file-send facade over the same publish path, plus <code>ask</code> and <code>result</code> over the gatehouse peer while the web route is active. The agent calls the relay MCP server; on the web route the relay itself calls gatehouse over MCP (spec 16), while the ntfy and OpenCode paths carry no relay-side MCP call. The framework never talks to ntfy directly; design rule 1 in <code>00-overview.md</code> is binding.</p>
 <h2 id="2-decision-no-openai-compatible-api"><span class="num">3</span>2. Decision: no OpenAI-compatible API</h2>
 <div class="rule"></div>
 <p>Status: decided on 2026-11-13.</p>
@@ -359,7 +359,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2 id="3-mcp-topology"><span class="num">4</span>3. MCP topology</h2>
 <div class="rule"></div>
 <p>Status: built. The MCP server lives in <code>rust\crates\app\src\mcp.rs</code> and is registered as <code>mcp.servers.ntfy</code> with <code>command</code> naming <code>&lt;root&gt;\ntfy-relay.exe mcp</code>, <code>cwd: &quot;.&quot;</code>, and <code>codemode: false</code>.</p>
-<p>Today: one binary with four modes (<code>ntfy-relay run|mcp|ensure|status</code>). MCP mode is about 12 KB of protocol plus one tool, and it calls <code>outbound::files::send_file</code>, so the tool and the daemon share one policy path. OpenCode spawns one process per directory with the project folder as cwd and therefore as topic.</p>
+<p>Today: one binary with four modes (<code>ntfy-relay run|mcp|ensure|status</code>). MCP mode is about 12 KB of protocol plus <code>send_file</code>, always listed, and <code>ask</code> and <code>result</code> listed only while the web route is active; <code>send_file</code> calls <code>outbound::files::send_file</code>, so that tool and the daemon share one policy path. OpenCode spawns one process per directory with the project folder as cwd and therefore as topic.</p>
 <p>Rules for future domains:</p>
 <ul>
 <li>Domain code does not go inside <code>ntfy-relay.exe</code>. Mail, kanban, voice, and device control are separate projects with separate binaries, because the relay is a standalone public artifact and must not accumulate unrelated policy.</li>

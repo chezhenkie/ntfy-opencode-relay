@@ -15,9 +15,9 @@
 | REST | OpenCode server reads: `GET /api/project`, `GET /api/session?project=...`, `GET /api/session/<id>`, `GET /api/session/active`, `GET /api/session/<id>/message` | relay to OpenCode |
 | Loopback control endpoint | `127.0.0.1:<port>` `/v1/...` (16 paths, spec 12) with the endpoint bearer | manager to relay |
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
-| MCP | `ntfy-relay mcp` on stdio, one tool `send_file` | OpenCode calls the relay |
+| MCP | `ntfy-relay mcp` on stdio, `send_file` always, plus `ask` and `result` only while the web route is active | OpenCode calls the relay |
 
-REST plus SSE is the data and control plane. MCP is a single-tool facade over the same publish path. MCP is inbound only in the sense that the agent calls the relay; the relay never calls an MCP server itself. The framework never talks to ntfy directly; design rule 1 in `00-overview.md` is binding.
+REST plus SSE is the data and control plane. MCP, as served by the relay, is the file-send facade over the same publish path, plus `ask` and `result` over the gatehouse peer while the web route is active. The agent calls the relay MCP server; on the web route the relay itself calls gatehouse over MCP (spec 16), while the ntfy and OpenCode paths carry no relay-side MCP call. The framework never talks to ntfy directly; design rule 1 in `00-overview.md` is binding.
 
 ## 2. Decision: no OpenAI-compatible API
 
@@ -40,7 +40,7 @@ Consequence for publication: the project does not advertise chat-UI compatibilit
 
 Status: built. The MCP server lives in `rust\crates\app\src\mcp.rs` and is registered as `mcp.servers.ntfy` with `command` naming `<root>\ntfy-relay.exe mcp`, `cwd: "."`, and `codemode: false`.
 
-Today: one binary with four modes (`ntfy-relay run|mcp|ensure|status`). MCP mode is about 12 KB of protocol plus one tool, and it calls `outbound::files::send_file`, so the tool and the daemon share one policy path. OpenCode spawns one process per directory with the project folder as cwd and therefore as topic.
+Today: one binary with four modes (`ntfy-relay run|mcp|ensure|status`). MCP mode is about 12 KB of protocol plus `send_file`, always listed, and `ask` and `result` listed only while the web route is active; `send_file` calls `outbound::files::send_file`, so that tool and the daemon share one policy path. OpenCode spawns one process per directory with the project folder as cwd and therefore as topic.
 
 Rules for future domains:
 

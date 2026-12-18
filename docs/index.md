@@ -34,8 +34,9 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 
 ## Reference
 
-- [Specsheet](specsheet/00-overview.md): the design record, 00 to 15, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment, the network switching standard, the auth bootstrap, the control path, the host firewall and security boundary, and traffic-integrity hashing.
+- [Specsheet](specsheet/00-overview.md): the design record, 00 to 16, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment, the network switching standard, the auth bootstrap, the control path, the host firewall and security boundary, traffic-integrity hashing, and the relay-to-webstack route.
 - [Traffic-integrity hashing](specsheet/15-traffic-hashing.md): the JSON `bodyHash` carriers on the loopback control endpoint, pinned vectors, tests and open relay hashing items.
+- [Relay-to-webstack route](specsheet/16-webstack-io.md): the gatehouse MCP peer route, strict `bodyHash` head field, defence tiers, config and enablement.
 - [Managed root](managed-root.md): standalone start, and the marker for an external manager.
 
 ## Flow diagrams
@@ -44,3 +45,5 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 - [Commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html)
 - [Ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html)
 - [Bridge mode, relay and OpenCode](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/bridge-relay-flow.html)
+- [Hashing and keying](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/hashing-flow.html)
+- [Relay crates](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/relay-crates-map.html)

@@ -507,7 +507,7 @@
     <div class="head">
       <h2>detail: relay, opencode and mcp</h2>
     </div>
-    <p class="note">The relay is one binary: a front, an SSE feed, an inbound router, an outbound task, a control endpoint and a separate mcp mode. OpenCode spawns that mcp mode for one tool, send_file.</p>
+    <p class="note">The relay is one binary: a front, an SSE feed, an inbound router, an outbound task, a control endpoint and a separate mcp mode. OpenCode spawns that mcp mode for send_file, always listed, and ask and result only while the web route is active.</p>
     <svg viewBox="0 0 1040 850" role="img" aria-label="Detail map: the relay internals on the left, the OpenCode server on the right, and the relay mcp mode spawned by OpenCode">
       <defs>
         <marker id="zoomHead" viewBox="0 0 10 10" refX="9" refY="5"
@@ -554,8 +554,9 @@
       <rect class="card" x="40" y="570" width="360" height="140" rx="3"/>
       <text class="t" x="58" y="596">ntfy-relay mcp</text>
       <text class="d" x="58" y="614">separate process, same binary</text>
-      <text class="d" x="58" y="629">stdio json-rpc, one tool</text>
+      <text class="d" x="58" y="629">stdio json-rpc, send_file always</text>
       <text class="d" x="58" y="644">send_file, publishes via 8810</text>
+      <text class="d" x="58" y="659">ask and result while web route active</text>
 
       <line class="arrow" x1="220" y1="214" x2="220" y2="222" marker-end="url(#zoomHead)"/>
       <line class="arrow" x1="220" y1="458" x2="220" y2="462" marker-end="url(#zoomHead)"/>
@@ -666,7 +667,7 @@
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">OpenCode to MCP</td>
           <td style="padding:8px 10px 8px 0">stdio</td>
-          <td style="padding:8px 10px 8px 0">JSON-RPC, one tool 'send_file'</td>
+          <td style="padding:8px 10px 8px 0">JSON-RPC, 'send_file' always, 'ask'/'result' while web route active</td>
           <td style="padding:8px 0">now</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">

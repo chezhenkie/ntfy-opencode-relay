@@ -12,6 +12,8 @@ tar xzf ntfy-relay-0.7.11-x86_64-linux-gnu.tar.gz
 ./ntfy-deploy install
 ```
 
+Version 0.7.11 is the latest published download; the source tree is 0.7.12 and is not yet published, and this instruction is bumped to 0.7.12 at that cut.
+
 The archive holds the four binaries at its root. The installer places them and the pinned ntfy under `~/.local/share/ntfy-relay`, writes `ntfy-relay.json` and `ntfy-auth.json` when absent, places `native/ntfy`, registers the user unit `ntfy-relay-startup.service`, and starts the relay. On a host without a live user manager it writes no unit and prints the skip; start the relay with `ensure`.
 
 The relay owns ntfy as a child on `127.0.0.1:8811` behind the front on `127.0.0.1:8810`. It stops ntfy after 35 idle minutes and starts it when a publish arrives.
