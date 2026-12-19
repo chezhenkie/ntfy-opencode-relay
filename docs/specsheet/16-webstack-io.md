@@ -132,7 +132,6 @@
 - Phase 4, defence port: the tiers reimplemented behind the prompt-defence stage under the section 4 surfaces and the section 6 profile selection, with its own tests. The route stayed off in config until this phase landed.
 - Phase 5, enablement: section 7 gate items one and two proven (tiers landed with passing tests; web-side `/mcp` head field proven live with the relay probe: correct field accepted, tampered body refused, missing field for the listed client refused), still with no live config change.
 - Phase 6, enablement: the owner-present machine step in section 7 (web-side client listing and token, live config `web` section, fresh build installed live, one proven end-to-end ask returning a screened record), with the rollback (`web.enabled` false) in place. No registration entry existed on the enablement host to repoint.
-- Phase 7, incoming web-initiated tasks (future, not built): a web-initiated task would hash-check in the crate and deliver through the existing prompt path with no new agent-side channel. The originator and its authentication are undefined today and need their own spec change before any build.
 - Commits land per phase locally; push only when told. Docs, changelog, and the handoff finish with the build, not before it, except the phase 1 spec wiring above.
 
 ## 11. Bridge future actions (not built)
@@ -144,6 +143,5 @@
 
 - Web-side `/mcp` head field: built at web commit `e718f16` (pushed web-side) and scoped by `mcp.requireHashClients`; the section 7 probe is proven live (correct field accepted, tampered body and missing field for the listed client refused). Listing the relay client id at enablement (gate item three) is done at phase 6, with the token minted gatehouse-side and held under the relay root; the phase 6 proof ask returned a screened record through the route (record outcome `failed`, reason `no_model_key`, on the enablement host).
 - Defence surfaces and profile selection at the relay edge are pinned in sections 4 and 6 (phase 4 built). Not ported there, by surface absence or by recorded scope: the web hidden surface and carrier collection, the forged source-header check, the skeleton copy, the punycode link check, userinfo and IP-literal combination checks, the 102-name max entity subset, and the max multilingual slot checks. The webmoat screen keeps running on fetched pages regardless.
-- Web-initiated incoming tasks (phase 7): originator, authentication, and delivery acknowledgement are undefined.
 - Non-loopback gatehouse URLs: gatehouse terminates no TLS, so a remote-peer deployment needs a private link or a TLS terminator in front of it, as the web specs record; the relay `web.timeoutMs` alignment with the gatehouse ask wait is a machine-step setting, not a negotiated value.
 - Cancel: gatehouse exposes no cancel tool, so the parity surface exposes none; operator cancel stays gatehouse-side.
