@@ -1,6 +1,6 @@
 # Agent-facing relay: decisions
 
-Status: current decision record for the relay, the native backend, the two install states, the two backends and the bridge-mode actions on the control endpoint. `docs/specsheet/13-network-vpn-switching.md` is normative for the host network, `docs/specsheet/14-security-firewall.md` for the host firewall and security boundary, `docs/specsheet/15-traffic-hashing.md` for traffic-integrity hashing, and `docs/managed-root.md` is the operator page for the managed install state.
+Status: current decision record for the relay, the native backend, the two install states, the two backends and the bridge-mode actions on the control endpoint. `docs/specsheet/13-network-vpn-switching.md` is normative for the host network, `docs/specsheet/14-security-firewall.md` for the host firewall and security boundary, `docs/specsheet/15-traffic-hashing.md` for traffic-integrity hashing, `docs/specsheet/16-webstack-io.md` for the relay-to-webstack route, `docs/specsheet/17-files-and-writes.md` for the file-write inventory, and `docs/managed-root.md` is the operator page for the managed install state.
 The manager side of the contract is the bridge project's split specsheet (its service-definitions, relay-contract and relay-control-line specs). This file is the sync copy for sibling agents. The public repository is https://github.com/chezhenkie/ntfy-opencode-relay.
 
 ntfy-opencode-relay is a self-hosted ntfy relay for OpenCode on Windows and Linux. One Rust daemon holds the only ntfy token, publishes every assistant turn and requested file to the phone, and turns phone text, files and commands into prompts, permission replies and form answers in the target session; the same binary serves `ntfy-relay mcp` for file sends.
@@ -9,7 +9,7 @@ The phone is the F-Droid client, ntfy runs on the host, native behind the loopba
 ## Repository
 
 The repository is public. The live manual is https://chezhenkie.github.io/ntfy-opencode-relay/; its source is `docs/`, and `README.md` carries the overview.
-`rust/` holds the workspace: core, ntfy, inbound, outbound, opencode, control, native, app, deploy, auth and admin. `container/` holds the optional container image and its server config; `tools/` holds the release, pin, token and docs scripts; `e2e-smoke-tests/` holds the runtime checks.
+`rust/` holds the workspace: core, ntfy, inbound, outbound, opencode, control, native, app, deploy, auth, admin and web. `container/` holds the optional container image and its server config; `tools/` holds the release, pin, token and docs scripts; `e2e-smoke-tests/` holds the runtime checks.
 Tracked files carry no machine-specific address, host name, user path or token; interface names appear only as product or OS examples such as `NordLynx` and `Wi-Fi`, and machine state lives in the private record, never in this repository.
 
 ## Scope and chain
@@ -200,6 +200,7 @@ Two install states are permanent. Standalone starts the relay through `ensure` f
 - Android app work is deferred.
 - Relay command topic, open work 10.21; deferred. The relay is the only route from the phone to an external manager, and the public repository carries no manager verb.
 - Control-endpoint hashing: the normative record is `docs\specsheet\15-traffic-hashing.md`. Built and live in 0.7.10 and 0.7.11: the JSON `bodyHash` object `{"bodyHash":"blake3:<64 hex>","body":...}` on the two bridge-lane POST request routes, the four control-action POST request routes and the four POST plus three GET answers. Built and live in 0.7.12: prompt-attachment file verification on `POST /v1/prompt` (bare path or `{path, bodyHash}`, verified in memory before delivery, no hash files on disk) and wrapped answers on `POST /v1/bridge`, `POST /v1/bridge/reply` and the `GET /v1/bridge/inbox` outer JSON, with inbox entries verbatim inside. Bare request JSON and bare prompt paths stay valid without a digest in version 1. Value: unkeyed `blake3:` plus 64 lowercase hex over the exact bytes, verified before parsing or delivery; inbox items keep the sender hash in relay memory only. Still open: requiring digests on incoming JSON, the carried content hash field name (separate from `bodyHash`), keying per hop on other surfaces, and stream chunk and trailer format. The relay-to-OpenCode prompt JSON contract is defined in spec 15 section 6 with no hash on that hop. No streaming path on this endpoint.
+- Web-initiated tasks, spec 16 phase 7: unbuilt. A web-initiated task would hash-check in the web crate and deliver through the existing prompt path, but the originator, its authentication and the delivery acknowledgement are undefined and need their own spec change before any build (spec 16 sections 10 and 12).
 
 ## Cross-project record
 

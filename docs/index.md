@@ -34,9 +34,10 @@ Self-hosted ntfy 2.38.2 without Google, reachable only over a private network, o
 
 ## Reference
 
-- [Specsheet](specsheet/00-overview.md): the design record, 00 to 16, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment, the network switching standard, the auth bootstrap, the control path, the host firewall and security boundary, traffic-integrity hashing, and the relay-to-webstack route.
+- [Specsheet](specsheet/00-overview.md): the design record, 00 to 17, covering the phone continuation, message routes, the relay merge and its decisions, JS to Rust pitfalls, the crate split, backfill, MCP and the command layer, permission replies, deployment, the network switching standard, the auth bootstrap, the control path, the host firewall and security boundary, traffic-integrity hashing, the relay-to-webstack route, and every file write.
 - [Traffic-integrity hashing](specsheet/15-traffic-hashing.md): the JSON `bodyHash` carriers on the loopback control endpoint, pinned vectors, tests and open relay hashing items.
 - [Relay-to-webstack route](specsheet/16-webstack-io.md): the gatehouse MCP peer route, strict `bodyHash` head field, defence tiers, config and enablement.
+- [Files and writes](specsheet/17-files-and-writes.md): every file the relay creates, rewrites, appends and temp-stages, the files it only reads, and the per-event write counts.
 - [Managed root](managed-root.md): standalone start, and the marker for an external manager.
 
 ## Flow diagrams

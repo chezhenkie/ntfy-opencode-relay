@@ -168,6 +168,7 @@ ntfy-opencode-relay\
       14-security-firewall.md         host firewall and security boundary
       15-traffic-hashing.md          traffic-integrity hashing: BLAKE3 value, JSON bodyHash carriers, vectors, open items
       16-webstack-io.md            relay-to-webstack route: gatehouse peer, strict head field, defence stages, repoint
+      17-files-and-writes.md       every file the relay writes, temp-stages, appends or only reads, with per-event counts
   container\
     Dockerfile                    alpine 3.24.4, non-root, baked server.yml, fetch stage for ntfy
     server.yml                    container config; base-url and behind-proxy come from ntfy-deploy
