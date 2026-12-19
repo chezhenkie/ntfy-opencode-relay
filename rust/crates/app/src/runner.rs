@@ -1361,11 +1361,11 @@ async fn control_prompt(
         .files
         .iter()
         .map(|file| PromptFile {
-            path: PathBuf::from(file.path()),
-            name: Path::new(file.path())
+            path: PathBuf::from(&file.path),
+            name: Path::new(&file.path)
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| file.path().to_string()),
+                .unwrap_or_else(|| file.path.clone()),
         })
         .collect();
     let mut created = false;
@@ -2144,10 +2144,12 @@ mod tests {
     fn bridge_entry(
         envelope: ntfy_relay_control::types::BridgeEnvelope,
     ) -> crate::control_endpoint::BridgeInboxEntry {
+        let body = bridge_body(&envelope);
+        let body_hash = ntfy_relay_control::types::compute_body_hash(body.as_bytes());
         crate::control_endpoint::BridgeInboxEntry {
-            body: bridge_body(&envelope),
+            body,
             envelope,
-            body_hash: None,
+            body_hash,
         }
     }
 
@@ -2497,7 +2499,7 @@ mod tests {
         let first_body = bridge_body(&first);
         let first_hash = ntfy_relay_control::types::compute_body_hash(first_body.as_bytes());
         let first_entry = crate::control_endpoint::BridgeInboxEntry {
-            body_hash: Some(first_hash.clone()),
+            body_hash: first_hash.clone(),
             body: first_body,
             envelope: first,
         };
@@ -2542,8 +2544,11 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0]["bodyHash"], first_hash);
         assert_eq!(entries[0]["body"]["id"], "b1b2c3d4e5f60718");
-        assert_eq!(entries[1]["kind"], "response");
-        assert_eq!(entries[1]["reply"], request_id);
+        assert!(entries[1]["bodyHash"]
+            .as_str()
+            .is_some_and(|value| { ntfy_relay_control::types::is_valid_body_hash(value) }));
+        assert_eq!(entries[1]["body"]["kind"], "response");
+        assert_eq!(entries[1]["body"]["reply"], request_id);
 
         let unknown = fixture
             .dispatch(|reply| ControlCall::BridgeAck {

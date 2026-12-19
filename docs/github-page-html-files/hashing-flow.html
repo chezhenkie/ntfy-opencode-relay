@@ -661,8 +661,8 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
     <div class="head">
       <h2>hashed traffic: verified in, wrapped out</h2>
     </div>
-    <p class="note">A supplied bodyHash is verified over the exact bytes before the relay parses, delivers or queues anything. Carrier answers always carry the wrapper.</p>
-    <svg viewBox="0 0 1040 700" role="img" aria-label="Hashed carriers from sender through the control endpoint to the receiver, with bare forms and inbox entries at the sides">
+    <p class="note">The bodyHash wrapper is required and verified over the exact bytes before the relay parses, delivers or queues anything. Carrier answers always carry the wrapper.</p>
+    <svg viewBox="0 0 1040 700" role="img" aria-label="Hashed carriers from sender through the control endpoint to the receiver, with bare refusals and inbox entries at the sides">
       <defs>
         <marker id="hashHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -688,10 +688,10 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
       <text class="cap" x="549" y="118">exact body bytes</text>
 
       <rect class="card" x="40" y="138" width="210" height="90" rx="3"/>
-      <text class="t" x="56" y="164">Bare forms accepted</text>
-      <text class="d" x="56" y="182">bare lane request</text>
-      <text class="d" x="56" y="197">bare control request</text>
-      <text class="d" x="56" y="212">bare prompt path</text>
+      <text class="t" x="56" y="164">Bare forms refused</text>
+      <text class="d" x="56" y="182">bare lane request refused</text>
+      <text class="d" x="56" y="197">bare control request refused</text>
+      <text class="d" x="56" y="212">bare prompt path refused</text>
       <path class="dash" d="M 250 183 H 290" marker-end="url(#hashHead)"/>
 
       <line class="arrow" x1="535" y1="208" x2="535" y2="236" marker-end="url(#hashHead)"/>
@@ -699,13 +699,13 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
 
       <rect class="card" x="300" y="246" width="470" height="70" rx="3"/>
       <text class="t" x="318" y="272">Prompt files</text>
-      <text class="d" x="318" y="290">bare path accepted without check</text>
-      <text class="d" x="318" y="305">hash verified over file bytes</text>
+      <text class="d" x="318" y="290">bare path string refused</text>
+      <text class="d" x="318" y="305">digest required, verified over file bytes</text>
 
       <rect class="card" x="800" y="354" width="220" height="90" rx="3"/>
       <text class="t" x="816" y="380">Inbox entries</text>
       <text class="d" x="816" y="398">sender hash kept verbatim</text>
-      <text class="d" x="816" y="413">or bare envelope bytes</text>
+      <text class="d" x="816" y="413">body bytes beside the hash</text>
       <text class="d" x="816" y="428">held in memory to ack</text>
       <path class="dash" d="M 770 399 H 796" marker-end="url(#hashHead)"/>
 
@@ -731,10 +731,10 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
       <rect class="card" x="300" y="570" width="470" height="70" rx="3"/>
       <text class="t" x="318" y="596">Receiver</text>
       <text class="d" x="318" y="614">bridge client verifies wrapper</text>
-      <text class="d" x="318" y="629">bare answers accepted too</text>
+      <text class="d" x="318" y="629">pre-routing refusals stay bare</text>
 
       <rect class="tag" x="300" y="668" width="470" height="26" rx="3"/>
-      <text class="side" x="318" y="685">supplied digests verify before action; relay answers always wrap</text>
+      <text class="side" x="318" y="685">digests required, verified before action; answers wrap</text>
     </svg>
   </section>
 
@@ -796,7 +796,7 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
   </section>
   <!-- Free space below the diagrams: a table, two side by side, a headed paragraph or an inline chart, when the content needs it. Width is the page column. -->
 
-  <footer>supplied digests fail closed; absent digests stay accepted in v1</footer>
+  <footer>absent digests are refused on carrier routes in v2</footer>
 
 </main>
 

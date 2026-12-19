@@ -138,7 +138,7 @@ impl AppHandler {
             Err(_) => {
                 return Response::error(
                     ErrorCode::Invalid,
-                    "body must be {\"project\":\"<path>\",\"text\":\"<text>\",\"files\":[\"<path>\" or {\"path\":\"<path>\",\"bodyHash\":\"blake3:<64 hex>\"}]}",
+                    "body must be {\"project\":\"<path>\",\"text\":\"<text>\",\"files\":[{\"path\":\"<path>\",\"bodyHash\":\"blake3:<64 hex>\"}]}",
                 )
             }
         };
@@ -159,29 +159,25 @@ impl AppHandler {
             return Response::error(ErrorCode::Invalid, "text or at least one file is required");
         }
         for file in &request.files {
-            let path = file.path();
+            let path = &file.path;
             if !Path::new(path).is_file() {
                 return Response::error(ErrorCode::Invalid, &format!("file not found: {path}"));
             }
-            if let Some(hash) = file.body_hash() {
-                if !is_valid_body_hash(hash) {
-                    return Response::error(
-                        ErrorCode::Invalid,
-                        "file bodyHash must be blake3: plus 64 lowercase hex characters",
-                    );
+            let hash = &file.body_hash;
+            if !is_valid_body_hash(hash) {
+                return Response::error(
+                    ErrorCode::Invalid,
+                    "file bodyHash must be blake3: plus 64 lowercase hex characters",
+                );
+            }
+            let bytes = match std::fs::read(path) {
+                Ok(bytes) => bytes,
+                Err(_) => {
+                    return Response::error(ErrorCode::Invalid, &format!("file not found: {path}"))
                 }
-                let bytes = match std::fs::read(path) {
-                    Ok(bytes) => bytes,
-                    Err(_) => {
-                        return Response::error(
-                            ErrorCode::Invalid,
-                            &format!("file not found: {path}"),
-                        )
-                    }
-                };
-                if !verify_body_hash(&bytes, hash) {
-                    return Response::error(ErrorCode::Invalid, "file bodyHash mismatch");
-                }
+            };
+            if !verify_body_hash(&bytes, hash) {
+                return Response::error(ErrorCode::Invalid, "file bodyHash mismatch");
             }
         }
         self.ask_timeout(
@@ -319,17 +315,17 @@ fn is_envelope_id(value: &str) -> bool {
 }
 
 /// One parsed bridge-lane carrier: the validated envelope, the exact
-/// envelope bytes as received, and the sender hash when one was supplied.
+/// envelope bytes as received, and the sender hash.
 #[derive(Debug)]
 struct ParsedBridge {
     envelope: BridgeEnvelope,
     body: String,
-    body_hash: Option<String>,
+    body_hash: String,
 }
 
 /// Top-level carrier keys used only to detect the wrapper form. Both
-/// keys together are the wrapper, neither key is the bare envelope, and
-/// exactly one key is a malformed carrier.
+/// keys together are the wrapper, neither key is the bare form refused
+/// in version 2, and exactly one key is a malformed carrier.
 #[derive(serde::Deserialize)]
 struct CarrierProbe {
     #[serde(rename = "bodyHash", default)]
@@ -348,7 +344,7 @@ const CARRIER_GET_ROUTES: [&str; 3] = ["/v1/sessions", "/v1/stats", "/v1/wake"];
 
 /// POST routes whose answer carries the response carrier: the control
 /// actions above plus the two bridge-lane deliveries. Lane requests keep
-/// their own carrier parsing, which accepts bare JSON in version 1.
+/// their own carrier parsing, which requires the wrapper in version 2.
 const RESPONSE_CARRIER_POST_ROUTES: [&str; 6] = [
     "/v1/prompt",
     "/v1/reply",
@@ -360,7 +356,7 @@ const RESPONSE_CARRIER_POST_ROUTES: [&str; 6] = [
 
 /// GET routes whose answer carries the response carrier: the control reads
 /// above plus the lane inbox. The inbox outer JSON is wrapped; each entry
-/// inside keeps its stored sender `bodyHash` or stays bare.
+/// inside keeps its stored sender `bodyHash`.
 const RESPONSE_CARRIER_GET_ROUTES: [&str; 4] =
     ["/v1/sessions", "/v1/stats", "/v1/wake", "/v1/bridge/inbox"];
 
@@ -385,11 +381,11 @@ fn response_carrier_route(method: &str, path: &str) -> bool {
     }
 }
 
-/// Splits the optional `{bodyHash, body}` wrapper from a request body.
-/// `Some` holds the sender hash and the exact inner object bytes; `None`
-/// means the bare body. A malformed carrier is refused before any route
-/// acts on it.
-fn split_carrier(body: &[u8]) -> Result<Option<(String, String)>, Response> {
+/// Splits the required `{bodyHash, body}` wrapper from a request body
+/// and returns the sender hash with the exact inner object bytes. A bare
+/// body is refused `bodyHash required` before parsing, and a malformed
+/// carrier is refused before any route acts on it.
+fn split_carrier(body: &[u8]) -> Result<(String, String), Response> {
     let invalid = |message: &str| Response::error(ErrorCode::Invalid, message);
     let carrier_keys = serde_json::from_slice::<serde_json::Value>(body)
         .ok()
@@ -399,9 +395,6 @@ fn split_carrier(body: &[u8]) -> Result<Option<(String, String)>, Response> {
                 .map(|object| (object.contains_key("bodyHash"), object.contains_key("body")))
         });
     match carrier_keys {
-        Some((true, false)) | Some((false, true)) => {
-            return Err(invalid("malformed bodyHash carrier"));
-        }
         Some((true, true)) => {
             let probe = serde_json::from_slice::<CarrierProbe>(body)
                 .map_err(|_| invalid("malformed bodyHash carrier"))?;
@@ -420,20 +413,17 @@ fn split_carrier(body: &[u8]) -> Result<Option<(String, String)>, Response> {
             if !verify_body_hash(raw_text.as_bytes(), hash) {
                 return Err(invalid("bodyHash mismatch"));
             }
-            return Ok(Some((hash.clone(), raw_text.to_owned())));
+            Ok((hash.clone(), raw_text.to_owned()))
         }
-        _ => {}
+        Some((true, false)) | Some((false, true)) => Err(invalid("malformed bodyHash carrier")),
+        _ => Err(invalid("bodyHash required")),
     }
-    Ok(None)
 }
 
 /// The request bytes a carrier POST route parses: the exact inner `body`
-/// member bytes when a hash was supplied, else the bare body.
+/// member bytes of the verified wrapper.
 fn request_carrier(body: &[u8]) -> Result<Vec<u8>, Response> {
-    match split_carrier(body)? {
-        Some((_, raw)) => Ok(raw.into_bytes()),
-        None => Ok(body.to_vec()),
-    }
+    Ok(split_carrier(body)?.1.into_bytes())
 }
 
 /// Wraps one carrier answer. The digest covers the exact bytes the
@@ -446,28 +436,17 @@ fn wrap_body_hash(response: Response) -> Response {
     )
 }
 
-/// Parses one bridge carrier. With a hash, the digest over the exact
-/// `body` bytes is verified before the envelope is parsed, and a
-/// mismatch is refused here, before delivery or queueing. Without one,
-/// the bare envelope is parsed as before. Carrier content is never
-/// logged.
+/// Parses one bridge carrier. The digest over the exact `body` bytes is
+/// verified before the envelope is parsed, and a mismatch or a bare body
+/// is refused here, before delivery or queueing. Carrier content is
+/// never logged.
 fn parse_bridge_carrier(body: &[u8]) -> Result<ParsedBridge, Response> {
-    if let Some((hash, raw_text)) = split_carrier(body)? {
-        let envelope = parse_bridge_envelope(raw_text.as_bytes())?;
-        return Ok(ParsedBridge {
-            envelope,
-            body: raw_text,
-            body_hash: Some(hash),
-        });
-    }
-    let envelope = parse_bridge_envelope(body)?;
-    let text = std::str::from_utf8(body)
-        .map_err(|_| Response::error(ErrorCode::Invalid, "body must be a bridge envelope"))?
-        .to_owned();
+    let (hash, raw_text) = split_carrier(body)?;
+    let envelope = parse_bridge_envelope(raw_text.as_bytes())?;
     Ok(ParsedBridge {
         envelope,
-        body: text,
-        body_hash: None,
+        body: raw_text,
+        body_hash: hash,
     })
 }
 
@@ -653,13 +632,13 @@ impl Default for Wakes {
 }
 
 /// One pending agent-to-bridge entry: the validated envelope for its id,
-/// the exact envelope bytes as received, and the sender hash when one
-/// was supplied. The bytes and hash are returned unchanged on a poll.
+/// the exact envelope bytes as received, and the sender hash. The bytes
+/// and hash are returned unchanged on a poll.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeInboxEntry {
     pub envelope: BridgeEnvelope,
     pub body: String,
-    pub body_hash: Option<String>,
+    pub body_hash: String,
 }
 
 /// Pending agent-to-bridge bridge-lane envelopes, oldest first. An entry
@@ -708,26 +687,22 @@ impl BridgeInbox {
     }
 }
 
-/// Builds the `GET /v1/bridge/inbox` response. Each item is inserted
-/// verbatim from its stored bytes: the wrapper form with its stored
-/// `bodyHash` beside the body, or the bare envelope bytes. The dispatch
-/// wraps this outer JSON in the response carrier.
+/// Builds the `GET /v1/bridge/inbox` response. Each item is the wrapper
+/// form with its stored `bodyHash` beside the stored body bytes. The
+/// dispatch wraps this outer JSON in the response carrier.
 pub fn bridge_inbox_response(entries: &[BridgeInboxEntry]) -> Response {
     let mut out = String::from("{\"ok\":true,\"data\":{\"inbox\":[");
     for (index, entry) in entries.iter().enumerate() {
         if index > 0 {
             out.push(',');
         }
-        match &entry.body_hash {
-            Some(hash) => {
-                out.push_str("{\"bodyHash\":");
-                out.push_str(&serde_json::to_string(hash).unwrap_or_else(|_| "\"\"".to_string()));
-                out.push_str(",\"body\":");
-                out.push_str(&entry.body);
-                out.push('}');
-            }
-            None => out.push_str(&entry.body),
-        }
+        out.push_str("{\"bodyHash\":");
+        out.push_str(
+            &serde_json::to_string(&entry.body_hash).unwrap_or_else(|_| "\"\"".to_string()),
+        );
+        out.push_str(",\"body\":");
+        out.push_str(&entry.body);
+        out.push('}');
     }
     out.push_str("]}}");
     Response::new(200, out)
@@ -916,6 +891,11 @@ mod tests {
             calls: call_channel::channel(1).0,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
         }
+    }
+
+    fn wrapped(body: &str) -> String {
+        let hash = compute_body_hash(body.as_bytes());
+        format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#)
     }
 
     async fn run(handler: &AppHandler, method: &str, path: &str, body: &[u8]) -> Response {
@@ -1107,7 +1087,7 @@ mod tests {
             r#"{"project":"/srv/app","session":"ses_1","create":true,"text":"hi"}"#.to_string(),
             r#"{"project":"/srv/app","session":"","text":"hi"}"#.to_string(),
         ] {
-            let response = run(&handler, "POST", "/v1/prompt", body.as_bytes()).await;
+            let response = run(&handler, "POST", "/v1/prompt", wrapped(&body).as_bytes()).await;
             assert_eq!(response.status, 400, "{body}: {}", response.body);
         }
         let missing = std::env::temp_dir().join("ntfy-control-endpoint-missing.txt");
@@ -1115,10 +1095,10 @@ mod tests {
         let body = serde_json::json!({
             "project": "/srv/app",
             "text": "hi",
-            "files": [missing.to_string_lossy()]
+            "files": [{"path": missing.to_string_lossy(), "bodyHash": compute_body_hash(b"missing")}]
         })
         .to_string();
-        let response = run(&handler, "POST", "/v1/prompt", body.as_bytes()).await;
+        let response = run(&handler, "POST", "/v1/prompt", wrapped(&body).as_bytes()).await;
         assert_eq!(response.status, 400);
         assert!(
             response.body.contains("file not found"),
@@ -1138,10 +1118,10 @@ mod tests {
             r#"{"session":"ses_1","permission":"per_1","decision":"maybe"}"#,
             r#"{"permission":"per_1","decision":"once"}"#,
         ] {
-            let response = run(&handler, "POST", "/v1/reply", body.as_bytes()).await;
+            let response = run(&handler, "POST", "/v1/reply", wrapped(body).as_bytes()).await;
             assert_eq!(response.status, 400, "{body}: {}", response.body);
         }
-        let response = run(&handler, "POST", "/v1/wake/ack", b"{}").await;
+        let response = run(&handler, "POST", "/v1/wake/ack", wrapped("{}").as_bytes()).await;
         assert_eq!(response.status, 400);
     }
 
@@ -1194,7 +1174,7 @@ mod tests {
             &handler,
             "POST",
             "/v1/prompt",
-            br#"{"project":"/srv/app","text":"fix it"}"#,
+            wrapped(r#"{"project":"/srv/app","text":"fix it"}"#).as_bytes(),
         )
         .await;
         assert_eq!(response.status, 200);
@@ -1222,14 +1202,15 @@ mod tests {
             r#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"request","bridge":"mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":null}"#,
             r#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"other","bridge":"bridge:mail","target":{"project":"/srv/app","session":null},"action":"read","args":{},"reply":null}"#,
         ] {
-            let response = run(&handler, "POST", "/v1/bridge", body.as_bytes()).await;
+            let response = run(&handler, "POST", "/v1/bridge", wrapped(body).as_bytes()).await;
             assert_eq!(response.status, 400, "{body}: {}", response.body);
         }
         let queued = run(
             &handler,
             "POST",
             "/v1/bridge/reply",
-            br#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"response","bridge":"bridge:mail","target":{"project":"/srv/app","session":"ses_1"},"action":"read","args":{},"reply":null}"#,
+            wrapped(r#"{"v":1,"id":"a1b2c3d4e5f60718","kind":"response","bridge":"bridge:mail","target":{"project":"/srv/app","session":"ses_1"},"action":"read","args":{},"reply":null}"#)
+                .as_bytes(),
         )
         .await;
         assert_eq!(queued.status, 400, "{}", queued.body);
@@ -1243,10 +1224,10 @@ mod tests {
             r#""action":"read_board","args":{"board":"proj-a"},"reply":null}"#,
         );
         let hash = "blake3:3d783645fe19b85c229bf7d4798213ec3aaab40062804ca9611badac87d4ce49";
-        let wrapped = format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#);
-        let parsed = parse_bridge_carrier(wrapped.as_bytes()).expect("wrapper carrier");
+        let wrapped_body = format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#);
+        let parsed = parse_bridge_carrier(wrapped_body.as_bytes()).expect("wrapper carrier");
         assert_eq!(parsed.body, body);
-        assert_eq!(parsed.body_hash.as_deref(), Some(hash));
+        assert_eq!(parsed.body_hash, hash);
         assert_eq!(parsed.envelope.id, "0123456789abcdef");
 
         let wrong = format!(
@@ -1289,9 +1270,19 @@ mod tests {
         );
 
         let spaced = r#"{ "v" : 1, "id" : "a1b2c3d4e5f60718", "kind" : "request", "bridge" : "bridge:mail", "target" : { "project" : "/srv/app", "session" : null } }"#;
-        let parsed = parse_bridge_carrier(spaced.as_bytes()).expect("bare carrier");
+        let spaced_hash = compute_body_hash(spaced.as_bytes());
+        let parsed =
+            parse_bridge_carrier(wrapped(spaced).as_bytes()).expect("wrapped spaced carrier");
         assert_eq!(parsed.body, spaced);
-        assert_eq!(parsed.body_hash, None);
+        assert_eq!(parsed.body_hash, spaced_hash);
+
+        let refused = parse_bridge_carrier(spaced.as_bytes()).expect_err("bare carrier");
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.body.contains("bodyHash required"),
+            "{}",
+            refused.body
+        );
     }
 
     #[test]
@@ -1312,17 +1303,17 @@ mod tests {
         };
         let body = serde_json::to_string(&envelope).expect("envelope json");
         let hash = ntfy_relay_control::types::compute_body_hash(body.as_bytes());
-        let wrapped = BridgeInboxEntry {
+        let first = BridgeInboxEntry {
             envelope: envelope.clone(),
             body: body.clone(),
-            body_hash: Some(hash.clone()),
+            body_hash: hash.clone(),
         };
-        let bare = BridgeInboxEntry {
+        let second = BridgeInboxEntry {
             envelope,
             body: body.clone(),
-            body_hash: None,
+            body_hash: hash.clone(),
         };
-        let response = bridge_inbox_response(&[wrapped, bare]);
+        let response = bridge_inbox_response(&[first, second]);
         assert_eq!(response.status, 200);
         assert!(response.body.contains(&hash), "{}", response.body);
         let value: Value = serde_json::from_str(&response.body).expect("json");
@@ -1330,7 +1321,8 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0]["bodyHash"], hash);
         assert_eq!(items[0]["body"]["id"], "a1b2c3d4e5f60718");
-        assert_eq!(items[1]["id"], "a1b2c3d4e5f60718");
+        assert_eq!(items[1]["bodyHash"], hash);
+        assert_eq!(items[1]["body"]["id"], "a1b2c3d4e5f60718");
         assert!(response.body.contains(&body), "{}", response.body);
     }
 
@@ -1350,10 +1342,13 @@ mod tests {
             args: serde_json::json!({}),
             reply: None,
         };
-        let entry = |env: BridgeEnvelope| BridgeInboxEntry {
-            body_hash: None,
-            body: serde_json::to_string(&env).expect("envelope json"),
-            envelope: env,
+        let entry = |env: BridgeEnvelope| {
+            let body = serde_json::to_string(&env).expect("envelope json");
+            BridgeInboxEntry {
+                body_hash: compute_body_hash(body.as_bytes()),
+                body,
+                envelope: env,
+            }
         };
         let inbox = BridgeInbox::new();
         let first = envelope("a1b2c3d4e5f60718");
@@ -1391,16 +1386,19 @@ mod tests {
         let body =
             r#"{"project":"proj-a","text":"hello","session":null,"files":[],"create":false}"#;
         let hash = compute_body_hash(body.as_bytes());
-        let wrapped = format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#);
+        let wrapped_body = format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#);
         assert_eq!(
-            request_carrier(wrapped.as_bytes())
+            request_carrier(wrapped_body.as_bytes())
                 .expect("wrapped")
                 .as_slice(),
             body.as_bytes()
         );
-        assert_eq!(
-            request_carrier(body.as_bytes()).expect("bare").as_slice(),
-            body.as_bytes()
+        let refused = request_carrier(body.as_bytes()).expect_err("bare body");
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.body.contains("bodyHash required"),
+            "{}",
+            refused.body
         );
 
         let wrong = format!(
@@ -1490,8 +1488,8 @@ mod tests {
         };
         let inner = r#"{"id":"wake-1"}"#;
         let hash = compute_body_hash(inner.as_bytes());
-        let wrapped = format!(r#"{{"bodyHash":"{hash}","body":{inner}}}"#);
-        let answer = run(&handler, "POST", "/v1/wake/ack", wrapped.as_bytes()).await;
+        let wrapped_body = format!(r#"{{"bodyHash":"{hash}","body":{inner}}}"#);
+        let answer = run(&handler, "POST", "/v1/wake/ack", wrapped_body.as_bytes()).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
         let value: Value = serde_json::from_str(&answer.body).expect("wrapper json");
         assert!(
@@ -1548,7 +1546,7 @@ mod tests {
         let entry = BridgeInboxEntry {
             envelope: envelope.clone(),
             body: stored_body.clone(),
-            body_hash: Some(stored_hash.clone()),
+            body_hash: stored_hash.clone(),
         };
         let inner_inbox = bridge_inbox_response(std::slice::from_ref(&entry)).body;
         let (tx, mut rx) = call_channel::channel(4);
@@ -1580,7 +1578,13 @@ mod tests {
             calls: tx,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
         };
-        let delivered = run(&handler, "POST", "/v1/bridge", stored_body.as_bytes()).await;
+        let delivered = run(
+            &handler,
+            "POST",
+            "/v1/bridge",
+            wrapped(&stored_body).as_bytes(),
+        )
+        .await;
         let inner = "{\"ok\":true,\"data\":{\"id\":\"a1b2c3d4e5f60718\"}}";
         assert_eq!(delivered.status, 200, "{}", delivered.body);
         assert_eq!(
@@ -1591,7 +1595,13 @@ mod tests {
             )
         );
         let queued_body = r#"{"v":1,"id":"b1b2c3d4e5f60718","kind":"response","bridge":"bridge:mail","target":{"project":"/srv/app","session":"ses_1"},"action":"read","args":{},"reply":"a1b2c3d4e5f60718"}"#;
-        let refused = run(&handler, "POST", "/v1/bridge/reply", queued_body.as_bytes()).await;
+        let refused = run(
+            &handler,
+            "POST",
+            "/v1/bridge/reply",
+            wrapped(queued_body).as_bytes(),
+        )
+        .await;
         assert_eq!(refused.status, 409, "{}", refused.body);
         let value: Value = serde_json::from_str(&refused.body).expect("refusal wrapper");
         assert!(
@@ -1624,6 +1634,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bare_json_is_refused_on_all_six_carrier_post_routes() {
+        let handler = plain();
+        for path in [
+            "/v1/prompt",
+            "/v1/reply",
+            "/v1/wake/ack",
+            "/v1/bridge/ack",
+            "/v1/bridge",
+            "/v1/bridge/reply",
+        ] {
+            let response = run(&handler, "POST", path, br#"{"id":"wake-1"}"#).await;
+            assert_eq!(response.status, 400, "{path}: {}", response.body);
+            let value: Value = serde_json::from_str(&response.body).expect("refusal wrapper");
+            let hash = value["bodyHash"].as_str().expect("wrapper hash");
+            assert!(is_valid_body_hash(hash), "{path}: {}", response.body);
+            let body_start =
+                response.body.find(",\"body\":").expect("wrapper body") + ",\"body\":".len();
+            let inner = &response.body[body_start..response.body.len() - 1];
+            assert_eq!(
+                compute_body_hash(inner.as_bytes()),
+                hash,
+                "{path}: {}",
+                response.body
+            );
+            assert_eq!(value["body"]["error"]["code"], "invalid");
+            assert_eq!(value["body"]["error"]["message"], "bodyHash required");
+        }
+    }
+
+    #[tokio::test]
     async fn prompt_files_verify_a_supplied_hash_before_delivery() {
         let home = temp("prompt-file-hash");
         let file_path = home.join("note.txt");
@@ -1647,8 +1687,10 @@ mod tests {
             calls: tx,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
         };
-        let prompt =
-            |files: Value| json!({"project": "proj-a", "text": "", "files": files}).to_string();
+        let prompt = |files: Value| {
+            let inner = json!({"project": "proj-a", "text": "", "files": files}).to_string();
+            wrapped(&inner)
+        };
         let hashed = run(
             &handler,
             "POST",
@@ -1664,14 +1706,13 @@ mod tests {
             prompt(json!([path.as_str()])).as_bytes(),
         )
         .await;
-        assert_eq!(bare.status, 200, "{}", bare.body);
+        assert_eq!(bare.status, 400, "{}", bare.body);
+        assert!(bare.body.contains("body must be"), "{}", bare.body);
         {
             let seen = captured.lock().unwrap_or_else(|poison| poison.into_inner());
-            assert_eq!(seen.len(), 2);
-            assert_eq!(seen[0].files[0].path(), path.as_str());
-            assert_eq!(seen[0].files[0].body_hash(), Some(hash.as_str()));
-            assert_eq!(seen[1].files[0].path(), path.as_str());
-            assert_eq!(seen[1].files[0].body_hash(), None);
+            assert_eq!(seen.len(), 1);
+            assert_eq!(seen[0].files[0].path, path);
+            assert_eq!(seen[0].files[0].body_hash, hash);
         }
         for (files, message) in [
             (
@@ -1699,7 +1740,7 @@ mod tests {
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner())
                     .len(),
-                2,
+                1,
                 "refused prompt reached delivery"
             );
         }
