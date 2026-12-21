@@ -356,7 +356,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Phone app</td><td>Android</td><td>Subscribe to project topics, read pushes, publish text and files</td></tr>
 </tbody></table>
 <p>The split follows from how plugins run. A plugin runs per loaded location, so an inbound listener there would duplicate prompts with two locations open and die when a location unloads. The relay is exactly one process, independent of which locations are open; the Rust daemon runs both directions as two supervised tasks.</p>
-<h2 id="3-topic-contract"><span class="num">3</span>3. Topic contract</h2>
+<h2 id="3-topic-derivation"><span class="num">3</span>3. Topic derivation</h2>
 <div class="rule"></div>
 <p>Input is the project canonical path: the <code>canonical</code> field from <code>GET /api/project</code>.</p>
 <p>Algorithm:</p>
@@ -394,9 +394,9 @@ docker exec ntfy ntfy token add --label=owner phone</code></pre>
 <li>Anonymous publish and subscribe return 403.</li>
 <li>No other principal exists.</li>
 </ul>
-<h2 id="5-outbound-contract"><span class="num">5</span>5. Outbound contract</h2>
+<h2 id="5-outbound-behavior"><span class="num">5</span>5. Outbound behavior</h2>
 <div class="rule"></div>
-<p>The contract below ran in <code>opencode-ntfy-with-questions@0.2.1</code> with patches 1 to 3 plus the four patches recorded here. Since 0.7.0 the plugin is gone and <code>rust\crates\outbound</code> implements it; the text stays as the behavior record.</p>
+<p>The behavior below ran in <code>opencode-ntfy-with-questions@0.2.1</code> with patches 1 to 3 plus the four patches recorded here. Since 0.7.0 the plugin is gone and <code>rust\crates\outbound</code> implements it; the text stays as the behavior record.</p>
 <h3 id="51-per-project-topic">5.1 Per-project topic</h3>
 <ul>
 <li>Derive the topic from <code>ctx.location.project.canonical</code>.</li>
@@ -471,7 +471,7 @@ zip 7z tar gz</code></pre>
 <li>Input: <code>path</code> string, optional <code>message</code> string.</li>
 <li>Description: send a local file to the user&#39;s phone only when the user explicitly asks for it.</li>
 <li>Resolve relative paths against the process working directory; reject paths outside the project canonical; reject non-regular files and files over 15 MB.</li>
-<li>Project-confined is the contract: an absolute path outside the project canonical is rejected, including a Desktop or user-home path, and there is no configuration override.</li>
+<li>Project confinement is a rule: an absolute path outside the project canonical is rejected, including a Desktop or user-home path, and there is no configuration override.</li>
 <li>Publish with <code>oc-out,oc-manual</code>, title <code>&lt;project&gt; - &lt;filename&gt;</code>, message the optional text.</li>
 <li>Return a short success or failure string to the model. Never throw.</li>
 </ul>

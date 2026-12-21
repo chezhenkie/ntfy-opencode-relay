@@ -468,13 +468,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2 id="10-build-phases"><span class="num">11</span>10. Build phases</h2>
 <div class="rule"></div>
 <ul>
-<li>Phase 1, spec: this part, wired into the <code>00-overview.md</code> index and table, <code>docs/tree.md</code>, and the site front page table.</li>
+<li>Phase 1, spec: this part, referenced from the <code>00-overview.md</code> index and table, <code>docs/tree.md</code>, and the site front page table.</li>
 <li>Phase 2, crate skeleton: the <code>web</code> crate with transport seam and production transport, strict carrier both directions, config section, defence stage hooks with the pass-through prompt slot, and the fake-transport tests. No MCP parity yet; the route is unreachable by the agent.</li>
 <li>Phase 3, MCP parity in <code>app</code>: <code>ask</code> and <code>result</code> tools with the active listing rule, plus app tests.</li>
 <li>Phase 4, defence port: the tiers reimplemented behind the prompt-defence stage under the section 4 surfaces and the section 6 profile selection, with its own tests. The route stayed off in config until this phase landed.</li>
 <li>Phase 5, enablement: section 7 gate items one and two proven (tiers landed with passing tests; web-side <code>/mcp</code> head field proven live with the relay probe: correct field accepted, tampered body refused, missing field for the listed client refused), still with no live config change.</li>
 <li>Phase 6, enablement: the owner-present machine step in section 7 (web-side client listing and token, live config <code>web</code> section, fresh build installed live, one proven end-to-end ask returning a screened record), with the rollback (<code>web.enabled</code> false) in place. No registration entry existed on the enablement host to repoint.</li>
-<li>Commits land per phase locally; push only when told. Docs, changelog, and the handoff finish with the build, not before it, except the phase 1 spec wiring above.</li>
+<li>Commits land per phase locally; push only when told. Docs, changelog, and the handoff finish with the build, not before it, except the phase 1 spec references above.</li>
 </ul>
 <h2 id="11-bridge-future-actions-not-built"><span class="num">12</span>11. Bridge future actions (not built)</h2>
 <div class="rule"></div>

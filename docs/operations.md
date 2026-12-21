@@ -186,7 +186,7 @@ Configuration lives outside the repository, in the install root (`%LOCALAPPDATA%
 
 Verified 2026-11-11: the daemon logged `event stream subscribed`; one turn produced one `oc-out` text push; a long turn produced a 11361-byte `turn-*.md` attachment; a three-file turn produced three `oc-attach` pushes; a permission ask produced one `lock,oc-out` push 15 s after the ask; a question form produced one `question,oc-out` push; a child session produced none. An agent call to `ntfy_send_file` returned the plugin text and one `oc-out,oc-manual` push. Gap gate: see the 0.7.4 result above.
 
-The publisher plugin `opencode-ntfy-with-questions@0.2.1` is removed; the patched copy was deleted in 0.7.0 and survives only in git history. The behavior text below describes the contract the Rust port implements.
+The publisher plugin `opencode-ntfy-with-questions@0.2.1` is removed; the patched copy was deleted in 0.7.0 and survives only in git history. The behavior text below describes the push format and behavior the Rust port implements.
 
 Fields: project folder name, session id, error type and message, permission action and patterns, and the full question text plus options. Subagent idle and error events are suppressed. Permission notifications wait 15 seconds and are cancelled when the request is answered in time. A published permission ask is written to the ask registry with its session id, request id, title, and push time, plus a short code derived from the request id. The push ends with `Reply /allow <code>, /always <code>, or /deny <code>; with one ask, /allow is enough.` `/allow`, `/always`, and `/deny` resolve that record; the routing target is never consulted for a permission reply.
 
@@ -210,7 +210,7 @@ Two locations loaded re-verified 2026-11-08: a second location with its own acti
 
 `ntfy_send_file` verified live 2026-11-09: a 70-byte PNG produced one `oc-out,oc-manual` push on `ntfy-proj`, title `ntfy-proj - phase3-probe.png`, message `phase3 manual`, attachment type `image/png` and size 70.
 
-Auto-attach verified live 2026-11-09: a nested PNG and MP3 created during a turn produced exactly two `oc-attach` pushes (70 and 64 bytes, priority low) with the expected titles; a new `.ts` file and a previously existing modified file produced none. The native event feed and the server-side recursive watcher do not cover nested directories, so the terminal scan is the source of truth; the offline suite covers the scan, allowlist, excluded directories, caps, and the tool contract.
+Auto-attach verified live 2026-11-09: a nested PNG and MP3 created during a turn produced exactly two `oc-attach` pushes (70 and 64 bytes, priority low) with the expected titles; a new `.ts` file and a previously existing modified file produced none. The native event feed and the server-side recursive watcher do not cover nested directories, so the terminal scan is the source of truth; the offline suite covers the scan, allowlist, excluded directories, caps, and MCP tool behavior.
 
 Rust outbound verified live 2026-11-11 on `ntfy-proj`: turn text, a long turn (`turn-ses_e343-1794421292.md`, 11361 bytes), a three-file auto-attach set, a `net user` permission ask pushed 15 s later, a question form, and a child session with no push. The MCP tool call returned `Sent gate-set-1.md (3 bytes) to the phone.` with `oc-out,oc-manual`.
 

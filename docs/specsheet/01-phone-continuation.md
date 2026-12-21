@@ -37,7 +37,7 @@ OpenCode server  <--HTTP-->  ntfy-relay (Rust app: inbound and outbound tasks)
 
 The split follows from how plugins run. A plugin runs per loaded location, so an inbound listener there would duplicate prompts with two locations open and die when a location unloads. The relay is exactly one process, independent of which locations are open; the Rust daemon runs both directions as two supervised tasks.
 
-## 3. Topic contract
+## 3. Topic derivation
 
 Input is the project canonical path: the `canonical` field from `GET /api/project`.
 
@@ -87,9 +87,9 @@ Verification:
 - Anonymous publish and subscribe return 403.
 - No other principal exists.
 
-## 5. Outbound contract
+## 5. Outbound behavior
 
-The contract below ran in `opencode-ntfy-with-questions@0.2.1` with patches 1 to 3 plus the four patches recorded here. Since 0.7.0 the plugin is gone and `rust\crates\outbound` implements it; the text stays as the behavior record.
+The behavior below ran in `opencode-ntfy-with-questions@0.2.1` with patches 1 to 3 plus the four patches recorded here. Since 0.7.0 the plugin is gone and `rust\crates\outbound` implements it; the text stays as the behavior record.
 
 ### 5.1 Per-project topic
 
@@ -169,7 +169,7 @@ Explicit tool:
 - Input: `path` string, optional `message` string.
 - Description: send a local file to the user's phone only when the user explicitly asks for it.
 - Resolve relative paths against the process working directory; reject paths outside the project canonical; reject non-regular files and files over 15 MB.
-- Project-confined is the contract: an absolute path outside the project canonical is rejected, including a Desktop or user-home path, and there is no configuration override.
+- Project confinement is a rule: an absolute path outside the project canonical is rejected, including a Desktop or user-home path, and there is no configuration override.
 - Publish with `oc-out,oc-manual`, title `<project> - <filename>`, message the optional text.
 - Return a short success or failure string to the model. Never throw.
 

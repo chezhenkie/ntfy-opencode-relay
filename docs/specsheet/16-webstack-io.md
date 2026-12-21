@@ -126,13 +126,13 @@
 
 ## 10. Build phases
 
-- Phase 1, spec: this part, wired into the `00-overview.md` index and table, `docs/tree.md`, and the site front page table.
+- Phase 1, spec: this part, referenced from the `00-overview.md` index and table, `docs/tree.md`, and the site front page table.
 - Phase 2, crate skeleton: the `web` crate with transport seam and production transport, strict carrier both directions, config section, defence stage hooks with the pass-through prompt slot, and the fake-transport tests. No MCP parity yet; the route is unreachable by the agent.
 - Phase 3, MCP parity in `app`: `ask` and `result` tools with the active listing rule, plus app tests.
 - Phase 4, defence port: the tiers reimplemented behind the prompt-defence stage under the section 4 surfaces and the section 6 profile selection, with its own tests. The route stayed off in config until this phase landed.
 - Phase 5, enablement: section 7 gate items one and two proven (tiers landed with passing tests; web-side `/mcp` head field proven live with the relay probe: correct field accepted, tampered body refused, missing field for the listed client refused), still with no live config change.
 - Phase 6, enablement: the owner-present machine step in section 7 (web-side client listing and token, live config `web` section, fresh build installed live, one proven end-to-end ask returning a screened record), with the rollback (`web.enabled` false) in place. No registration entry existed on the enablement host to repoint.
-- Commits land per phase locally; push only when told. Docs, changelog, and the handoff finish with the build, not before it, except the phase 1 spec wiring above.
+- Commits land per phase locally; push only when told. Docs, changelog, and the handoff finish with the build, not before it, except the phase 1 spec references above.
 
 ## 11. Bridge future actions (not built)
 

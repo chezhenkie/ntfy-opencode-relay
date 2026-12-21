@@ -79,7 +79,7 @@ The backend comes from `ntfy-relay.json` in the install root, read once per run:
 - No `ntfy.native` keeps the container backend. A container root has no front and no edge: nothing in the relay binds a host listener, and the Docker publish is the host listener. It is proxy-only for that reason, not by preference: the container publishes `{port}:8080` on Windows (no host IP; the host reaches it at `[::1]:{port}`) and `127.0.0.1:{port}:8080` on Linux, and `apply` recreates it with the active proxy URL. A direct profile on a container root exits 2. Putting a TLS terminator or VPN forwarder in front of the container means pointing it at that published port; no front process is added.
 - The file is never written by deploy. `install` writes it, `--migrate-native` rewrites it, and the relay reads it.
 
-## Relay contract
+## Relay rules
 
 The relay always talks to ntfy through loopback, in every profile:
 
@@ -93,7 +93,7 @@ The relay always talks to ntfy through loopback, in every profile:
 
 A switch is never started by the relay. The relay returns a validated plan with the profile name, the deploy path and the command vector; the operator runs `ntfy-deploy mode <name>` in the current console. The plan keeps the relay unprivileged. No switch needs Administrator or sudo, and no switch writes host state.
 
-## Container image contract
+## Container image contents
 
 - `container\server.yml` drops `base-url` and `behind-proxy`. Every deployment supplies `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY` at container creation.
 - The rest of the file stays baked: auth file, cache, attachments, deny-all default.

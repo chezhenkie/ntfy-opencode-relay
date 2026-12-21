@@ -62,7 +62,7 @@ Only `tailscale`, `nord` and `lan` are accepted here; a custom profile id is sel
 
 ## OpenCode actions (bridge mode)
 
-A bridge-mode manager calls this endpoint through its relay control client module: it reads the endpoint file and token, sends JSON over HTTP, and never holds the ntfy token or calls OpenCode itself. The relay executes through the same adapter and target selection as the phone path. There is no second listener, second publisher, new MCP server or extra binary. The relay control client module is not part of this repository; these routes are its contract.
+A bridge-mode manager calls this endpoint through its relay control client module: it reads the endpoint file and token, sends JSON over HTTP, and never holds the ntfy token or calls OpenCode itself. The relay executes through the same adapter and target selection as the phone path. There is no second listener, second publisher, new MCP server or extra binary. The relay control client module is not part of this repository; it must use the routes and request and response JSON fields defined in this spec.
 
 `sessions`, `prompt`, `reply` and bridge delivery (`POST /v1/bridge`) wait up to 35 s for the OpenCode call; every other route keeps 5 s, so a program that sends a prompt needs the longer read timeout. Prompt, reply and bridge JSON object text is message content and is not logged; log lines carry ids and counts only.
 

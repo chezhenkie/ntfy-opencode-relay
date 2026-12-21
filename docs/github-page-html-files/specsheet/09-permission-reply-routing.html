@@ -330,7 +330,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>Scope: how <code>/allow</code>, <code>/always</code>, and <code>/deny</code> from the phone select the OpenCode session and permission request they answer.</li>
 <li>Status: implemented and live-verified on 2026-11-13; the UI-driven ask case passed on 2026-11-18. The local audit holds the matrix.</li>
-<li>Related: <code>01-phone-continuation.md</code> (permission contract), <code>08-comms-and-mcp.md</code> (interfaces), <code>../operations.md</code> (notification behavior), <code>../phone-app-user-manual.md</code> (phone commands), <code>../open-work.md</code> item 10.2.</li>
+<li>Related: <code>01-phone-continuation.md</code> (phone permission behavior), <code>08-comms-and-mcp.md</code> (interfaces), <code>../operations.md</code> (notification behavior), <code>../phone-app-user-manual.md</code> (phone commands), <code>../open-work.md</code> item 10.2.</li>
 </ul>
 <h2 id="1-problem"><span class="num">2</span>1. Problem</h2>
 <div class="rule"></div>
@@ -473,7 +473,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2 id="12-migration"><span class="num">13</span>12. Migration</h2>
 <div class="rule"></div>
 <ul>
-<li>Version 0.9.0: daemon behavior and phone contract change.</li>
+<li>Version 0.9.0: daemon behavior and phone reply routing change.</li>
 <li>No config change. The registry file is optional; a previous binary ignores it.</li>
 <li>Docs to update in the same change: this file, <code>../phone-app-user-manual.md</code> (reply line and code), <code>../operations.md</code> (permission routing, the pin is prompt-only), <code>../tree.md</code> (new spec file), <code>../open-work.md</code> 10.2 (unblocked only after live acceptance), <code>CHANGELOG.md</code>.</li>
 <li>The 10.2 audit records the defect, the fix version, and the completed live matrix.</li>

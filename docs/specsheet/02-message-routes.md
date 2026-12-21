@@ -29,7 +29,7 @@ Nothing connects the phone to the agent directly. The agent runs inside the Open
 | Plugin | Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path. |
 | OpenCode server | Runs sessions. Exposes the local API the relay calls and the event stream the outbound task listens to. |
 | Session | One agent conversation. It runs turns; it does not know the phone exists. |
-| MCP server | `ntfy-relay mcp`. One `send_file` tool, spawned per directory by OpenCode, no daemon dependency. |
+| MCP server | `ntfy-relay mcp`. `send_file` always, plus `ask` and `result` only while the web route is active, spawned per directory by OpenCode, no daemon dependency. |
 
 ## Inbound: phone to agent
 

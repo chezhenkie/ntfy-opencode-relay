@@ -351,7 +351,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>The OpenAI API is a model API. It models prompts, tokens, streaming deltas, and tool calls. It has no concept of a job, a device, an ack, an idempotency key, a cursor, a permission, or replayable history.</li>
 <li>Modeling command and control as &quot;tool calls inside a chat loop&quot; turns every operation into a prompt: latency, token cost, nondeterminism, and no retry semantics.</li>
-<li>Compatibility is unbounded past the happy path: partial tool-call JSON, parallel calls, structured outputs, reasoning fields, and <code>/responses</code> versus <code>/chat/completions</code>. A compatibility claim would be a permanent maintenance contract.</li>
+<li>Compatibility is unbounded past the happy path: partial tool-call JSON, parallel calls, structured outputs, reasoning fields, and <code>/responses</code> versus <code>/chat/completions</code>. A compatibility claim would be a permanent maintenance obligation.</li>
 <li>The system needs deterministic verbs and state, not a chat API. Clients that only speak OpenAI request formats are not the target.</li>
 </ul>
 <p>What would reopen the decision: a concrete client that cannot be served otherwise and whose value exceeds the adapter&#39;s cost, or voice tooling that only ships OpenAI-shaped STT/TTS. Until then, none of this is built, and no code may assume it.</p>
@@ -368,7 +368,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>A single large binary with every domain compiled in is rejected: one release cadence, one dependency upgrade, one crash domain, and a permanently large tool list.</li>
 </ul>
 <p>Process cost: an idle stdio MCP server uses a few MB of resident memory and no CPU. The scarce resource is model context, so split by domain and keep each server around 5-15 tools. Enable servers per project through the client config, not globally.</p>
-<p>Naming: the MCP server name is the tool prefix (<code>&lt;server&gt;_&lt;tool&gt;</code>), so server names are short and stable, and tool names are public contract once an agent uses them.</p>
+<p>Naming: the MCP server name is the tool prefix (<code>&lt;server&gt;_&lt;tool&gt;</code>), so server names are short and stable, and a tool name, once an agent uses it, is a public name that must stay stable.</p>
 <h2 id="4-shared-code-without-drift"><span class="num">5</span>4. Shared code without drift</h2>
 <div class="rule"></div>
 <p>Status: agreed.</p>

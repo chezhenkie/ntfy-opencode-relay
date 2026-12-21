@@ -349,7 +349,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>Plugin</td><td>Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path.</td></tr>
 <tr><td>OpenCode server</td><td>Runs sessions. Exposes the local API the relay calls and the event stream the outbound task listens to.</td></tr>
 <tr><td>Session</td><td>One agent conversation. It runs turns; it does not know the phone exists.</td></tr>
-<tr><td>MCP server</td><td><code>ntfy-relay mcp</code>. One <code>send_file</code> tool, spawned per directory by OpenCode, no daemon dependency.</td></tr>
+<tr><td>MCP server</td><td><code>ntfy-relay mcp</code>. <code>send_file</code> always, plus <code>ask</code> and <code>result</code> only while the web route is active, spawned per directory by OpenCode, no daemon dependency.</td></tr>
 </tbody></table>
 <h2 id="inbound-phone-to-agent"><span class="num">3</span>Inbound: phone to agent</h2>
 <div class="rule"></div>

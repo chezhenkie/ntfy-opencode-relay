@@ -54,7 +54,7 @@ Status 2026-11-16: done. The Dockerfile has a fetch stage that downloads the pin
 
 Deferred as code until the managed patch. Process ownership and the reboot start order stay with the external manager. No release item depends on it. Keep the docs from implying the relay owns them.
 
-Status 2026-11-28: the managed install state is implemented and released as 0.6.14. The relay has two install states: standalone under one startup entry, and managed as a direct child of an external manager. In a managed root the manager owns start and stop for the relay and, in the container backend, the container; the relay reports its own state through the status command, lock, state, log and config. The loopback endpoint and the token stay outside that relation. `install --no-autostart` writes `ntfy-relay-managed.json` and `ensure` reports `managed`; no manager definition files are written by this repository. The stop route stays `ntfy-admin stop`; a stop may lose the in-flight push or repeat one after restart, which is accepted. The manager contract lives in its own project.
+Status 2026-11-28: the managed install state is implemented and released as 0.6.14. The relay has two install states: standalone under one startup entry, and managed as a direct child of an external manager. In a managed root the manager owns start and stop for the relay and, in the container backend, the container; the relay reports its own state through the status command, lock, state, log and config. The loopback endpoint and the token stay outside that relation. `install --no-autostart` writes `ntfy-relay-managed.json` and `ensure` reports `managed`; no manager definition files are written by this repository. The stop route stays `ntfy-admin stop`; a stop may lose the in-flight push or repeat one after restart, which is accepted. The manager's spec lives in its own project.
 
 ## 10.7 Foton phone topic
 
@@ -107,7 +107,7 @@ The migration shipped, but some reference sections still describe the deleted No
 
 Not a doc defect: the device-side round for a new phone subscription has no dated record. The host `200`/`403` check at operations 7.2 is the only evidence.
 
-Status 2026-11-25: closed. Section 5 is titled as the outbound contract with the patch text marked historical; section 8 lists the Rust portability rules; section 10 and the phase table carry the 0.6.15 counts; section 13 carries the current risks; section 7 keeps the XDG example as a labelled earlier layout.
+Status 2026-11-25: closed. Section 5 is titled as the outbound behavior with the patch text marked historical; section 8 lists the Rust portability rules; section 10 and the phase table carry the 0.6.15 counts; section 13 carries the current risks; section 7 keeps the XDG example as a labelled earlier layout.
 
 ## 10.15 Control path and user CLI
 

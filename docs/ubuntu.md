@@ -7,12 +7,12 @@ The Linux install is the native relay: one relay daemon, the pinned ntfy binary 
 Download the release archive for the architecture, unpack it, and run the installer from the folder that holds the four binaries:
 
 ```bash
-curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.12/ntfy-relay-0.7.12-x86_64-linux-gnu.tar.gz
-tar xzf ntfy-relay-0.7.12-x86_64-linux-gnu.tar.gz
+curl -fLO https://github.com/chezhenkie/ntfy-opencode-relay/releases/download/v0.7.13/ntfy-relay-0.7.13-x86_64-linux-gnu.tar.gz
+tar xzf ntfy-relay-0.7.13-x86_64-linux-gnu.tar.gz
 ./ntfy-deploy install
 ```
 
-Version 0.7.12 is the latest published download.
+Version 0.7.13 is the latest published download.
 
 The archive holds the four binaries at its root. The installer places them and the pinned ntfy under `~/.local/share/ntfy-relay`, writes `ntfy-relay.json` and `ntfy-auth.json` when absent, places `native/ntfy`, registers the user unit `ntfy-relay-startup.service`, and starts the relay. On a host without a live user manager it writes no unit and prints the skip; start the relay with `ensure`.
 

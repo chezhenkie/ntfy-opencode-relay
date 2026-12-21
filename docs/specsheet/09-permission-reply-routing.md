@@ -4,7 +4,7 @@
 
 - Scope: how `/allow`, `/always`, and `/deny` from the phone select the OpenCode session and permission request they answer.
 - Status: implemented and live-verified on 2026-11-13; the UI-driven ask case passed on 2026-11-18. The local audit holds the matrix.
-- Related: `01-phone-continuation.md` (permission contract), `08-comms-and-mcp.md` (interfaces), `../operations.md` (notification behavior), `../phone-app-user-manual.md` (phone commands), `../open-work.md` item 10.2.
+- Related: `01-phone-continuation.md` (phone permission behavior), `08-comms-and-mcp.md` (interfaces), `../operations.md` (notification behavior), `../phone-app-user-manual.md` (phone commands), `../open-work.md` item 10.2.
 
 ## 1. Problem
 
@@ -160,7 +160,7 @@ Live acceptance, after the 0.9.0 swap:
 
 ## 12. Migration
 
-- Version 0.9.0: daemon behavior and phone contract change.
+- Version 0.9.0: daemon behavior and phone reply routing change.
 - No config change. The registry file is optional; a previous binary ignores it.
 - Docs to update in the same change: this file, `../phone-app-user-manual.md` (reply line and code), `../operations.md` (permission routing, the pin is prompt-only), `../tree.md` (new spec file), `../open-work.md` 10.2 (unblocked only after live acceptance), `CHANGELOG.md`.
 - The 10.2 audit records the defect, the fix version, and the completed live matrix.

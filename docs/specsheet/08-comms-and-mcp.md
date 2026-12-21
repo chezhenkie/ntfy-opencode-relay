@@ -29,7 +29,7 @@ Reasons:
 
 - The OpenAI API is a model API. It models prompts, tokens, streaming deltas, and tool calls. It has no concept of a job, a device, an ack, an idempotency key, a cursor, a permission, or replayable history.
 - Modeling command and control as "tool calls inside a chat loop" turns every operation into a prompt: latency, token cost, nondeterminism, and no retry semantics.
-- Compatibility is unbounded past the happy path: partial tool-call JSON, parallel calls, structured outputs, reasoning fields, and `/responses` versus `/chat/completions`. A compatibility claim would be a permanent maintenance contract.
+- Compatibility is unbounded past the happy path: partial tool-call JSON, parallel calls, structured outputs, reasoning fields, and `/responses` versus `/chat/completions`. A compatibility claim would be a permanent maintenance obligation.
 - The system needs deterministic verbs and state, not a chat API. Clients that only speak OpenAI request formats are not the target.
 
 What would reopen the decision: a concrete client that cannot be served otherwise and whose value exceeds the adapter's cost, or voice tooling that only ships OpenAI-shaped STT/TTS. Until then, none of this is built, and no code may assume it.
@@ -51,7 +51,7 @@ Rules for future domains:
 
 Process cost: an idle stdio MCP server uses a few MB of resident memory and no CPU. The scarce resource is model context, so split by domain and keep each server around 5-15 tools. Enable servers per project through the client config, not globally.
 
-Naming: the MCP server name is the tool prefix (`<server>_<tool>`), so server names are short and stable, and tool names are public contract once an agent uses them.
+Naming: the MCP server name is the tool prefix (`<server>_<tool>`), so server names are short and stable, and a tool name, once an agent uses it, is a public name that must stay stable.
 
 ## 4. Shared code without drift
 

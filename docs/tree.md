@@ -85,8 +85,8 @@ ntfy-opencode-relay\
         src\native.rs                                 native supervisor, wake gate, idle sleep, base-url watcher
         src\edge.rs                                   interface-bound edge listener, follows the record
         src\mcp.rs                                    stdio MCP server: send_file, ask and result tools
-        tests\mcp.rs                                  spawned stdio handshake, tool contract, fake publish
-        tests\main.rs                                 CLI contract: usage text and exit codes
+        tests\mcp.rs                                  spawned stdio handshake, tool behavior, fake publish
+        tests\main.rs                                 CLI behavior: usage text and exit codes
         src\api_client.rs                             rediscovering OpenCode client
         src\sse.rs, discovery.rs                      subscription loop, project map
         src\store.rs, lock.rs, logger.rs, status.rs, status_checks.rs   state writer, lock, rotating log, status rows
