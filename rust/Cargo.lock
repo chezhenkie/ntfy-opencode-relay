@@ -734,6 +734,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ntfy-relay-herdr"
+version = "0.7.13"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "ntfy-relay-inbound"
 version = "0.7.13"
 dependencies = [
