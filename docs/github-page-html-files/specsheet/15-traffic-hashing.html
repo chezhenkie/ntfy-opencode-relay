@@ -426,7 +426,7 @@ Body line two.</code></pre>
 <li>Phone and ntfy traffic, and other local traffic: outbound turn text, files, asks and forms to ntfy; MCP <code>send_file</code> uploads; inbound phone commands, text and attachments downloaded from ntfy; the front/edge byte tunnel; and control routes outside section 3 carry no <code>bodyHash</code>. The shared bridge hashing spec excludes ntfy traffic. Other traffic named in the shared bridge traffic-hashing spec is separate work outside this repository.</li>
 <li>Streaming, keying and carried content hash: no streaming hash path exists on the control endpoint; request JSON is buffered to the route cap and response JSON is serialized once in memory.</li>
 </ul>
-<p>The shared decisions currently record that keying per hop is parked, the stream chunk and trailer format is deferred to the peer inference stream path, and file attachment hashing is deferred in the shared spec.</p>
+<p>The shared decisions currently record that keying per hop is parked as a far goal behind the cross-repository build-out, and that when keying is taken up its scope may be limited to cross-boundary, web, outgoing ntfy and incoming ntfy traffic only; the stream chunk and trailer format is deferred to the peer inference stream path, and file attachment hashing is deferred in the shared spec.</p>
 <p>Outgoing lane answers and prompt-file digests are built above, and incoming digests are required in version 2. One-shot result files the bridge writes are not built. A carried content hash separate from <code>bodyHash</code> has no relay handling and no field name. No separate hasher process, key or persisted digest exists.</p>
   </main>
 </div>

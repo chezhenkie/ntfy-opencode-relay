@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Recorded keying as a far goal in spec 15: it sits behind the cross-repository build-out, and its scope may later be limited to cross-boundary, web, outgoing ntfy and incoming ntfy traffic only. Docs only; no code changed.
 * Build plan for the relay Herdr action and phone forwarding to the bridge lane (board task #94, answering bridge message 93 and bridge tile 128): `HERDR-BUILD-PLAN.md` at the repo root and `docs/herdr-build-plan.md` settle the new `herdr` crate, `POST /v1/herdr` with the version-2 carrier, and phone forwarding into the lane inbox, with build phases for the next session.
   Plan only; no code changed and the route is not built. The bridge board accepted proposals D1-D4 with an output-cap correction (its message 95).
 * Wording sweep: normative docs and their generated HTML now name the spec, the JSON fields and JSON files, the rule, the format, the scope and the behavior directly in place of vague substitute words; the hand-built diagram pages and `docs/index.html` already used those literal names. Released changelog entries below are unchanged. Docs only; no code changed.
