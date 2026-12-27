@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 ntfy-relay-core = { path = "../core" }
 ntfy-relay-control = { path = "../control" }
+ntfy-relay-herdr = { path = "../herdr" }
 ntfy-relay-inbound = { path = "../inbound" }
 ntfy-relay-native = { path = "../native" }
 ntfy-relay-ntfy = { path = "../ntfy" }

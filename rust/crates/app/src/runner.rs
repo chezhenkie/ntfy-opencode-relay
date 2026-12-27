@@ -196,7 +196,9 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
     // The control surface comes up once the lock proves this is the only
     // relay; every later failure drops the endpoint and its runtime file.
     let started = format_timestamp(now_ms());
-    let (_control, mut control_calls) = control_endpoint::start(&root, &logger)?;
+    let herdr: Arc<dyn ntfy_relay_herdr::HerdrExecutor> =
+        Arc::new(ntfy_relay_herdr::Executor::production());
+    let (_control, mut control_calls) = control_endpoint::start(&root, &logger, herdr)?;
 
     let token = match read_token(&config.ntfy.token_file) {
         Some(token) => token,

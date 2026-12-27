@@ -40,6 +40,10 @@ pub enum ErrorCode {
     Unsupported,
     Internal,
     Unauthorized,
+    ExecutorFailed,
+    SpawnFailed,
+    Timeout,
+    OutputTooLarge,
 }
 
 impl ErrorCode {
@@ -52,6 +56,10 @@ impl ErrorCode {
             Self::Unsupported => "unsupported",
             Self::Internal => "internal",
             Self::Unauthorized => "unauthorized",
+            Self::ExecutorFailed => "executor_failed",
+            Self::SpawnFailed => "spawn_failed",
+            Self::Timeout => "timeout",
+            Self::OutputTooLarge => "output_too_large",
         }
     }
 
@@ -63,6 +71,7 @@ impl ErrorCode {
             Self::Unsupported => 501,
             Self::Internal => 500,
             Self::Unauthorized => 401,
+            Self::ExecutorFailed | Self::SpawnFailed | Self::Timeout | Self::OutputTooLarge => 500,
         }
     }
 }
@@ -146,6 +155,19 @@ pub struct ReplyRequest {
 #[derive(Debug, Deserialize)]
 pub struct WakeAckRequest {
     pub id: String,
+}
+
+/// `POST /v1/herdr` body: one executor method name and its args object.
+/// `args` defaults to an empty object when omitted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HerdrRequest {
+    pub method: String,
+    #[serde(default = "empty_herdr_args")]
+    pub args: serde_json::Value,
+}
+
+fn empty_herdr_args() -> serde_json::Value {
+    serde_json::Value::Object(serde_json::Map::new())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,6 +379,15 @@ mod tests {
         assert_eq!(ErrorCode::Covered.status(), 409);
         assert_eq!(ErrorCode::Internal.status(), 500);
         assert_eq!(ErrorCode::Unsupported.status(), 501);
+        for (code, text) in [
+            (ErrorCode::ExecutorFailed, "executor_failed"),
+            (ErrorCode::SpawnFailed, "spawn_failed"),
+            (ErrorCode::Timeout, "timeout"),
+            (ErrorCode::OutputTooLarge, "output_too_large"),
+        ] {
+            assert_eq!(code.status(), 500);
+            assert_eq!(code.as_str(), text);
+        }
     }
 
     #[test]
@@ -493,5 +524,51 @@ mod tests {
             assert!(!is_valid_body_hash(value), "{value}");
             assert!(!verify_body_hash(b"foton bridge", value), "{value}");
         }
+    }
+
+    #[test]
+    fn herdr_request_defaults_args_to_an_empty_object() {
+        let request: HerdrRequest =
+            serde_json::from_str(r#"{"method":"status"}"#).expect("herdr body");
+        assert_eq!(request.method, "status");
+        assert_eq!(request.args, serde_json::json!({}));
+
+        let request: HerdrRequest =
+            serde_json::from_str(r#"{"method":"hc.read","args":{"target":"review","lines":10}}"#)
+                .expect("herdr body");
+        assert_eq!(
+            request.args,
+            serde_json::json!({"target": "review", "lines": 10})
+        );
+
+        let value = serde_json::to_value(&request).expect("json");
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "method": "hc.read",
+                "args": {"target": "review", "lines": 10}
+            })
+        );
+    }
+
+    #[test]
+    fn herdr_request_requires_a_string_method() {
+        for bad in [r#"{"args":{}}"#, r#"{"method":42}"#] {
+            assert!(serde_json::from_str::<HerdrRequest>(bad).is_err(), "{bad}");
+        }
+        let request: HerdrRequest =
+            serde_json::from_str(r#"{"method":"status","args":null}"#).expect("herdr body");
+        assert_eq!(request.method, "status");
+        assert_eq!(request.args, serde_json::Value::Null);
+    }
+
+    #[test]
+    fn error_json_reports_a_herdr_failure() {
+        let (status, body) = error_json(ErrorCode::Timeout, "executor timed out");
+        assert_eq!(status, 500);
+        let value: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(value["ok"], false);
+        assert_eq!(value["error"]["code"], "timeout");
+        assert_eq!(value["error"]["message"], "executor timed out");
     }
 }

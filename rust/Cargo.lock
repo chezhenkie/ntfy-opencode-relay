@@ -677,6 +677,7 @@ dependencies = [
  "futures-util",
  "ntfy-relay-control",
  "ntfy-relay-core",
+ "ntfy-relay-herdr",
  "ntfy-relay-inbound",
  "ntfy-relay-native",
  "ntfy-relay-ntfy",

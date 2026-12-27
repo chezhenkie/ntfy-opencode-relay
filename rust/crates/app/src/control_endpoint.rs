@@ -15,12 +15,13 @@ use ntfy_relay_control::policy::{self, PolicyError};
 use ntfy_relay_control::runtime::{new_token, ControlFile};
 use ntfy_relay_control::server::{Handler, Request, Response, Server};
 use ntfy_relay_control::types::{
-    compute_body_hash, is_valid_body_hash, verify_body_hash, BridgeEnvelope, ErrorCode, Mode,
-    ModePlanData, ModeRequest, PathRequest, PromptRequest, ReplyRequest, TopicsData,
-    WakeAckRequest, WakeData,
+    compute_body_hash, is_valid_body_hash, verify_body_hash, BridgeEnvelope, ErrorCode,
+    HerdrRequest, Mode, ModePlanData, ModeRequest, PathRequest, PromptRequest, ReplyRequest,
+    TopicsData, WakeAckRequest, WakeData,
 };
 use ntfy_relay_core::adapter::PermissionDecision;
 use ntfy_relay_core::config::Config;
+use ntfy_relay_herdr::{HerdrError, HerdrExecutor, MAX_ANSWER_BYTES};
 use tokio::sync::mpsc as call_channel;
 
 use crate::discovery::ProjectMap;
@@ -89,6 +90,8 @@ pub enum ControlCall {
 pub struct AppHandler {
     calls: call_channel::Sender<ControlCall>,
     deploy: PathBuf,
+    herdr: Arc<dyn HerdrExecutor>,
+    logger: Logger,
 }
 
 impl AppHandler {
@@ -294,6 +297,44 @@ impl AppHandler {
         let id = request.id.trim().to_string();
         self.ask(move |reply| ControlCall::BridgeAck { id, reply })
     }
+
+    fn herdr(&self, body: &[u8]) -> Response {
+        let response = match serde_json::from_slice::<HerdrRequest>(body) {
+            Ok(request) => match self.herdr.execute(&request.method, &request.args) {
+                Ok(data) => {
+                    let mut inner = Response::ok(data);
+                    let wrapped = wrap_body_hash(inner.clone());
+                    if wrapped.body.len() > MAX_ANSWER_BYTES {
+                        inner =
+                            Response::error(ErrorCode::OutputTooLarge, "executor answer too large");
+                    }
+                    inner
+                }
+                Err(error) => {
+                    let code = match &error {
+                        HerdrError::InvalidMethod
+                        | HerdrError::UnknownMethod
+                        | HerdrError::InvalidArgs => ErrorCode::Invalid,
+                        HerdrError::ExecutionFailed(_) => ErrorCode::ExecutorFailed,
+                        HerdrError::SpawnFailed(_) => ErrorCode::SpawnFailed,
+                        HerdrError::Timeout => ErrorCode::Timeout,
+                        HerdrError::OutputTooLarge => ErrorCode::OutputTooLarge,
+                    };
+                    Response::error(code, error.message())
+                }
+            },
+            Err(_) => Response::error(
+                ErrorCode::Invalid,
+                "body must be {\"method\":\"<method>\",\"args\":{}}",
+            ),
+        };
+        self.logger.info(&format!(
+            "herdr http={} bytes={}",
+            response.status,
+            response.body.len()
+        ));
+        response
+    }
 }
 
 /// The reply decisions the control line accepts: the OpenCode labels, plus
@@ -335,21 +376,29 @@ struct CarrierProbe {
 }
 
 /// POST routes that accept the request carrier and answer with the response
-/// carrier: the four control actions the bridge client sends.
-const CARRIER_POST_ROUTES: [&str; 4] =
-    ["/v1/prompt", "/v1/reply", "/v1/wake/ack", "/v1/bridge/ack"];
+/// carrier: the four control actions the bridge client sends plus the herdr
+/// executor.
+const CARRIER_POST_ROUTES: [&str; 5] = [
+    "/v1/prompt",
+    "/v1/reply",
+    "/v1/wake/ack",
+    "/v1/bridge/ack",
+    "/v1/herdr",
+];
 
 /// GET routes whose answer carries the response carrier.
 const CARRIER_GET_ROUTES: [&str; 3] = ["/v1/sessions", "/v1/stats", "/v1/wake"];
 
 /// POST routes whose answer carries the response carrier: the control
-/// actions above plus the two bridge-lane deliveries. Lane requests keep
-/// their own carrier parsing, which requires the wrapper in version 2.
-const RESPONSE_CARRIER_POST_ROUTES: [&str; 6] = [
+/// actions above, the two bridge-lane deliveries, and the herdr executor.
+/// Lane requests keep their own carrier parsing, which requires the wrapper
+/// in version 2.
+const RESPONSE_CARRIER_POST_ROUTES: [&str; 7] = [
     "/v1/prompt",
     "/v1/reply",
     "/v1/wake/ack",
     "/v1/bridge/ack",
+    "/v1/herdr",
     "/v1/bridge",
     "/v1/bridge/reply",
 ];
@@ -523,6 +572,7 @@ impl Handler for AppHandler {
                 | "/v1/bridge/inbox"
                 | "/v1/bridge/ack"
                 | "/v1/bridge/reply"
+                | "/v1/herdr"
         );
         if !known {
             return Response::error(ErrorCode::NotFound, "unknown path");
@@ -555,6 +605,7 @@ impl Handler for AppHandler {
             ("GET", "/v1/bridge/inbox") => self.ask(ControlCall::BridgeInbox),
             ("POST", "/v1/bridge/ack") => self.bridge_ack(&body),
             ("POST", "/v1/bridge/reply") => self.bridge_queue(&body),
+            ("POST", "/v1/herdr") => self.herdr(&body),
             _ => Response::fail(405, ErrorCode::Invalid, "method not allowed"),
         };
         if response_carrier_route(method, path) {
@@ -809,6 +860,7 @@ pub struct Endpoint {
 pub fn start(
     root: &Path,
     logger: &Logger,
+    herdr: Arc<dyn HerdrExecutor>,
 ) -> Result<(Endpoint, call_channel::Receiver<ControlCall>), String> {
     let token = new_token();
     let (calls_tx, calls) = call_channel::channel(8);
@@ -816,6 +868,8 @@ pub fn start(
     let handler = Arc::new(AppHandler {
         calls: calls_tx,
         deploy,
+        herdr,
+        logger: logger.clone(),
     });
     let mut server = Server::start(token.clone(), handler)
         .map_err(|error| format!("control: cannot bind 127.0.0.1: {error}"))?;
@@ -879,6 +933,7 @@ impl Drop for Endpoint {
 mod tests {
     use super::*;
     use ntfy_relay_core::test_support::Scratch;
+    use ntfy_relay_herdr::{Executor, FakeRunner, ProgramOutput};
     use serde_json::{json, Value};
     use std::fs;
 
@@ -886,10 +941,16 @@ mod tests {
         Scratch::new(&format!("app-control-{tag}"))
     }
 
+    fn quiet_herdr() -> Arc<dyn HerdrExecutor> {
+        Arc::new(Executor::new(FakeRunner::new(Vec::new())))
+    }
+
     fn plain() -> AppHandler {
         AppHandler {
             calls: call_channel::channel(1).0,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr: quiet_herdr(),
+            logger: quiet_logger(),
         }
     }
 
@@ -898,10 +959,29 @@ mod tests {
         format!(r#"{{"bodyHash":"{hash}","body":{body}}}"#)
     }
 
+    /// Checks one response wrapper against its exact inner bytes and returns
+    /// the parsed inner body.
+    fn verified_inner(response: &Response) -> Value {
+        let value: Value = serde_json::from_str(&response.body).expect("wrapper json");
+        let hash = value["bodyHash"].as_str().expect("wrapper hash");
+        assert!(is_valid_body_hash(hash), "{}", response.body);
+        let start = response.body.find(",\"body\":").expect("wrapper body") + ",\"body\":".len();
+        let inner = &response.body[start..response.body.len() - 1];
+        assert_eq!(
+            compute_body_hash(inner.as_bytes()),
+            hash,
+            "{}",
+            response.body
+        );
+        serde_json::from_str(inner).expect("inner json")
+    }
+
     async fn run(handler: &AppHandler, method: &str, path: &str, body: &[u8]) -> Response {
         let handler = AppHandler {
             calls: handler.calls.clone(),
             deploy: handler.deploy.clone(),
+            herdr: handler.herdr.clone(),
+            logger: handler.logger.clone(),
         };
         let method = method.to_string();
         let path = path.to_string();
@@ -927,6 +1007,8 @@ mod tests {
         let handler = AppHandler {
             calls: tx,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr: quiet_herdr(),
+            logger: quiet_logger(),
         };
         let response = run(&handler, "GET", "/v1/topics", b"").await;
         assert_eq!(response.status, 200);
@@ -1040,7 +1122,7 @@ mod tests {
     fn an_unwritable_runtime_file_fails_the_start() {
         let root = temp("runtime-fail");
         fs::create_dir_all(ControlFile::path(&root)).unwrap();
-        let result = start(&root, &quiet_logger());
+        let result = start(&root, &quiet_logger(), quiet_herdr());
         let error = match result {
             Ok(_) => panic!("start succeeded without a runtime file"),
             Err(error) => error,
@@ -1169,6 +1251,8 @@ mod tests {
         let handler = AppHandler {
             calls: tx,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr: quiet_herdr(),
+            logger: quiet_logger(),
         };
         let response = run(
             &handler,
@@ -1438,6 +1522,7 @@ mod tests {
             ("POST", "/v1/reply"),
             ("POST", "/v1/wake/ack"),
             ("POST", "/v1/bridge/ack"),
+            ("POST", "/v1/herdr"),
             ("GET", "/v1/sessions"),
             ("GET", "/v1/stats"),
             ("GET", "/v1/wake"),
@@ -1457,6 +1542,7 @@ mod tests {
             ("GET", "/v1/topics"),
             ("POST", "/v1/topics/add"),
             ("GET", "/v1/prompt"),
+            ("GET", "/v1/herdr"),
             ("POST", "/v1/sessions"),
             ("GET", "/v1/bridge"),
         ] {
@@ -1485,6 +1571,8 @@ mod tests {
         let handler = AppHandler {
             calls: tx,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr: quiet_herdr(),
+            logger: quiet_logger(),
         };
         let inner = r#"{"id":"wake-1"}"#;
         let hash = compute_body_hash(inner.as_bytes());
@@ -1577,6 +1665,8 @@ mod tests {
         let handler = AppHandler {
             calls: tx,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr: quiet_herdr(),
+            logger: quiet_logger(),
         };
         let delivered = run(
             &handler,
@@ -1634,13 +1724,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bare_json_is_refused_on_all_six_carrier_post_routes() {
+    async fn bare_json_is_refused_on_all_seven_carrier_post_routes() {
         let handler = plain();
         for path in [
             "/v1/prompt",
             "/v1/reply",
             "/v1/wake/ack",
             "/v1/bridge/ack",
+            "/v1/herdr",
             "/v1/bridge",
             "/v1/bridge/reply",
         ] {
@@ -1686,6 +1777,8 @@ mod tests {
         let handler = AppHandler {
             calls: tx,
             deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr: quiet_herdr(),
+            logger: quiet_logger(),
         };
         let prompt = |files: Value| {
             let inner = json!({"project": "proj-a", "text": "", "files": files}).to_string();
@@ -1754,5 +1847,293 @@ mod tests {
         .await;
         assert_eq!(refused.status, 400, "{}", refused.body);
         assert!(refused.body.contains("file not found"), "{}", refused.body);
+    }
+
+    #[tokio::test]
+    async fn wrong_and_malformed_hashes_are_refused_on_herdr() {
+        let exec = Arc::new(Executor::new(FakeRunner::new(vec![])));
+        let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+        let handler = AppHandler {
+            calls: call_channel::channel(1).0,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr,
+            logger: quiet_logger(),
+        };
+        let inner = r#"{"method":"status","args":{}}"#;
+        let wrong = format!(
+            "{{\"bodyHash\":\"blake3:{}\",\"body\":{inner}}}",
+            "0".repeat(64)
+        );
+        let response = run(&handler, "POST", "/v1/herdr", wrong.as_bytes()).await;
+        assert_eq!(response.status, 400, "{}", response.body);
+        let body = verified_inner(&response);
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["message"], "bodyHash mismatch");
+
+        let hash = compute_body_hash(inner.as_bytes());
+        let malformed = format!(r#"{{"bodyHash":"{hash}x","body":{inner}}}"#);
+        let response = run(&handler, "POST", "/v1/herdr", malformed.as_bytes()).await;
+        assert_eq!(response.status, 400, "{}", response.body);
+        let body = verified_inner(&response);
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(
+            body["error"]["message"],
+            "bodyHash must be blake3: plus 64 lowercase hex characters"
+        );
+        assert_eq!(exec.runner().call_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn unknown_herdr_methods_are_refused_with_no_spawn() {
+        let exec = Arc::new(Executor::new(FakeRunner::new(vec![])));
+        let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+        let handler = AppHandler {
+            calls: call_channel::channel(1).0,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr,
+            logger: quiet_logger(),
+        };
+        for inner in [
+            r#"{"method":"hc.bogus","args":{}}"#,
+            r#"{"method":"banana","args":{}}"#,
+        ] {
+            let response = run(&handler, "POST", "/v1/herdr", wrapped(inner).as_bytes()).await;
+            assert_eq!(response.status, 400, "{inner}: {}", response.body);
+            let body = verified_inner(&response);
+            assert_eq!(body["ok"], false);
+            assert_eq!(body["error"]["code"], "invalid");
+            assert_eq!(body["error"]["message"], "unknown method");
+        }
+        assert_eq!(exec.runner().call_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn invalid_herdr_methods_and_args_are_refused_with_no_spawn() {
+        let exec = Arc::new(Executor::new(FakeRunner::new(vec![])));
+        let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+        let handler = AppHandler {
+            calls: call_channel::channel(1).0,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr,
+            logger: quiet_logger(),
+        };
+        let long = "a".repeat(65);
+        for inner in [
+            json!({"method": "", "args": {}}).to_string(),
+            json!({"method": long, "args": {}}).to_string(),
+            json!({"method": "status\u{0000}", "args": {}}).to_string(),
+        ] {
+            let response = run(&handler, "POST", "/v1/herdr", wrapped(&inner).as_bytes()).await;
+            assert_eq!(response.status, 400, "{inner}: {}", response.body);
+            let body = verified_inner(&response);
+            assert_eq!(body["error"]["code"], "invalid");
+            assert_eq!(body["error"]["message"], "invalid method");
+        }
+        let response = run(
+            &handler,
+            "POST",
+            "/v1/herdr",
+            wrapped(r#"{"method":"status","args":[]}"#).as_bytes(),
+        )
+        .await;
+        assert_eq!(response.status, 400, "{}", response.body);
+        let body = verified_inner(&response);
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["message"], "invalid args");
+
+        let response = run(&handler, "POST", "/v1/herdr", wrapped("{}").as_bytes()).await;
+        assert_eq!(response.status, 400, "{}", response.body);
+        let body = verified_inner(&response);
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(
+            body["error"]["message"],
+            "body must be {\"method\":\"<method>\",\"args\":{}}"
+        );
+        assert_eq!(exec.runner().call_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_herdr_call_runs_the_executor_and_wraps_the_verified_answer() {
+        let exec = Arc::new(Executor::new(FakeRunner::new(vec![Ok(ProgramOutput::ok(
+            "{\"ready\":true}",
+        ))])));
+        let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+        let handler = AppHandler {
+            calls: call_channel::channel(1).0,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr,
+            logger: quiet_logger(),
+        };
+        let response = run(
+            &handler,
+            "POST",
+            "/v1/herdr",
+            wrapped(r#"{"method":"status","args":{}}"#).as_bytes(),
+        )
+        .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        let body = verified_inner(&response);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["data"], json!({"ready": true}));
+        assert_eq!(
+            exec.runner().calls(),
+            vec![("herdr-app".to_string(), vec!["status".to_string()])]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_herdr_execution_is_wrapped_as_executor_failed() {
+        let exec = Arc::new(Executor::new(FakeRunner::new(vec![Ok(
+            ProgramOutput::failed("", "boom"),
+        )])));
+        let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+        let handler = AppHandler {
+            calls: call_channel::channel(1).0,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr,
+            logger: quiet_logger(),
+        };
+        let response = run(
+            &handler,
+            "POST",
+            "/v1/herdr",
+            wrapped(r#"{"method":"status","args":{}}"#).as_bytes(),
+        )
+        .await;
+        assert_eq!(response.status, 500, "{}", response.body);
+        let body = verified_inner(&response);
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "executor_failed");
+        assert_eq!(body["error"]["message"], "boom");
+        assert_eq!(exec.runner().call_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn typed_herdr_errors_are_wrapped_with_their_codes() {
+        for (queued, code, message) in [
+            (Err(HerdrError::Timeout), "timeout", "executor timed out"),
+            (
+                Err(HerdrError::SpawnFailed("missing hc".to_string())),
+                "spawn_failed",
+                "missing hc",
+            ),
+            (
+                Err(HerdrError::OutputTooLarge),
+                "output_too_large",
+                "executor output too large",
+            ),
+        ] {
+            let exec = Arc::new(Executor::new(FakeRunner::new(vec![queued])));
+            let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+            let handler = AppHandler {
+                calls: call_channel::channel(1).0,
+                deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+                herdr,
+                logger: quiet_logger(),
+            };
+            let response = run(
+                &handler,
+                "POST",
+                "/v1/herdr",
+                wrapped(r#"{"method":"status","args":{}}"#).as_bytes(),
+            )
+            .await;
+            assert_eq!(response.status, 500, "{code}: {}", response.body);
+            let body = verified_inner(&response);
+            assert_eq!(body["ok"], false);
+            assert_eq!(body["error"]["code"], code);
+            assert_eq!(body["error"]["message"], message);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_oversized_herdr_answer_is_refused() {
+        let stdout = json!({"text": "a".repeat(600 * 1024)}).to_string();
+        let exec = Arc::new(Executor::new(FakeRunner::new(vec![Ok(ProgramOutput::ok(
+            stdout,
+        ))])));
+        let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+        let handler = AppHandler {
+            calls: call_channel::channel(1).0,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr,
+            logger: quiet_logger(),
+        };
+        let response = run(
+            &handler,
+            "POST",
+            "/v1/herdr",
+            wrapped(r#"{"method":"status","args":{}}"#).as_bytes(),
+        )
+        .await;
+        assert_eq!(response.status, 500, "{}", response.body);
+        let body = verified_inner(&response);
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "output_too_large");
+        assert_eq!(body["error"]["message"], "executor answer too large");
+    }
+
+    #[tokio::test]
+    async fn get_on_herdr_is_405() {
+        let handler = plain();
+        let response = run(&handler, "GET", "/v1/herdr", b"").await;
+        assert_eq!(response.status, 405, "{}", response.body);
+        let body: Value = serde_json::from_str(&response.body).expect("json");
+        assert_eq!(body["ok"], false);
+        assert_eq!(body["error"]["code"], "invalid");
+    }
+
+    #[tokio::test]
+    async fn herdr_logs_counts_only_without_method_args_or_output() {
+        let dir = temp("herdr-log");
+        let file = dir.join("relay.log");
+        let logger = Logger::new(
+            Some(file.clone()),
+            ntfy_relay_core::config::LogLevel::Info,
+            false,
+            64 * 1024,
+        );
+        logger.init().unwrap();
+        let exec = Arc::new(Executor::new(FakeRunner::new(vec![
+            Ok(ProgramOutput::ok("{\"text\":\"UNIQUE-RESULT-TOKEN\"}")),
+            Ok(ProgramOutput::failed("", "UNIQUE-ERROR-TOKEN")),
+        ])));
+        let herdr: Arc<dyn HerdrExecutor> = exec.clone();
+        let handler = AppHandler {
+            calls: call_channel::channel(1).0,
+            deploy: PathBuf::from("/install/ntfy-deploy.exe"),
+            herdr,
+            logger: logger.clone(),
+        };
+        let request = json!({
+            "method": "pane.split",
+            "args": {"direction": "UNIQUE-ARGS-TOKEN"},
+        })
+        .to_string();
+        let success = run(&handler, "POST", "/v1/herdr", wrapped(&request).as_bytes()).await;
+        assert_eq!(success.status, 200, "{}", success.body);
+        let failure = run(
+            &handler,
+            "POST",
+            "/v1/herdr",
+            wrapped(r#"{"method":"status","args":{}}"#).as_bytes(),
+        )
+        .await;
+        assert_eq!(failure.status, 500, "{}", failure.body);
+
+        logger.flush();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("herdr http=200 bytes="), "{text}");
+        assert!(text.contains("herdr http=500 bytes="), "{text}");
+        for secret in [
+            "pane.split",
+            "UNIQUE-ARGS-TOKEN",
+            "UNIQUE-RESULT-TOKEN",
+            "UNIQUE-ERROR-TOKEN",
+        ] {
+            assert!(!text.contains(secret), "log leaked {secret}: {text}");
+        }
     }
 }
