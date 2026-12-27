@@ -3,6 +3,15 @@ use serde_json::{json, Value};
 use crate::error::{clip_error_text, HerdrError};
 use crate::runner::Runner;
 
+/// Runs one method against the installed programs.
+///
+/// `status`, `ls`, and the `hc.*` methods are enumerated adapters. Any
+/// other method must be a dotted window command name (segments of a
+/// letter followed by letters, digits, `_` or `-`); it runs as
+/// `herdr-app do <method>` with the args object as one JSON argument,
+/// so newly exposed window commands join the surface without a code
+/// change. Malformed or unknown shapes are refused before any program
+/// starts.
 pub fn execute<R: Runner>(runner: &R, method: &str, args: &Value) -> Result<Value, HerdrError> {
     validate_method(method)?;
     let map = match args {
@@ -203,6 +212,14 @@ mod tests {
     }
 
     #[test]
+    fn ls_with_non_empty_args_is_invalid_args_and_makes_no_calls() {
+        let runner = unused_runner();
+        let result = execute(&runner, "ls", &json!({"all": true}));
+        assert!(matches!(result, Err(HerdrError::InvalidArgs)));
+        assert_no_calls(&runner);
+    }
+
+    #[test]
     fn hc_ls_flags() {
         let runner = ok_runner(r#"[]"#);
         execute(&runner, "hc.ls", &json!({})).unwrap();
@@ -303,6 +320,20 @@ mod tests {
                 &json!({"target": "review", "lines": lines}),
             );
             assert!(matches!(result, Err(HerdrError::InvalidArgs)));
+            assert_no_calls(&runner);
+        }
+    }
+
+    #[test]
+    fn hc_read_rejects_missing_target_and_unknown_keys() {
+        for args in [
+            json!({}),
+            json!({"lines": 10}),
+            json!({"target": "review", "bogus": true}),
+        ] {
+            let runner = unused_runner();
+            let result = execute(&runner, "hc.read", &args);
+            assert!(matches!(result, Err(HerdrError::InvalidArgs)), "{args}");
             assert_no_calls(&runner);
         }
     }

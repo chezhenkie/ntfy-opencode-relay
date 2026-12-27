@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::io::Read;
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -12,6 +12,13 @@ use std::time::{Duration, Instant};
 use crate::error::{clip_error_text, HerdrError, MAX_OUTPUT_BYTES};
 
 const POLL: Duration = Duration::from_millis(5);
+
+/// How long the readers may take to reach EOF after the child has exited
+/// or been killed before they are detached instead of joined forever. A
+/// descendant that inherited the pipes can hold them open past the
+/// child's death; the direct child closing its ends gives EOF at once,
+/// so this grace is only burned in that case.
+const JOIN_GRACE: Duration = Duration::from_secs(2);
 
 pub trait Runner: Send + Sync {
     fn run(&self, program: &str, args: &[String]) -> Result<ProgramOutput, HerdrError>;
@@ -67,11 +74,31 @@ impl Default for CommandRunner {
     }
 }
 
-/// Reads one piped stream to EOF on its own thread, keeping the first
-/// `max_output_bytes` and draining the rest so the child never blocks on a
-/// full pipe. Overflow only sets the flag; the poll loop kills the child.
+/// Reserves `want` bytes of the combined retained-output budget and
+/// returns how many bytes were granted (fewer than `want` at the cap).
+fn reserve_budget(retained: &AtomicUsize, cap: usize, want: usize) -> usize {
+    loop {
+        let current = retained.load(Ordering::SeqCst);
+        if current >= cap {
+            return 0;
+        }
+        let take = want.min(cap - current);
+        if retained
+            .compare_exchange(current, current + take, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            return take;
+        }
+    }
+}
+
+/// Reads one piped stream to EOF on its own thread, retaining bytes
+/// against the shared combined budget and draining the rest so the
+/// child never blocks on a full pipe. Overflow only sets the flag; the
+/// poll loop kills the child.
 fn spawn_reader<R>(
     reader: R,
+    retained: Arc<AtomicUsize>,
     max_output_bytes: usize,
     overflow: Arc<AtomicBool>,
 ) -> JoinHandle<Vec<u8>>
@@ -86,14 +113,11 @@ where
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(read) => {
-                    let chunk = &buffer[..read];
-                    if kept.len() < max_output_bytes {
-                        let take = (max_output_bytes - kept.len()).min(read);
-                        kept.extend_from_slice(&chunk[..take]);
-                        if take < read {
-                            overflow.store(true, Ordering::SeqCst);
-                        }
-                    } else {
+                    let take = reserve_budget(&retained, max_output_bytes, read);
+                    if take > 0 {
+                        kept.extend_from_slice(&buffer[..take]);
+                    }
+                    if take < read {
                         overflow.store(true, Ordering::SeqCst);
                     }
                 }
@@ -102,6 +126,22 @@ where
         }
         kept
     })
+}
+
+/// Joins a reader thread, waiting at most `grace` for it to finish.
+/// Returns `None` when the grace expires; dropping the handle then
+/// detaches the thread, which ends when its pipe finally reaches EOF.
+fn join_reader(handle: JoinHandle<Vec<u8>>, grace: Duration) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + grace;
+    loop {
+        if handle.is_finished() {
+            return handle.join().ok();
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(POLL);
+    }
 }
 
 impl Runner for CommandRunner {
@@ -121,13 +161,24 @@ impl Runner for CommandRunner {
             .spawn()
             .map_err(|error| HerdrError::SpawnFailed(clip_error_text(&error.to_string())))?;
 
+        let retained = Arc::new(AtomicUsize::new(0));
         let overflow = Arc::new(AtomicBool::new(false));
         let stdout_handle = match child.stdout.take() {
-            Some(stdout) => spawn_reader(stdout, self.max_output_bytes, overflow.clone()),
+            Some(stdout) => spawn_reader(
+                stdout,
+                retained.clone(),
+                self.max_output_bytes,
+                overflow.clone(),
+            ),
             None => thread::spawn(Vec::new),
         };
         let stderr_handle = match child.stderr.take() {
-            Some(stderr) => spawn_reader(stderr, self.max_output_bytes, overflow.clone()),
+            Some(stderr) => spawn_reader(
+                stderr,
+                retained.clone(),
+                self.max_output_bytes,
+                overflow.clone(),
+            ),
             None => thread::spawn(Vec::new),
         };
 
@@ -152,18 +203,27 @@ impl Runner for CommandRunner {
             }
         };
 
-        // One cleanup path: failure kills and reaps, then both readers join.
-        // A child that exited on its own is already reaped by `try_wait`.
+        // One cleanup path: failure kills and reaps, then both readers
+        // join within the grace period. A child that exited on its own
+        // is already reaped by `try_wait`.
         if outcome.is_err() {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let stdout = stdout_handle.join().unwrap_or_default();
-        let stderr = stderr_handle.join().unwrap_or_default();
+        let stdout_joined = join_reader(stdout_handle, JOIN_GRACE);
+        let stderr_joined = join_reader(stderr_handle, JOIN_GRACE);
+        let detached = stdout_joined.is_none() || stderr_joined.is_none();
+        let stdout = stdout_joined.unwrap_or_default();
+        let stderr = stderr_joined.unwrap_or_default();
 
         let status = outcome?;
         if overflow.load(Ordering::SeqCst) {
             return Err(HerdrError::OutputTooLarge);
+        }
+        if detached {
+            return Err(HerdrError::ExecutionFailed(clip_error_text(
+                "executor output did not complete",
+            )));
         }
         Ok(ProgramOutput {
             success: status.success(),
@@ -173,39 +233,45 @@ impl Runner for CommandRunner {
     }
 }
 
+struct FakeState {
+    queue: VecDeque<Result<ProgramOutput, HerdrError>>,
+    calls: Vec<(String, Vec<String>)>,
+}
+
 pub struct FakeRunner {
-    queue: Mutex<VecDeque<Result<ProgramOutput, HerdrError>>>,
-    calls: Mutex<Vec<(String, Vec<String>)>>,
+    state: Mutex<FakeState>,
 }
 
 impl FakeRunner {
     pub fn new(responses: Vec<Result<ProgramOutput, HerdrError>>) -> Self {
         Self {
-            queue: Mutex::new(responses.into_iter().collect()),
-            calls: Mutex::new(Vec::new()),
+            state: Mutex::new(FakeState {
+                queue: responses.into_iter().collect(),
+                calls: Vec::new(),
+            }),
         }
     }
 
     pub fn push(&self, response: Result<ProgramOutput, HerdrError>) {
-        self.queue.lock().unwrap().push_back(response);
+        self.state.lock().unwrap().queue.push_back(response);
     }
 
     pub fn calls(&self) -> Vec<(String, Vec<String>)> {
-        self.calls.lock().unwrap().clone()
+        self.state.lock().unwrap().calls.clone()
     }
 
     pub fn call_count(&self) -> usize {
-        self.calls.lock().unwrap().len()
+        self.state.lock().unwrap().calls.len()
     }
 }
 
 impl Runner for FakeRunner {
     fn run(&self, program: &str, args: &[String]) -> Result<ProgramOutput, HerdrError> {
-        self.calls
-            .lock()
-            .unwrap()
-            .push((program.to_string(), args.to_vec()));
-        self.queue.lock().unwrap().pop_front().unwrap_or_else(|| {
+        // Record and pop under one lock so concurrent calls cannot
+        // misattribute queued responses to the wrong caller.
+        let mut state = self.state.lock().unwrap();
+        state.calls.push((program.to_string(), args.to_vec()));
+        state.queue.pop_front().unwrap_or_else(|| {
             Err(HerdrError::ExecutionFailed(
                 "fake runner: no programmed response".into(),
             ))
@@ -256,7 +322,7 @@ mod tests {
         assert_eq!(
             fake.run("prog", &["arg".to_string()]),
             Err(HerdrError::ExecutionFailed(
-                "fake runner: no programmed response".into()
+                "fake runner: no programmed response".into(),
             ))
         );
         assert_eq!(
@@ -272,6 +338,76 @@ mod tests {
         assert!(
             matches!(result, Err(HerdrError::SpawnFailed(_))),
             "{result:?}"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn command_runner_runs_a_child_to_success() {
+        let runner = CommandRunner::with_defaults();
+        let output = runner
+            .run("sh", &["-c".to_string(), "printf hello".to_string()])
+            .unwrap();
+        assert!(output.success);
+        assert_eq!(output.stdout, b"hello");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn command_runner_times_out_and_kills_the_child() {
+        let runner = CommandRunner::new(Duration::from_millis(200), MAX_OUTPUT_BYTES);
+        let started = Instant::now();
+        let result = runner.run("sh", &["-c".to_string(), "sleep 30".to_string()]);
+        assert!(matches!(result, Err(HerdrError::Timeout)), "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "timeout return took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn command_runner_caps_combined_output_across_streams() {
+        // 800 bytes on each stream exceeds the 1024-byte combined cap
+        // even though neither stream reaches it alone.
+        let runner = CommandRunner::new(Duration::from_secs(10), 1024);
+        let result = runner.run(
+            "sh",
+            &[
+                "-c".to_string(),
+                "head -c 800 /dev/zero; head -c 800 /dev/zero >&2".to_string(),
+            ],
+        );
+        assert!(
+            matches!(result, Err(HerdrError::OutputTooLarge)),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn command_runner_returns_when_a_descendant_holds_the_pipe() {
+        // The background subshell inherits stdout and outlives the
+        // exiting child; the bounded join must detach instead of
+        // hanging past the grace period.
+        let runner = CommandRunner::with_defaults();
+        let started = Instant::now();
+        let result = runner.run(
+            "sh",
+            &[
+                "-c".to_string(),
+                "(sleep 10; printf late) & printf now; exit 0".to_string(),
+            ],
+        );
+        assert!(
+            matches!(result, Err(HerdrError::ExecutionFailed(_))),
+            "{result:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "bounded return took {:?}",
+            started.elapsed()
         );
     }
 }
