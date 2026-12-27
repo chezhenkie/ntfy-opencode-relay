@@ -42,6 +42,7 @@ Proposal: the `method` string names one executor operation.
 A method with no `hc.` prefix is a Herdr window command, run as `herdr-app do <method>` with the args object passed as one JSON argument.
 A method starting with `hc.` is a herdr-core operation, dispatched by a hand-written adapter per subcommand.
 Unknown methods are refused `400 invalid` before any program starts.
+Method validation mirrors the bridge: non-empty, at most 64 characters, and no control characters.
 The dispatch table in the new crate is the method surface.
 A method joins the surface only with its adapter and tests, which is the fill-as-you-go rule.
 
@@ -86,7 +87,9 @@ Entries and registry records share lane semantics: both live in memory only and 
 ### D5. Limits
 
 Request body keeps the default control-route cap of 16 KiB.
-Program output is captured in memory up to 1 MiB, and larger output is a typed refusal rather than a truncation the caller cannot see.
+Program output is captured in memory up to 256 KiB raw.
+The serialized answer, data plus wrapper, must also stay under a 512 KiB limit checked before sending, because the bridge relay client refuses any relay answer over 1 MiB in total.
+Larger output or an oversized serialized answer is a typed refusal rather than a truncation the caller cannot see.
 Each executor call times out at 10 seconds by default.
 A timeout kills the child and waits for it, then answers a typed error.
 Long-running waits such as `hc wait` are not in the first method set.
@@ -208,6 +211,8 @@ A relay restart between forward and answer loses the phone return path, and the 
 That matches the executor-only request, and the token is the boundary.
 Per-method adapters for `hc` keep its positional and flag forms explicit instead of inventing a generic argv mapping.
 - Relay log discipline is unchanged: ids, counts, and byte sizes only, with no method, args, topic, or result content.
+- The D4 phone return is the one exception to lane statements that the relay never delivers to a topic or the phone.
+The bridge records the same exception in its spec 10 Herdr machinery subsection, and spec 12 records it during Phase 4.
 
 ## 9. Out of scope
 
