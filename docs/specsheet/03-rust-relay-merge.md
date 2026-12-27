@@ -49,7 +49,7 @@ The OpenAPI description is marked experimental, and it gives no stability guaran
 
 ## 4. Target structure
 
-The target structure is one Cargo workspace, one binary, and two tasks. That was the merge-era target; the shipped workspace has 12 crates (core, inbound, ntfy, opencode, outbound, control, native, web, app, deploy, auth, admin) and four binaries.
+The target structure is one Cargo workspace, one binary, and two tasks. That was the merge-era target; the shipped workspace has 13 crates (core, inbound, ntfy, opencode, outbound, control, native, web, herdr, app, deploy, auth, admin) and four binaries.
 
 ```
 rust/

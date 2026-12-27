@@ -47,6 +47,12 @@ ntfy-opencode-relay\
         Cargo.toml
         src\                                          api client, event types, SessionApi and PermissionApi impl
         tests\fixtures\                               captured project, session, event, question form, and message data
+      herdr\
+        Cargo.toml
+        src\lib.rs                                    crate root, HerdrExecutor trait, Executor
+        src\dispatch.rs                               method table and validation
+        src\runner.rs                                 runner seam, capped production runner, fake runner
+        src\error.rs                                  typed codes, clip, limits
       outbound\
         Cargo.toml
         src\lib.rs                                      crate root
@@ -202,13 +208,14 @@ ntfy-opencode-relay\
 
 ## 9.1 Crate boundaries
 
-The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: `inbound`, `opencode`, and `ntfy` depend on `core`; `native` is standalone; `app` depends on all of them. Only `app` and `outbound` name a concrete harness; `outbound` is the documented exception noted below.
+The workspace separates the harness-neutral relay from the OpenCode integration. Dependencies point inward: `inbound`, `opencode`, and `ntfy` depend on `core`; `native` is standalone; `herdr` depends on no workspace crate; `app` depends on all of them, including `herdr`. Only `app` and `outbound` name a concrete harness; `outbound` is the documented exception noted below.
 
 - `core`: `SessionApi` and `PermissionApi`, the topic rule, config parsing, the state file, text budgets, and link safety. The traits, topic rule, state, budgets, and link safety know no product name; config parsing names the adapter `opencode` (`adapter.name`, `opencode.baseUrl`). It knows no HTTP route or session id format.
 - `ntfy`: requests to the ntfy server: header and JSON publish, file upload, SSE parsing, attachment streaming. It carries bytes and headers, not routing policy.
 - `native`: the pinned ntfy binary, its archive pin and extraction, the rendered `server.yml`, the child supervisor, the front listener, and the network profile record and interface resolution. It depends on no workspace crate.
 - `inbound`: filter, dedupe, queue, routing, control engine, prompts, permission replies, inbox retention. It depends on the `core` traits, never on `opencode`.
 - `opencode`: the only harness crate today: API client, service registration and auth, event types, and the trait implementations. It is OpenCode-specific by design.
+- `herdr`: the relay's only Herdr client, executor only with no Herdr policy or state: the method table, the capped subprocess runner, and typed errors. It runs one method and returns data or a typed error; `app` exposes it on the control route. It depends on no workspace crate.
 - `app`: composition root: config gate, lock, log, discovery, SSE task, queue drain, CLI, `status`. It builds the OpenCode adapter and injects it into `inbound`.
 
 Dependencies go one direction: `inbound` calls the traits, `app` selects the implementation. A second harness adds its own crate implementing the same traits and a registry entry in `app`; `core`, `ntfy`, and `inbound` do not change. Its discovery and auth stay in that crate, because those are the least portable parts. `outbound` is the documented exception: turn tracking, file scan, and publish policy are neutral, while event mapping follows the harness event JSON fields and moves into the harness crate when a second one exists.

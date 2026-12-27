@@ -655,14 +655,14 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
 
   <!-- Page copy: replace the title and subtitle. -->
   <h1>relay crates map</h1>
-  <p class="sub">The twelve workspace crates of the relay, what each one does, and which channels cross between them.</p>
+  <p class="sub">The thirteen workspace crates of the relay, what each one does, and which channels cross between them.</p>
 
   <section>
     <div class="head">
       <h2>relay crates: daemon, libraries and clients</h2>
     </div>
-    <p class="note">Solid arrows are build dependencies between crates. Dashed arrows are runtime channels to outside systems. Every crate depends on core, drawn once at the bottom.</p>
-    <svg viewBox="0 0 1420 1130" role="img" aria-label="Map of the twelve relay workspace crates with binaries, dependency edges and external channels">
+    <p class="note">Solid arrows are build dependencies between crates. Dashed arrows are runtime channels to outside systems. Most crates depend on core, drawn once at the bottom; native and herdr depend on no workspace crate.</p>
+    <svg viewBox="0 0 1420 1130" role="img" aria-label="Map of the thirteen relay workspace crates with binaries, dependency edges and external channels">
       <defs>
         <marker id="cratesHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -753,7 +753,13 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
       <text class="t" x="578" y="568">ntfy-relay-core</text>
       <text class="d" x="578" y="592">config, adapter traits, utilities</text>
       <text class="d" x="578" y="608">link-safe outgoing text rewrite</text>
-      <text class="d" x="578" y="624">dependency of every crate above</text>
+      <text class="d" x="578" y="624">most crates depend on this one</text>
+
+      <rect class="card" x="560" y="700" width="300" height="120" rx="3"/>
+      <text class="t" x="578" y="728">ntfy-relay-herdr</text>
+      <text class="d" x="578" y="752">Herdr method dispatch</text>
+      <text class="d" x="578" y="768">capped subprocess runner</text>
+      <text class="d" x="578" y="784">typed errors; executor only</text>
 
       <rect class="card" x="1040" y="834" width="340" height="120" rx="3"/>
       <text class="t" x="1058" y="862">ntfy-relay-native</text>
@@ -799,6 +805,8 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
       <text class="cap" x="1032" y="510">web route</text>
       <path class="arrow" d="M 1210 518 V 494" marker-end="url(#cratesHead)"/>
       <text class="cap" x="1222" y="510">hash helpers</text>
+      <path class="arrow" d="M 560 348 H 544 V 760 H 560" marker-end="url(#cratesHead)"/>
+      <text class="cap" x="536" y="696" text-anchor="end">herdr calls</text>
 
       <path class="dash" d="M 40 82 H 16 V 820 H 40" marker-end="url(#cratesHead)"/>
       <text class="cap" x="44" y="32">phone traffic</text>
@@ -824,7 +832,7 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
       <tr>
         <th style="border-bottom:1px solid var(--line);padding:6px 8px;text-align:left">Crate</th><th style="border-bottom:1px solid var(--line);padding:6px 8px;text-align:left">Bin</th><th style="border-bottom:1px solid var(--line);padding:6px 8px;text-align:left">Depends on</th><th style="border-bottom:1px solid var(--line);padding:6px 8px;text-align:left">Role</th>
       </tr>
-      <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-app</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">core, control, inbound, native, ntfy, opencode, outbound, web</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Daemon main loop, phone path, control endpoint handlers, edge listeners, discovery, store, MCP tools.</td></tr>
+      <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-app</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">core, control, herdr, inbound, native, ntfy, opencode, outbound, web</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Daemon main loop, phone path, control endpoint handlers, edge listeners, discovery, store, MCP tools.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-core</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">none</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Config, adapter traits, link-safe outgoing text rewrite, utilities.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-control</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">core</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Endpoint types and bodyHash helpers, loopback server, endpoint file and token runtime, path policy, blocking client.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-inbound</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">core</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Phone command engine, prompting, inbox file prune.</td></tr>
@@ -832,6 +840,7 @@ qQMzrR5tbWvkVyFLexjil1R0R74L0wLvDs5BeqpifVtYeGeNs7/v73x3NE/dacJXVrue1cG8G31bmimc
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-ntfy</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">core</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Ntfy publish and subscribe client over HTTP, SSE reader, headers and size budgets.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-opencode</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">core</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">OpenCode HTTP API adapter: sessions, prompts, replies, permissions, forms.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-web</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">core, control</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Gatehouse MCP peer client: ask and result transport, strict bodyHash head-field carrier, defence stage hooks.</td></tr>
+      <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-herdr</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">none</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Executor-only Herdr client: method dispatch, capped subprocess runner, typed errors; holds no Herdr policy or state.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-native</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">-</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">none</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Pinned ntfy child lifecycle: start, stop, restart, archive and data layout.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-admin</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-admin</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">control</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">CLI over the control endpoint: topics, status, stop, mode plan.</td></tr>
       <tr><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-relay-auth</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">ntfy-auth</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">native</td><td style="border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top">Token bootstrap CLI: apply and status.</td></tr>

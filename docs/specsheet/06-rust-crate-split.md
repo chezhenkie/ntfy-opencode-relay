@@ -1,6 +1,6 @@
 # Rust crate split
 
-Status: agreed process and crate split, implemented and live. `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, `control`, `web`, and `app` build `ntfy-relay run|mcp|ensure|status`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`. `control` is the shared library for the relay and the CLI (`12`): types, root policy, runtime file, pid liveness, listener, and client. The daemon owns both directions and the MCP stdio server shares the build. The design context is in `03-rust-relay-merge.md`; open questions stay in `04-rust-relay-decisions.md`; the porting pitfalls are in `05-js-to-rust-pitfalls.md`; deployment modes are in `10`; the auth bootstrap is in `11`.
+Status: agreed process and crate split, implemented and live. `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, `control`, `web`, `herdr`, and `app` build `ntfy-relay run|mcp|ensure|status`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`. `control` is the shared library for the relay and the CLI (`12`): types, root policy, runtime file, pid liveness, listener, and client. The daemon owns both directions and the MCP stdio server shares the build. The design context is in `03-rust-relay-merge.md`; open questions stay in `04-rust-relay-decisions.md`; the porting pitfalls are in `05-js-to-rust-pitfalls.md`; deployment modes are in `10`; the auth bootstrap is in `11`.
 
 The implementation has two layers: shipped entry points and internal crates, with the traits between them.
 
@@ -35,6 +35,7 @@ rust/
     control/    lib: endpoint types, root policy, runtime file, pid liveness, blocking client
     web/        lib: gatehouse MCP peer client, transport seam, strict bodyHash carrier, defence stage hooks
     native/     lib: ntfy pin, archive verify and extract, server config, ntfy child, front listener, profile record
+    herdr/      lib: Herdr method dispatch, capped subprocess runner, typed errors
     app/        bin: CLI, supervisor, lock, logging, signal handling, MCP stdio loop
     deploy/     bin: ntfy-deploy, deploy config, container apply or native route, network mode
     auth/       bin: ntfy-auth, auth config, user, wildcard row, and token bootstrap
@@ -44,7 +45,7 @@ rust/
 Dependency direction:
 
 ```text
-app      -> inbound, outbound, opencode, ntfy, control, native, web, core
+app      -> inbound, outbound, opencode, ntfy, control, native, web, herdr, core
 control  -> core
 web      -> core, control
 inbound  -> core
@@ -53,6 +54,7 @@ opencode -> core
 admin    -> control
 ntfy     -> core
 native   -> none
+herdr    -> none
 core     -> none
 deploy   -> native
 auth     -> native
@@ -70,6 +72,7 @@ The `ntfy-forwarder` plugin and its loopback ingest were removed in 0.7.4. Outbo
 - `ntfy` owns publish and fetch requests, not policy. No topic derivation, no link safety, no byte budgets set by the sending code. It takes bytes and headers, and keeps the plugin title and message caps because they are part of the serialized request. The three publish styles are explicit here.
 - `opencode` owns the API and the event types, not the mapping. `outbound` maps events to pushes; the tests that parse recorded event fixtures are here.
 - `inbound` owns the control table, confirm holds, and cooldowns. Modules, not crates.
+- `herdr` owns the Herdr method table and the subprocess runner, not policy: it runs one method and returns typed errors or data. `app` exposes it on the control route in `12`. It depends on no workspace crate.
 - `app` is the composition root: CLI, lock, supervisor, logging, signals, MCP protocol, the ntfy subscription and reconnect, the message loop, ack and error publishes, and the inbox budget.
 - `control` owns the control endpoint routes and JSON field format, the root policy, and the runtime file. The config write and the discovery trigger stay in `app`.
   - `deploy` and `auth` are standalone binaries. `deploy` links `native` for the pinned ntfy binary it places and the shared network record types; otherwise both own their config in the relay root. `deploy` reads `ntfy-relay.json` for the backend (`ntfy.native` and `front.listen`) and no other key for that decision; `install` writes a default `ntfy-relay.json` when the file is missing and migrates the native backend once, and deploy never reads an OpenCode file. It owns `ntfy-deploy.json`, the profile record and the container block, and it creates or reconciles the container on a container root.
