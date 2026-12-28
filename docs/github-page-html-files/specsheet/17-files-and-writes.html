@@ -701,7 +701,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td><code>ntfy-relay.json</code> and <code>ntfy-auth.json</code> defaults</td><td>install only when absent, one direct write each; <code>--migrate-native</code> rewrites the backend keys of existing files instead</td></tr>
 <tr><td><code>native/data/server.yml</code></td><td>install bootstrap: one temp-staged rewrite per install on a native root; at relay child start: one direct rewrite only when the rendered text differs</td></tr>
 <tr><td><code>ntfy-relay-managed.json</code></td><td>managed install only, one direct write; plain install removes it</td></tr>
-<tr><td><code>ntfy-deploy.json</code></td><td><code>init</code> creates it once with create-new (an existing record refuses and writes 0); <code>mode</code> and profile commands rewrite it once per accepted change after validation; the daemon and installer never write it</td></tr>
+<tr><td><code>ntfy-deploy.json</code></td><td><code>init</code> creates it once with create-new (an existing record refuses and writes 0); <code>mode</code> and profile commands rewrite it once per accepted change after validation; a native relay start rewrites only <code>active</code> once when the first available stored profile differs from it; the installer never writes it</td></tr>
 <tr><td><code>ntfy-token.txt</code></td><td><code>ntfy-auth apply</code> only, when it mints a token that is not listed: temp sibling synced and renamed over; an already listed token writes 0</td></tr>
 <tr><td>Linux unit <code>ntfy-relay-startup.service</code></td><td>standalone install only, one direct write in the user unit directory; removed by <code>remove</code></td></tr>
 <tr><td>Windows task XML <code>&lt;task&gt;.xml</code> in the root</td><td>one write per task registration at install, removed after the registration call returns</td></tr>
@@ -732,7 +732,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>ask or form pushed</td><td>1 registry rewrite before the push. Answer or remove: 1. Removing an absent id: 0.</td></tr>
 <tr><td>control topics add or remove</td><td>1 config rewrite when accepted; a refused edit writes 0.</td></tr>
 <tr><td>bridge lane delivery or queue, inbox poll, wake poll and ack, control prompt and reply</td><td>0 bridge files, in memory only. A landed prompt adds only its routing-hint state rewrite above.</td></tr>
-<tr><td>relay start</td><td>1 lock create-new, 1 lock phase rewrite at ready, 1 endpoint write, 1 journal open compaction; <code>server.yml</code> 1 direct rewrite only when its text differs. Clean state, asks and forms files write 0 at open; a corrupt one is renamed aside instead.</td></tr>
+<tr><td>relay start</td><td>1 lock create-new, 1 lock phase rewrite at ready, 1 endpoint write, 1 journal open compaction; <code>server.yml</code> 1 direct rewrite only when its text differs; <code>ntfy-deploy.json</code> 1 direct rewrite only when the startup auto-switch picks a different <code>active</code>. Clean state, asks and forms files write 0 at open; a corrupt one is renamed aside instead.</td></tr>
 <tr><td>clean relay stop</td><td><code>ntfy-relay-endpoint.json</code> removed and the lock removed; 0 writes.</td></tr>
 <tr><td>log line</td><td>1 append on the writer thread, with no sync per line. At 5 MiB the next line first rotates the file to <code>.1</code> (previous <code>.1</code> removed first).</td></tr>
 <tr><td>ensure tick, start or failure</td><td>healthy tick 0; a start or failure flush appends 1 line to <code>logs/relay-ensure.log</code>. A Linux spawn also opens <code>logs/relay-stdout.log</code> and <code>logs/relay-stderr.log</code> for the daemon.</td></tr>
@@ -756,7 +756,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li><code>ntfy-auth.json</code> at <code>ntfy-auth apply</code> and <code>status</code>. Written only as an install default or a <code>--migrate-native</code> rewrite; the daemon never reads it.</li>
 <li><code>ntfy-token.txt</code> at daemon start and at auth status. Rewritten only by <code>ntfy-auth apply</code>, above.</li>
-<li><code>ntfy-deploy.json</code> by the daemon edge for the active profile and by <code>ntfy-deploy status</code>. Written only by <code>init</code>, <code>mode</code> and profile commands; install and the daemon never write it.</li>
+<li><code>ntfy-deploy.json</code> by the daemon edge, by the native startup auto-switch for the active profile, and by <code>ntfy-deploy status</code>. Written by <code>init</code>, <code>mode</code>, the profile commands and the native startup auto-switch (only <code>active</code>, one direct write when the choice differs); the installer never writes it.</li>
 <li><code>ntfy-relay-endpoint.json</code> before every control client call, re-read on the one 401 retry. Written and removed by the daemon.</li>
 <li>The lock file by <code>ensure</code> and by status reads. Written and removed by the daemon.</li>
 <li><code>ntfy-relay-managed.json</code> existence by <code>ensure</code> at logon. Written and removed only by install.</li>

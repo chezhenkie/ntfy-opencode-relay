@@ -689,13 +689,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <ul>
 <li>On a native root the relay is running and <code>curl.exe -sS http://[::1]:8810/v1/health</code> answers <code>200</code>, or <code>503</code> with <code>&quot;healthy&quot;:false</code> while ntfy sleeps; both mean the front is up. On a container root the same address answers <code>200</code> when the container is up, and there is no front or asleep <code>503</code>. On Linux use <code>http://127.0.0.1:8810</code>.</li>
 <li>Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.</li>
-<li><code>ntfy-deploy.json</code> exists in the relay root. <code>ntfy-deploy init</code> creates it once; <code>mode</code> and <code>profile</code> rewrite it.</li>
+<li><code>ntfy-deploy.json</code> exists in the relay root. <code>ntfy-deploy init</code> creates it once; <code>mode</code> and <code>profile</code> rewrite it, and the native relay startup auto-switch rewrites only <code>active</code>.</li>
 <li>The phone is on the same private network and you can reach its ntfy settings.</li>
 <li>No elevated shell is needed. If an old 0.7.4 portproxy row still holds the port, see section 8.</li>
 </ul>
 <h2 id="3-the-profile-record"><span class="num">3</span>3. The profile record</h2>
 <div class="rule"></div>
-<p><code>ntfy-deploy.json</code> holds the network record plus the container block this helper owns. A native root uses only the network part:</p>
+<p><code>ntfy-deploy.json</code> holds the network record plus the container block this helper owns (omitted below; its presence does not select the backend, which <code>ntfy-relay.json</code> decides). A root from <code>init</code> or migration starts with one profile; the example below shows a record after <code>tailscale</code>, <code>vpn</code> and <code>lan</code> have all been added with <code>profile add</code> (section 6). Profile order is the startup preference order for the automatic choice in section 4:</p>
 <pre><code class="language-json">{
   &quot;version&quot;: 1,
   &quot;active&quot;: &quot;vpn&quot;,
@@ -720,11 +720,11 @@ pre code{background:none;color:inherit;border:0;padding:0}
     }
   ]
 }</code></pre>
-<p><code>active</code> is the only field a switch changes. The target of a proxy profile is the loopback listener the forwarder reaches: the configured front on a native root (shipped defaults <code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux), or the Docker publish at the platform loopback address on a container root. The forwarder configured in the VPN client points there.</p>
+<p><code>active</code> is the only field a switch changes. The target of a proxy profile is the loopback listener the forwarder reaches: the configured front on a native root (shipped defaults <code>[::1]:8810</code> on Windows, <code>127.0.0.1:8810</code> on Linux), or the Docker publish at the platform loopback address on a container root. The forwarder configured in the VPN client points there. On a native Windows root a forwarder pointed at <code>http://127.0.0.1:8810</code> answers 502 because the shipped front listens on <code>[::1]:8810</code>; point the forwarder at <code>http://[::1]:8810</code> instead. <code>profile add --kind proxy</code> defaults <code>--target</code> to the configured front of the install root.</p>
 <h2 id="4-switch-with-the-menu"><span class="num">4</span>4. Switch with the menu</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode</code></pre>
-<p>The tool lists every profile and its current state:</p>
+<p>The tool lists every profile in the record and its current state. The output below assumes the three-profile example above; a one-profile root lists one entry and prompts <code>select 1-1</code>:</p>
 <pre><code>available profiles:
 1) tailscale  https://&lt;name&gt;.ts.net -&gt; [::1]:8810  [forwarder]
 2) vpn        &lt;vpn-interface&gt;:8810 active  [&lt;address&gt;]
@@ -746,6 +746,8 @@ result: applied
 phone server URL: http://&lt;address&gt;:8810
 set this URL in the app if it changed; the token stays the same.</code></pre>
 <p>A proxy profile prints <code>forwarder: &lt;target&gt;</code> instead of <code>interface</code> and <code>address</code>. A container root prints <code>backend: container</code>, the container and env lines, and <code>container state: reused</code> or <code>recreated</code>.</p>
+<h3 id="automatic-choice-at-relay-start">Automatic choice at relay start</h3>
+<p>On a native root the relay selects the active profile at startup before the edge and the ntfy child read the record. It walks the stored profiles in record order and uses the first available one: a <code>direct</code> profile is available when its interface has a usable current address, and a <code>proxy</code> profile is available when its public URL accepts a TCP connection. If the choice differs from <code>active</code>, the relay writes only <code>active</code> and logs <code>network: auto active &lt;old&gt; -&gt; &lt;new&gt;</code>. When no stored profile is available the record is left unchanged and <code>status</code> reports the active profile unhealthy. The startup step never adds or removes a profile and writes no host network state; a VPN that is not in the record still needs one <code>profile add</code> (section 6). Put the preferred profile earlier in the record. The menu and <code>mode &lt;name&gt;</code> still switch a running relay immediately; a live network change does not trigger a switch.</p>
 <h2 id="5-switch-with-a-name"><span class="num">5</span>5. Switch with a name</h2>
 <div class="rule"></div>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; mode tailscale
@@ -762,7 +764,7 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile add --id work --kind proxy --url https://&lt;name&gt;
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile list
 &amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; profile remove office</code></pre>
-<p>The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only; switch to it with <code>mode &lt;id&gt;</code>.</p>
+<p>The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only and appends it to the end of the list, so a newly added profile is tried after existing ones at startup; switch to it now with <code>mode &lt;id&gt;</code>.</p>
 <h2 id="7-set-the-phone"><span class="num">7</span>7. Set the phone</h2>
 <div class="rule"></div>
 <p>After the switch, open ntfy on the phone, open the subscription, and set the server URL the command printed. The token in the custom <code>Authorization</code> header stays the same, and so does the topic.</p>
@@ -798,7 +800,8 @@ netsh interface portproxy show all</code></pre>
 <div class="rule"></div>
 <table><thead><tr><th>symptom</th><th>cause</th><th>fix</th></tr></thead><tbody>
 <tr><td><code>config: cannot read ...ntfy-deploy.json</code></td><td>no record on this root</td><td>run <code>ntfy-deploy init --mode ... --base-url ...</code></td></tr>
-<tr><td><code>profile: &lt;interface&gt; has no current address</code></td><td>the VPN is down or the adapter is disconnected</td><td>connect it; the edge binds when the address appears</td></tr>
+<tr><td><code>note: interface &lt;interface&gt; has no current address</code> in <code>ntfy-deploy status</code> (and <code>FAIL edge &lt;interface&gt; has no current address</code> in <code>ntfy-relay status</code>)</td><td>the VPN is down or the adapter is disconnected</td><td>connect it; the edge binds when the address appears, or restart the relay so the startup auto-switch chooses another stored profile</td></tr>
+<tr><td><code>network: auto no stored profile available</code> in the relay log</td><td>no stored profile is available at relay start</td><td>connect a VPN whose profile is in the record, or add the profile with <code>profile add</code></td></tr>
 <tr><td><code>edge: bind &lt;address&gt;: ...</code> in the relay log</td><td>an old portproxy row or another process holds the port</td><td>remove the old row once, or stop the process</td></tr>
 <tr><td><code>forwarder: &lt;name&gt;:&lt;port&gt; unreachable</code></td><td>the VPN client&#39;s forwarder or TLS terminator is not running</td><td>start the forwarder; <code>ntfy-deploy</code> does not configure it</td></tr>
 <tr><td><code>status</code> exits 3, health answers</td><td>the listener is up but the app is not healthy</td><td>read the relay log and the ntfy child log</td></tr>

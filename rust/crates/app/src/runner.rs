@@ -218,19 +218,33 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         }
     };
 
+    let deploy_path = config
+        .config_path
+        .as_ref()
+        .and_then(|path| path.parent())
+        .map(|root| root.join("ntfy-deploy.json"));
+
     // The native backend comes up before anything subscribes: the SSE reader
     // needs a live ntfy, and a start failure must be visible in the log rather
     // than a silent retry loop.
     let native = match &config.ntfy.native {
         Some(_) => {
+            // The startup auto-switch picks the first available stored profile
+            // before the child base URL and the edge read the record. A missing
+            // or invalid record leaves the relay start to its normal path.
+            if let Some(path) = deploy_path.clone() {
+                let auto_logger = logger.clone();
+                if let Err(error) =
+                    tokio::task::spawn_blocking(move || crate::autoswitch::run(&path, &auto_logger))
+                        .await
+                {
+                    logger.warn(&format!("network: auto task failed: {error}"));
+                }
+            }
             let native_config = config.clone();
             let native_token = Some(token.clone());
             let native_logger = logger.clone();
-            let network_path = config
-                .config_path
-                .as_ref()
-                .and_then(|path| path.parent())
-                .map(|root| root.join("ntfy-deploy.json"));
+            let network_path = deploy_path.clone();
             let started = tokio::task::spawn_blocking(move || {
                 crate::native::Native::start(
                     &native_config,
@@ -413,11 +427,11 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         logger.info(&format!("front: listening on {bound}"));
         let front_shutdown = shutdown_rx.clone();
         tokio::spawn(front.clone().serve(listener, front_shutdown));
-        match config_path.parent() {
-            Some(parent) => {
+        match deploy_path.clone() {
+            Some(path) => {
                 tokio::spawn(crate::edge::serve(
                     front,
-                    parent.join("ntfy-deploy.json"),
+                    path,
                     shutdown_rx.clone(),
                     logger.clone(),
                 ));

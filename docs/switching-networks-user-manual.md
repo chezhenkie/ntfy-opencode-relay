@@ -27,13 +27,13 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 
 - On a native root the relay is running and `curl.exe -sS http://[::1]:8810/v1/health` answers `200`, or `503` with `"healthy":false` while ntfy sleeps; both mean the front is up. On a container root the same address answers `200` when the container is up, and there is no front or asleep `503`. On Linux use `http://127.0.0.1:8810`.
 - Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.
-- `ntfy-deploy.json` exists in the relay root. `ntfy-deploy init` creates it once; `mode` and `profile` rewrite it.
+- `ntfy-deploy.json` exists in the relay root. `ntfy-deploy init` creates it once; `mode` and `profile` rewrite it, and the native relay startup auto-switch rewrites only `active`.
 - The phone is on the same private network and you can reach its ntfy settings.
 - No elevated shell is needed. If an old 0.7.4 portproxy row still holds the port, see section 8.
 
 ## 3. The profile record
 
-`ntfy-deploy.json` holds the network record plus the container block this helper owns. A native root uses only the network part:
+`ntfy-deploy.json` holds the network record plus the container block this helper owns (omitted below; its presence does not select the backend, which `ntfy-relay.json` decides). A root from `init` or migration starts with one profile; the example below shows a record after `tailscale`, `vpn` and `lan` have all been added with `profile add` (section 6). Profile order is the startup preference order for the automatic choice in section 4:
 
 ```json
 {
@@ -62,7 +62,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 }
 ```
 
-`active` is the only field a switch changes. The target of a proxy profile is the loopback listener the forwarder reaches: the configured front on a native root (shipped defaults `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux), or the Docker publish at the platform loopback address on a container root. The forwarder configured in the VPN client points there.
+`active` is the only field a switch changes. The target of a proxy profile is the loopback listener the forwarder reaches: the configured front on a native root (shipped defaults `[::1]:8810` on Windows, `127.0.0.1:8810` on Linux), or the Docker publish at the platform loopback address on a container root. The forwarder configured in the VPN client points there. On a native Windows root a forwarder pointed at `http://127.0.0.1:8810` answers 502 because the shipped front listens on `[::1]:8810`; point the forwarder at `http://[::1]:8810` instead. `profile add --kind proxy` defaults `--target` to the configured front of the install root.
 
 ## 4. Switch with the menu
 
@@ -70,7 +70,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" mode
 ```
 
-The tool lists every profile and its current state:
+The tool lists every profile in the record and its current state. The output below assumes the three-profile example above; a one-profile root lists one entry and prompts `select 1-1`:
 
 ```
 available profiles:
@@ -102,6 +102,10 @@ set this URL in the app if it changed; the token stays the same.
 
 A proxy profile prints `forwarder: <target>` instead of `interface` and `address`. A container root prints `backend: container`, the container and env lines, and `container state: reused` or `recreated`.
 
+### Automatic choice at relay start
+
+On a native root the relay selects the active profile at startup before the edge and the ntfy child read the record. It walks the stored profiles in record order and uses the first available one: a `direct` profile is available when its interface has a usable current address, and a `proxy` profile is available when its public URL accepts a TCP connection. If the choice differs from `active`, the relay writes only `active` and logs `network: auto active <old> -> <new>`. When no stored profile is available the record is left unchanged and `status` reports the active profile unhealthy. The startup step never adds or removes a profile and writes no host network state; a VPN that is not in the record still needs one `profile add` (section 6). Put the preferred profile earlier in the record. The menu and `mode <name>` still switch a running relay immediately; a live network change does not trigger a switch.
+
 ## 5. Switch with a name
 
 ```powershell
@@ -131,7 +135,7 @@ A VPN that gives the host an interface address uses a `direct` profile. A VPN cl
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" profile remove office
 ```
 
-The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only; switch to it with `mode <id>`.
+The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only and appends it to the end of the list, so a newly added profile is tried after existing ones at startup; switch to it now with `mode <id>`.
 
 ## 7. Set the phone
 
@@ -194,7 +198,8 @@ Rolling back is the same command with the other profile. The relay process, the 
 | symptom | cause | fix |
 |---|---|---|
 | `config: cannot read ...ntfy-deploy.json` | no record on this root | run `ntfy-deploy init --mode ... --base-url ...` |
-| `profile: <interface> has no current address` | the VPN is down or the adapter is disconnected | connect it; the edge binds when the address appears |
+| `note: interface <interface> has no current address` in `ntfy-deploy status` (and `FAIL edge <interface> has no current address` in `ntfy-relay status`) | the VPN is down or the adapter is disconnected | connect it; the edge binds when the address appears, or restart the relay so the startup auto-switch chooses another stored profile |
+| `network: auto no stored profile available` in the relay log | no stored profile is available at relay start | connect a VPN whose profile is in the record, or add the profile with `profile add` |
 | `edge: bind <address>: ...` in the relay log | an old portproxy row or another process holds the port | remove the old row once, or stop the process |
 | `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; `ntfy-deploy` does not configure it |
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |

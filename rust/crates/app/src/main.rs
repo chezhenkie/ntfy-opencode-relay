@@ -12,6 +12,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api_client;
+mod autoswitch;
 mod config_write;
 mod control_endpoint;
 mod discovery;

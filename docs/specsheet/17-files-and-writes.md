@@ -34,7 +34,7 @@
 | `ntfy-relay.json` and `ntfy-auth.json` defaults | install only when absent, one direct write each; `--migrate-native` rewrites the backend keys of existing files instead |
 | `native/data/server.yml` | install bootstrap: one temp-staged rewrite per install on a native root; at relay child start: one direct rewrite only when the rendered text differs |
 | `ntfy-relay-managed.json` | managed install only, one direct write; plain install removes it |
-| `ntfy-deploy.json` | `init` creates it once with create-new (an existing record refuses and writes 0); `mode` and profile commands rewrite it once per accepted change after validation; the daemon and installer never write it |
+| `ntfy-deploy.json` | `init` creates it once with create-new (an existing record refuses and writes 0); `mode` and profile commands rewrite it once per accepted change after validation; a native relay start rewrites only `active` once when the first available stored profile differs from it; the installer never writes it |
 | `ntfy-token.txt` | `ntfy-auth apply` only, when it mints a token that is not listed: temp sibling synced and renamed over; an already listed token writes 0 |
 | Linux unit `ntfy-relay-startup.service` | standalone install only, one direct write in the user unit directory; removed by `remove` |
 | Windows task XML `<task>.xml` in the root | one write per task registration at install, removed after the registration call returns |
@@ -67,7 +67,7 @@ No other temp file exists in the code: no spool, no staging folder, no per-messa
 | ask or form pushed | 1 registry rewrite before the push. Answer or remove: 1. Removing an absent id: 0. |
 | control topics add or remove | 1 config rewrite when accepted; a refused edit writes 0. |
 | bridge lane delivery or queue, inbox poll, wake poll and ack, control prompt and reply | 0 bridge files, in memory only. A landed prompt adds only its routing-hint state rewrite above. |
-| relay start | 1 lock create-new, 1 lock phase rewrite at ready, 1 endpoint write, 1 journal open compaction; `server.yml` 1 direct rewrite only when its text differs. Clean state, asks and forms files write 0 at open; a corrupt one is renamed aside instead. |
+| relay start | 1 lock create-new, 1 lock phase rewrite at ready, 1 endpoint write, 1 journal open compaction; `server.yml` 1 direct rewrite only when its text differs; `ntfy-deploy.json` 1 direct rewrite only when the startup auto-switch picks a different `active`. Clean state, asks and forms files write 0 at open; a corrupt one is renamed aside instead. |
 | clean relay stop | `ntfy-relay-endpoint.json` removed and the lock removed; 0 writes. |
 | log line | 1 append on the writer thread, with no sync per line. At 5 MiB the next line first rotates the file to `.1` (previous `.1` removed first). |
 | ensure tick, start or failure | healthy tick 0; a start or failure flush appends 1 line to `logs/relay-ensure.log`. A Linux spawn also opens `logs/relay-stdout.log` and `logs/relay-stderr.log` for the daemon. |
@@ -89,7 +89,7 @@ No other temp file exists in the code: no spool, no staging folder, no per-messa
 
 - `ntfy-auth.json` at `ntfy-auth apply` and `status`. Written only as an install default or a `--migrate-native` rewrite; the daemon never reads it.
 - `ntfy-token.txt` at daemon start and at auth status. Rewritten only by `ntfy-auth apply`, above.
-- `ntfy-deploy.json` by the daemon edge for the active profile and by `ntfy-deploy status`. Written only by `init`, `mode` and profile commands; install and the daemon never write it.
+- `ntfy-deploy.json` by the daemon edge, by the native startup auto-switch for the active profile, and by `ntfy-deploy status`. Written by `init`, `mode`, the profile commands and the native startup auto-switch (only `active`, one direct write when the choice differs); the installer never writes it.
 - `ntfy-relay-endpoint.json` before every control client call, re-read on the one 401 retry. Written and removed by the daemon.
 - The lock file by `ensure` and by status reads. Written and removed by the daemon.
 - `ntfy-relay-managed.json` existence by `ensure` at logon. Written and removed only by install.

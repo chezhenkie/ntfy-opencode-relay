@@ -59,6 +59,7 @@ One file, owned by the framework:
 ```
 
 - `kind` is `direct` or `proxy`.
+- `profiles` is an ordered list; the native relay startup auto-switch uses that order as its preference order.
 - `interface` is the operating system's interface name, never an IP address. Windows and Linux use different names for the same client; the record stores the name the OS reports.
 - `url` is the public URL for a proxy profile. A direct profile derives `http://<interface-address>:<port>` when it binds.
 - The record holds no secrets. A direct profile carries the interface name; a proxy profile carries the public URL and the loopback target. This document shows placeholders. A proxy `target` names the loopback listener the forwarder reaches. On a native root it must equal the configured front listener exactly; the configured front may be either loopback family, and `[::1]:8810` on Windows and `127.0.0.1:8810` on Linux are the shipped defaults. On a container root it must be the platform loopback address (`[::1]` on Windows, `127.0.0.1` on Linux) on the target's own port, naming the Docker publish.
@@ -86,13 +87,15 @@ The VPN client terminates the public connection and forwards to the front's loop
 
 A switch writes the active profile in the record; the edge reads it and rebinds. The relay process and the front do not restart. On a native root the ntfy child restarts when the base URL changes. On a container root there is no child and no edge: `mode` writes `active` then applies, and apply recreates the container with the new env values when they differ.
 
-A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; a switch writes the profile, and the edge binds the active profile's interface when it is direct. If more than one interface is up, the active profile still decides. There is no guessing and no silent fallback.
+On a native root the relay also selects the active profile at startup, before the child base URL and the edge read the record. It walks the stored profiles in record order and writes `active` to the first available profile when that differs from the current choice. A `direct` profile is available when its interface has a usable current address; a `proxy` profile is available when its public URL accepts a TCP connection. When none is available the record is left unchanged and the profile reports unhealthy. The startup choice logs `network: auto active <old> -> <new>`, never adds or removes a profile, and writes no host network state. It runs once at relay start; a live network change does not trigger a switch, and the running relay keeps its active profile. Profile order is the startup preference order; put the preferred profile first. The manual menu and `mode <name>` still switch a running relay immediately.
+
+A host can move between a VPN and the local network several times a day. That is normal, not an exception. When the user changes the network, the connected interface changes; a switch writes the profile, and the edge binds the active profile's interface when it is direct. If more than one interface is up, the active profile decides for manual switches; at startup the first available profile in record order wins. There is no guessing of paths that are not in the record and no silent fallback beyond the logged startup choice.
 
 A profile whose interface is absent, or whose client forwarder is not configured, is unhealthy. The framework reports it and stops there. No switch writes host state: no elevation, no startup task, no watchdog, no repair script.
 
 ## Health and failure
 
-`ntfy-deploy status` reports the active profile: interface present, current address, listener state for a direct profile, forwarder state for a proxy profile, and application health. The mode menu lists every profile. Exit 0 when the active profile is healthy, 2 for an invalid record, 3 when it is not healthy, 4 when a platform command cannot be run. A failure names the cause and does not repair it with admin rights. A failed profile never falls back to another profile.
+`ntfy-deploy status` reports the active profile: interface present, current address, listener state for a direct profile, forwarder state for a proxy profile, and application health. The mode menu lists every profile in the record. Exit 0 when the active profile is healthy, 2 for an invalid record, 3 when it is not healthy, 4 when a platform command cannot be run. A failure names the cause and does not repair it with admin rights. A running relay does not fall back to another profile; the next native relay start applies the startup selection among stored profiles.
 
 ## Tailscale - proxy example
 

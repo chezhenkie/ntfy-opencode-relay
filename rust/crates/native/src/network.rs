@@ -813,7 +813,7 @@ mod tests {
     #[test]
     fn selection_matches_the_interface_and_orders_ipv4_first() {
         let rows = vec![
-            row("Wi-Fi", "192.168.2.2", true),
+            row("Wi-Fi", "192.168.1.20", true),
             row("Wi-Fi", "fe80::1", true),
             row("Wi-Fi", "127.0.0.1", true),
             row("Wi-Fi", "fd00::2", true),
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(
             addresses,
             vec![
-                IpAddr::V4(Ipv4Addr::new(192, 168, 2, 2)),
+                IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20)),
                 IpAddr::V6("fd00::2".parse().unwrap())
             ]
         );
