@@ -72,7 +72,7 @@ rust/
 
 Subscribe with `types` set to the minimum: `session.created`, `session.deleted`, `session.status`, `session.execution.*`, `session.text.ended`, `filesystem.changed`, `permission.*`, `form.created`. Idle comes from `session.status` with type idle or from `session.execution.succeeded`. Deltas are not needed if `session.text.ended` carries the complete part text, which the outbound worker relies on.
 
-Mapping, carried over from patches 1 to 5:
+Mapping:
 
 | Event | Push |
 | --- | --- |
@@ -153,7 +153,7 @@ Current implementation: the app supervisor restarts a failed SSE or outbound tas
 5. Cutover. Remove the plugin from `opencode.jsonc`, stop the Node relay, start the Rust binary, verify turn text, files, permissions, and phone replies, keeping the Node relay in the last known good commit as rollback.
 6. Cleanup. Delete `ntfy-opencode-modified-plugin` and the patch script.
 
-Steps 1 to 6 are complete: the plugin, verifier and Node relay are removed. The gate covered turn text, one long turn (11361-byte attachment), a three-file set, a permission ask with the 15 s grace, a question form, and child-session suppression. The MCP tool was called by an agent and returned `Sent ...` text.
+Steps 1 to 6 are complete: the plugin, verifier and Node relay are removed.
 
 Rollback: run a previous `ntfy-relay.exe` build, or check out a last known good commit and rebuild. There is no second implementation to switch to.
 

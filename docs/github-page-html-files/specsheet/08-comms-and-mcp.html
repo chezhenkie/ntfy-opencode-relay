@@ -717,7 +717,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Command layer: verbs, events, permission checks, idempotency, ack and result fields. Shared by the daemon, the MCP servers, and any future transport adapter.</li>
 <li>Domain crates: tool definitions and their policy, one per domain.</li>
 </ul>
-<p>Copies are forbidden because the relay already had drift once: the Node and Rust paths diverged until a port and a gate were needed to reconcile them. Every protocol fix and permission change would otherwise be manual work in N repositories, diverging silently.</p>
+<p>Copies are forbidden: every protocol fix and permission change would otherwise be manual work in N repositories, diverging silently.</p>
 <p>Distribution, in order of preference: workspace path dependency while the projects share a checkout; git dependency on a pinned tag once they separate; vendored source with a checksum only as a last resort.</p>
 <h2 id="5-command-layer"><span class="num">6</span>5. Command layer</h2>
 <div class="rule"></div>

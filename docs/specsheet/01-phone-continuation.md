@@ -1,6 +1,6 @@
 # Phone Continuation Spec
 
-Status: implemented. The Rust daemon is the relay. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the paths in the bodies below record the earlier layout. Routing: section 6.7 and the command table carry the rule: a one-shot target, a 10-minute continuity hint, then the newest activity from `time.viewed` and `time.updated`. Auth: one principal, one wildcard row, and one token file, created by `ntfy-auth`. See `10-deploy-mode.md` and `11-auth-bootstrap.md`.
+Status: implemented. The Rust daemon is the relay. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows. Routing: section 6.7 and the command table carry the rule: a one-shot target, a 10-minute continuity hint, then the newest activity from `time.viewed` and `time.updated`. Auth: one principal, one wildcard row, and one token file, created by `ntfy-auth`. See `10-deploy-mode.md` and `11-auth-bootstrap.md`.
 
 Goal: use the phone as a second client for an existing OpenCode session. The phone reads assistant text and files and sends text and files back into the same session, over one ntfy topic per project.
 
@@ -234,7 +234,7 @@ The phone client linkifies any token that looks like a domain. `.md` is Moldova'
 - There is no OpenCode binary override; the API base URL comes from the service registration or `opencode.baseUrl`.
 - `logging.level` is `debug`, `info`, `warn`, or `error`. `logging.echo` defaults to false because stdout is redirected to a non-rotating file; enable it only for a manual console run.
 - Bounded values reject the config at load when out of range or not integers: `replayWindowMinutes` 1 to 10080, `maxMessageBytes` 1 to 1048576, `opencode.timeoutMs` 1 to 600000, `files.maxFileBytes` 1 to 16777216, `logging.heartbeatMinutes` 1 to 1440, `front.wakeTimeoutMs` 1000 to 120000, and `ntfy.native.idleMinutes` 0 to 1440.
-- `outbound` defaults: `enabled` false in the loader (an installer-written config sets true), all four events on, subagent suppression on for both, `permissionNotificationDelayMs` 15000 (0 to 300000), `turnText` inline 3400 bytes (1 to 4096) with prefix `turn`, and `autoAttach` on with the 5.5 extension list, at most 8 files (1 to 16), 10485760 bytes per file (1 to 20971520) and 31457280 per turn (the per-file cap to 41943040). Unknown keys at the top level and inside `ntfy`, `opencode`, `adapter`, `adapter.model`, `routing`, `files`, `logging` and `web` are ignored with one startup warning naming them; unknown keys inside `ntfy.native`, `front`, `outbound.events`, `outbound.suppressSubagents` and `outbound.turnText` reject the config. Other keys inside `outbound` and `outbound.autoAttach` are ignored without a warning.
+- `outbound` defaults: `enabled` false in the loader (an installer-written config sets true), all four events on, subagent suppression on for both, `permissionNotificationDelayMs` 15000 (0 to 300000), `turnText` inline 3400 bytes (1 to 4096) with prefix `turn`, and `autoAttach` on with the 5.3 extension list, at most 8 files (1 to 16), 10485760 bytes per file (1 to 20971520) and 31457280 per turn (the per-file cap to 41943040). Unknown keys at the top level and inside `ntfy`, `opencode`, `adapter`, `adapter.model`, `routing`, `files`, `logging` and `web` are ignored with one startup warning naming them; unknown keys inside `ntfy.native`, `front`, `outbound.events`, `outbound.suppressSubagents` and `outbound.turnText` reject the config. Other keys inside `outbound` and `outbound.autoAttach` are ignored without a warning.
 
 ### 6.2.1 Native backend and front
 
@@ -298,7 +298,7 @@ Reject silently with a debug log line. Keep a bounded processed set of the last 
 
 ### 6.6 State
 
-`~/.local/state/opencode/ntfy-relay-state.json`, now `%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.json`:
+`%LOCALAPPDATA%\ntfy-relay\ntfy-relay-state.json`:
 
 ```json
 {
@@ -312,7 +312,7 @@ Reject silently with a debug log line. Keep a bounded processed set of the last 
 - The file is compact JSON, no pretty printing.
 - On restart, do not execute a message that is already in `lastIds` or older than `lastTime` minus 60 seconds.
 - Hints are advisory: `last` and `pending` are validated against the session list fetched from OpenCode on every message, and both expire. There is no pin. An old `pins` field is ignored and dropped on the first write.
-- Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512. Target rows are trimmed on write, so the target map cannot grow past the cap between reads; topic rows are trimmed when the state file is loaded, so the topic map can grow past the cap in memory between loads. A temporarily missing project must not replay its messages.
+- The relay keeps 500 IDs per topic. Target rows and topic rows are capped at 512. Target rows are trimmed on write, so the target map cannot grow past the cap between reads; topic rows are trimmed when the state file is loaded, so the topic map can grow past the cap in memory between loads. A temporarily missing project must not replay its messages.
 - A state file that is oversized, not UTF-8, invalid JSON, or another version is quarantined as `<name>.corrupt-<ms>` (a second fault in the same millisecond adds `-<n>`) and the relay starts empty; another read error fails the start instead. Backups older than 7 days are removed at startup.
 
 ### 6.7 Session routing
@@ -444,7 +444,7 @@ The relay ignores every message with `oc-out`. That is the only direction marker
 
 ## 10. Testing
 
-Unit and integration tests run with `cargo test`. At the `e1f20a6` gate the workspace ran 942 passed and 1 ignored on Linux, with 102 in `deploy`; per-crate counts drift as tests land, so the gate line in `CHANGELOG.md` carries the current total. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
+Unit and integration tests run with `cargo test`. One test makes a connect attempt to an unroutable address to prove the 5 s connect deadline; test directories are unique paths under the system temp and are removed on drop.
 
 - Topic derivation: Windows and POSIX paths, trailing separators, invalid characters, length limit, empty basename, duplicate folder names.
 - Filter: `oc-out`, stale, oversized, empty, attachment-only, duplicate ID.

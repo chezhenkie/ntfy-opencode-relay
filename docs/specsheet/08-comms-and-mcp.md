@@ -59,7 +59,7 @@ The MCP protocol skeleton and the command layer become versioned crates, consume
 - Command layer: verbs, events, permission checks, idempotency, ack and result fields. Shared by the daemon, the MCP servers, and any future transport adapter.
 - Domain crates: tool definitions and their policy, one per domain.
 
-Copies are forbidden because the relay already had drift once: the Node and Rust paths diverged until a port and a gate were needed to reconcile them. Every protocol fix and permission change would otherwise be manual work in N repositories, diverging silently.
+Copies are forbidden: every protocol fix and permission change would otherwise be manual work in N repositories, diverging silently.
 
 Distribution, in order of preference: workspace path dependency while the projects share a checkout; git dependency on a pinned tag once they separate; vendored source with a checksum only as a last resort.
 

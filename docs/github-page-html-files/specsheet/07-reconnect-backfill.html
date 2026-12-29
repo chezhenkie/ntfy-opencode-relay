@@ -677,7 +677,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 </ul>
 <h2 id="evidence"><span class="num">2</span>Evidence</h2>
 <div class="rule"></div>
-<p>The live OpenCode 2.2.7 server exposes, in <code>/openapi.json</code>:</p>
+<p>OpenCode 2.2.7 exposes, in <code>/openapi.json</code>:</p>
 <pre><code>GET /api/session/{sessionID}/message
   ?type=assistant&amp;order=desc&amp;limit=&lt;n&gt;</code></pre>
 <p>The response is <code>{ data: Session.Message.Info[], cursor: { previous, next } }</code>. Assistant messages carry:</p>
@@ -686,7 +686,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>time.created</code>, <code>time.streamed</code>, <code>time.completed</code> in epoch milliseconds.</li>
 <li><code>content[]</code> with <code>type</code> = <code>text</code>, <code>reasoning</code>, or <code>tool</code>; text items carry <code>text</code>.</li>
 </ul>
-<p>Verified on the pinned session: <code>limit=3&amp;order=desc&amp;type=assistant</code> returned complete assistant messages with ordered text content. <code>session.text.ended</code> already carries <code>assistantMessageID</code>, so live parts and backfilled messages share one dedupe key.</p>
+<p>A query with <code>limit=3&amp;order=desc&amp;type=assistant</code> returns complete assistant messages with ordered text content. <code>session.text.ended</code> already carries <code>assistantMessageID</code>, so live parts and backfilled messages share one dedupe key.</p>
 <p>Residual: <code>permission.asked</code> and <code>form.created</code> are transient and have no history endpoint. A gap can still hide an ask; the text can be recovered from the message list.</p>
 <h2 id="design"><span class="num">3</span>Design</h2>
 <div class="rule"></div>
@@ -749,6 +749,15 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>a backfill API failure logs once and does not stop the stream.</li>
 <li>cold start limits to the journal window and the top 20 sessions.</li>
 <li>an assistant message without <code>time.completed</code> is skipped.</li>
+</ul>
+<p>Live gate:</p>
+<ul>
+<li>Move <code>.opencode\plugins\ntfy-forwarder</code> out, run <code>opencode reload</code>, confirm no registration file.</li>
+<li>Kill the relay mid-turn for 30 s; on restart, all parts arrive once.</li>
+<li>Repeat with a 17 s gap; the old failure case now delivers parts 1 to 3.</li>
+<li>Restart the daemon after a completed turn; no duplicate push.</li>
+<li>Confirm <code>~/.local/state/opencode/ntfy-relay-forward.json</code> is absent and no process listens on the ingest path.</li>
+<li>Run <code>cargo test --workspace</code>, <code>npm run tlds</code>, <code>npm run links</code>.</li>
 </ul>
 <h2 id="acceptance"><span class="num">6</span>Acceptance</h2>
 <div class="rule"></div>

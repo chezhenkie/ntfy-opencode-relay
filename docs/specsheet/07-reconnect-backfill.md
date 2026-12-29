@@ -12,7 +12,7 @@ The Rust daemon owns outbound turn text with no JavaScript and no second event f
 
 ## Evidence
 
-The live OpenCode 2.2.7 server exposes, in `/openapi.json`:
+OpenCode 2.2.7 exposes, in `/openapi.json`:
 
 ```
 GET /api/session/{sessionID}/message
@@ -25,7 +25,7 @@ The response is `{ data: Session.Message.Info[], cursor: { previous, next } }`. 
 - `time.created`, `time.streamed`, `time.completed` in epoch milliseconds.
 - `content[]` with `type` = `text`, `reasoning`, or `tool`; text items carry `text`.
 
-Verified on the pinned session: `limit=3&order=desc&type=assistant` returned complete assistant messages with ordered text content. `session.text.ended` already carries `assistantMessageID`, so live parts and backfilled messages share one dedupe key.
+A query with `limit=3&order=desc&type=assistant` returns complete assistant messages with ordered text content. `session.text.ended` already carries `assistantMessageID`, so live parts and backfilled messages share one dedupe key.
 
 Residual: `permission.asked` and `form.created` are transient and have no history endpoint. A gap can still hide an ask; the text can be recovered from the message list.
 
@@ -89,6 +89,15 @@ Unit and integration:
 - a backfill API failure logs once and does not stop the stream.
 - cold start limits to the journal window and the top 20 sessions.
 - an assistant message without `time.completed` is skipped.
+
+Live gate:
+
+- Move `.opencode\plugins\ntfy-forwarder` out, run `opencode reload`, confirm no registration file.
+- Kill the relay mid-turn for 30 s; on restart, all parts arrive once.
+- Repeat with a 17 s gap; the old failure case now delivers parts 1 to 3.
+- Restart the daemon after a completed turn; no duplicate push.
+- Confirm `~/.local/state/opencode/ntfy-relay-forward.json` is absent and no process listens on the ingest path.
+- Run `cargo test --workspace`, `npm run tlds`, `npm run links`.
 
 ## Acceptance
 

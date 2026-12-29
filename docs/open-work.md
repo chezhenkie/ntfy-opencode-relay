@@ -28,7 +28,7 @@ The relay repository stays generic. No manager name, verb or definition is compi
 
 If this path is built, toward the program behind the suffix the relay only carries and publishes JSON objects and validates the JSON fields, resolves the delivery target and refuses an undeliverable target, and nothing more. It does not interpret that program's commands or request body content and makes no allow, deny, gate or policy decision for it; the program behind the suffix interprets and decides. Until it is built, no phone path through ntfy to the bridge or another program behind a `bridge:` suffix exists, and the phone path ends at OpenCode through the relay's existing phone handling, which is unchanged.
 
-Deferred.
+Done when a phone command reaches user-supplied software and its reply arrives on the topic, with no external manager name or verb in this repository. Deferred.
 
 ## 10.23 Config value references
 

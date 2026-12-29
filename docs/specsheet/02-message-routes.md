@@ -155,16 +155,16 @@ Walk through it:
 
 ## Split between the directions
 
-The plugin saw exact in-process events, which made outbound exact and immediate, but it could not do inbound: an instance ran per loaded project, so two loaded projects would handle the same phone message twice, and it died when the project closed. The Rust outbound keeps the exact-event model through the OpenCode event stream and stays in one process.
+Outbound keeps the exact-event model through the OpenCode event stream and stays in one process.
 
-The relay does inbound because it is one process for all topics, independent of any project window. It cannot see agent internals, so it injects prompts through the local API instead. Both directions now share that one process.
+The relay does inbound because it is one process for all topics, independent of any project window. It cannot see agent internals, so it injects prompts through the local API instead. Both directions share that one process.
 
 ## The merged relay
 
 The relay is one Rust app that owns the subscription to ntfy, the subscription to the OpenCode event stream, and the local API client. Same topic, same tags, same filters, same phone app. The command and control code becomes the `control` module in `inbound` with the same `.json` schema; the handler registry moves with it, and the harness adapter traits stay a separate layer so pi and omp plug in beside OpenCode.
 
 ```
-AFTER THE MERGE, INBOUND
+INBOUND
 
 [Android app] -> [TLS terminator, proxy only] -> [ntfy server]
                                           ^
@@ -180,7 +180,7 @@ AFTER THE MERGE, INBOUND
 ```
 
 ```
-AFTER THE MERGE, OUTBOUND
+OUTBOUND
 
 [Session] -> [OpenCode server]
                     |
@@ -195,12 +195,12 @@ AFTER THE MERGE, OUTBOUND
 
 Properties of the one-process relay:
 
-- The plugin is not on the live path. Outbound is a subscriber to the event stream instead of a set of in-process plugin instances.
-- The patch script and the location gate left the live path; the plugin and its cache copy are not a rollback path.
-- The relay's `opencode api` calls became direct HTTP calls, so no child process and no PATH assumptions.
+- Outbound is a subscriber to the OpenCode event stream.
+- The plugin and its cache copy are not a rollback path.
+- The relay's `opencode api` calls are direct HTTP calls, so no child process and no PATH assumptions.
 - One config, one token, one lock, one log for both directions.
-- The `ntfy_send_file` tool moved to an MCP server in the same app, so OpenCode no longer holds the ntfy token.
+- The `ntfy_send_file` tool lives in an MCP server in the same app, so OpenCode holds no ntfy token.
 
-What stays identical: the broker, the phone app, the topic rule (project folder name), the `oc-out` tag, the 72 h history, the replay window, the dedupe rule, the own-subscription filter, the link-safety allowlist, and the `.ntfy-inbox` layout.
+Shared across both directions: the broker, the phone app, the topic rule (project folder name), the `oc-out` tag, the 72 h history, the replay window, the dedupe rule, the own-subscription filter, the link-safety allowlist, and the `.ntfy-inbox` layout.
 
 Open point: MCP is pull-only. A tool call is made by the session, so it cannot start a turn. The wake path is a separate local prompt call; MCP is for tools inside a running turn.

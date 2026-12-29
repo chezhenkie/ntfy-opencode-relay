@@ -86,7 +86,7 @@ After the install, check the path:
 curl.exe -sS https://ntfy.example.ts.net/v1/health
 ```
 
-The live install sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, named by `NTFY_RELAY_HOME`. A release folder is installed with one command, which places the four binaries, writes the missing configs, and registers the logon entry: one scheduled task on Windows, one systemd user unit on Linux, or a reported skip when there is no systemd. On Windows, `install` sets `NTFY_RELAY_HOME` with `setx`, which does not update the current shell; open a new shell, or use the full path, before the next command uses the variable.
+The install root sits outside the checkout in `%LOCALAPPDATA%\ntfy-relay\`, named by `NTFY_RELAY_HOME`. A release folder is installed with one command, which places the four binaries, writes the missing configs, and registers the logon entry: one scheduled task on Windows, one systemd user unit on Linux, or a reported skip when there is no systemd. On Windows, `install` sets `NTFY_RELAY_HOME` with `setx`, which does not update the current shell; open a new shell, or use the full path, before the next command uses the variable.
 
 ```powershell
 & .\ntfy-deploy.exe install
@@ -104,7 +104,7 @@ Permission replies are `/allow [code]`, `/always [code]` and `/deny [code]`. A p
 
 ## *everyday operations*
 
-`ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The default and live record is VPN-only; the LAN profile is opt-in. The relay keeps running with the same pid and token. On a native root a direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. On a container root there is no front or edge: the Docker publish is the host listener, the profile is proxy-only, and a terminator or forwarder in front targets the published port. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation.
+`ntfy-deploy.exe mode` selects a profile: a TLS proxy, a direct VPN interface, or a direct LAN interface. The default record is VPN-only; the LAN profile is opt-in. The relay keeps running with the same pid and token. On a native root a direct profile binds the interface address; a proxy profile leaves the public name to the VPN client's forwarder and keeps the front on loopback. On a container root there is no front or edge: the Docker publish is the host listener, the profile is proxy-only, and a terminator or forwarder in front targets the published port. No switch writes a portproxy row, firewall rule or route, and no switch needs elevation.
 The record and the two kinds are defined in [specsheet 13](docs/specsheet/13-network-vpn-switching.md). `tools\rotate-token.ps1 -User phone` issues a token, writes `ntfy-token.txt`, and optionally restarts the relay; revocation is a second run with `-RevokeOld <prefix>`.
 
 The one-page check, start and stop guide for the relay, its native child and the container is [docs/startup.md](docs/startup.md).

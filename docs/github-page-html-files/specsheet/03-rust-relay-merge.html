@@ -730,7 +730,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2 id="5-outbound-design"><span class="num">6</span>5. Outbound design</h2>
 <div class="rule"></div>
 <p>Subscribe with <code>types</code> set to the minimum: <code>session.created</code>, <code>session.deleted</code>, <code>session.status</code>, <code>session.execution.*</code>, <code>session.text.ended</code>, <code>filesystem.changed</code>, <code>permission.*</code>, <code>form.created</code>. Idle comes from <code>session.status</code> with type idle or from <code>session.execution.succeeded</code>. Deltas are not needed if <code>session.text.ended</code> carries the complete part text, which the outbound worker relies on.</p>
-<p>Mapping, carried over from patches 1 to 5:</p>
+<p>Mapping:</p>
 <table><thead><tr><th>Event</th><th>Push</th></tr></thead><tbody>
 <tr><td><code>session.execution.succeeded</code></td><td>idle</td></tr>
 <tr><td><code>session.status</code> with idle</td><td>idle, debounced against the success</td></tr>
@@ -801,7 +801,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Cutover. Remove the plugin from <code>opencode.jsonc</code>, stop the Node relay, start the Rust binary, verify turn text, files, permissions, and phone replies, keeping the Node relay in the last known good commit as rollback.</li>
 <li>Cleanup. Delete <code>ntfy-opencode-modified-plugin</code> and the patch script.</li>
 </ol>
-<p>Steps 1 to 6 are complete: the plugin, verifier and Node relay are removed. The gate covered turn text, one long turn (11361-byte attachment), a three-file set, a permission ask with the 15 s grace, a question form, and child-session suppression. The MCP tool was called by an agent and returned <code>Sent ...</code> text.</p>
+<p>Steps 1 to 6 are complete: the plugin, verifier and Node relay are removed.</p>
 <p>Rollback: run a previous <code>ntfy-relay.exe</code> build, or check out a last known good commit and rebuild. There is no second implementation to switch to.</p>
 <h2 id="10-testing"><span class="num">11</span>10. Testing</h2>
 <div class="rule"></div>

@@ -199,6 +199,7 @@ ntfy-opencode-relay\
   e2e-smoke-tests\
     smoke.mjs                     live ntfy smoke: health, auth, publish, SSE, attachment
     front.mjs                     native front: WebSocket, 16 MiB attachment, wake concurrency
+    shared.mjs                    shared helpers for smoke.mjs and front.mjs: token file, formatting, HTTP wrapper
     run-windows.ps1, run-linux.sh  platform wrappers
     README.md                     usage, checks, options
   resources\                      local artifacts, gitignored
