@@ -3,14 +3,14 @@
 ## Header
 
 - Scope: how `/allow`, `/always`, and `/deny` from the phone select the OpenCode session and permission request they answer.
-- Status: implemented and live-verified on 2026-11-13; the UI-driven ask case passed on 2026-11-18. The local audit holds the matrix.
-- Related: `01-phone-continuation.md` (phone permission behavior), `08-comms-and-mcp.md` (interfaces), `../operations.md` (notification behavior), `../phone-app-user-manual.md` (phone commands), `../open-work.md` item 10.2.
+- Status: implemented.
+- Related: `01-phone-continuation.md` (phone permission behavior), `08-comms-and-mcp.md` (interfaces), `../operations.md` (notification behavior), `../phone-app-user-manual.md` (phone commands).
 
 ## 1. Problem
 
 A phone reply is routed by ambient state, not by the notification the user saw. The push names the session, and the relay holds the request id; the reply path ignores both and re-resolves a session from the pin, then asks only that session for pending permissions. Any ask in another session is unreachable from the phone, and the error names the pinned session as if no ask existed.
 
-Live evidence, 2026-11-13:
+The failure:
 
 - Two API sessions raised `permission.asked` for `net user`; the relay published both pushes 15 s later (`permission requested`, tags `lock,oc-out`).
 - The pin pointed at an older session, `Handoff status check`.
@@ -21,7 +21,7 @@ The same failure occurs with one session when the pin is stale, and with any ask
 
 ## 2. Root cause
 
-`reply_to_permission` in `rust/crates/inbound/src/permission.rs` at the time of the report (the pre-fix flow):
+`reply_to_permission` in `rust/crates/inbound/src/permission.rs` before the fix:
 
 1. calls `resolve_session(adapter, entry, pin, prefer_running)`,
 2. lists pending permissions only for that resolved session,
@@ -36,7 +36,7 @@ The function never uses the ask that the outbound scheduler published. The regis
 
 A permission request becomes a first-class object from the moment its push is published. The session and request id are bound at publish time and stored with a short code. A phone reply resolves that record. No part of the permission reply path reads the routing hint, the routing preference, the active map, or session recency.
 
-The routing hint keeps its meaning for text prompts only. Since 0.11.0 it is a one-shot pending target plus a 10-minute continuity hint, not a pin; the reply path still ignores it. Reaching the right session is achieved by not guessing: the ask carries the session it belongs to.
+The routing hint keeps its meaning for text prompts only. It is a one-shot pending target plus a 10-minute continuity hint, not a pin; the reply path still ignores it. Reaching the right session is achieved by not guessing: the ask carries the session it belongs to.
 
 ## 4. Requirements
 
@@ -148,7 +148,7 @@ Unit, fake adapter and fake permissions API:
 - Outbound: entry persisted before publish; persist failure suppresses the publish and retries; publish failure removes the entry; `permission.replied` removes the entry.
 - App: `/status` includes `asks`; no permission path calls `resolve_session`.
 
-Live acceptance, after the 0.9.0 swap:
+Acceptance:
 
 1. Pin the topic to a session with no pending ask.
 2. Raise `net user` in a different session.
@@ -160,10 +160,7 @@ Live acceptance, after the 0.9.0 swap:
 
 ## 12. Migration
 
-- Version 0.9.0: daemon behavior and phone reply routing change.
 - No config change. The registry file is optional; a previous binary ignores it.
-- Docs to update in the same change: this file, `../phone-app-user-manual.md` (reply line and code), `../operations.md` (permission routing, the pin is prompt-only), `../tree.md` (new spec file), `../open-work.md` 10.2 (unblocked only after live acceptance), `CHANGELOG.md`.
-- The 10.2 audit records the defect, the fix version, and the completed live matrix.
 
 ## 13. Out of scope
 

@@ -736,7 +736,7 @@ ntfy-deploy status</code></pre>
 <p>A container root is recreated with <code>NTFY_BASE_URL</code> and <code>NTFY_BEHIND_PROXY</code>. A native root rewrites <code>native/data/server.yml</code> with the base URL, keeps <code>behind-proxy: false</code>, and restarts only the ntfy child; the relay keeps running.</p>
 <h2 id="55-remove-an-old-vpn-facing-portproxy"><span class="num">5</span>5.5 Remove an old VPN-facing portproxy</h2>
 <div class="rule"></div>
-<p>A root migrated from 0.7.4 can still carry the retired rows. Delete them once, elevated, before the new relay binds the interface address:</p>
+<p>A root migrated from the old portproxy model can still carry the retired rows. Delete them once, elevated, before the relay binds the interface address:</p>
 <pre><code class="language-powershell">netsh interface portproxy delete v4tov6 listenaddress=&lt;old-address&gt; listenport=8810
 netsh interface portproxy show all</code></pre>
 <p>Expected after the migration: no portproxy row remains. This is a one-time migration command, not part of a switch. The new tool never runs <code>netsh</code>.</p>

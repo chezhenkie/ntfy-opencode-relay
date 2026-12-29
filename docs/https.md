@@ -109,7 +109,7 @@ A container root is recreated with `NTFY_BASE_URL` and `NTFY_BEHIND_PROXY`. A na
 
 ## 5.5 Remove an old VPN-facing portproxy
 
-A root migrated from 0.7.4 can still carry the retired rows. Delete them once, elevated, before the new relay binds the interface address:
+A root migrated from the old portproxy model can still carry the retired rows. Delete them once, elevated, before the relay binds the interface address:
 
 ```powershell
 netsh interface portproxy delete v4tov6 listenaddress=<old-address> listenport=8810

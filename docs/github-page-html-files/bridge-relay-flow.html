@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bridge mode, relay and opencode</title>
+<title>relay control line, manager and opencode</title>
 <script>
   (function () {
     var p = /[?&]mode=(dark|light)\b/.exec(window.location.search || '');
@@ -287,19 +287,22 @@
 
 <main>
 
-  <!-- Page copy: replace the title and subtitle. -->
-  <h1>bridge mode, relay and opencode</h1>
-  <p class="sub">The phone reaches the relay over ntfy. The relay is the command and control for the phone and the bridge mode, and the bridge mode lets the user's own management software control the relay service and, through the local control line, send JSON over REST to have the relay execute its wishes on OpenCode and return the result.</p>
+  <h1>relay control line, manager and opencode</h1>
+  <p class="sub">The phone reaches ntfy through the relay front. The relay holds the ntfy token and the OpenCode client, and a loopback control endpoint lets a user-supplied manager read relay state, start and stop the relay in a managed root, and drive the OpenCode actions, the bridge lane and the Herdr executor.</p>
 
   <section>
     <div class="head">
-      <h2>before: bridge mode reads, relay routes</h2>
+      <h2>map: phone, relay, opencode and manager</h2>
     </div>
-    <p class="note">The relay holds the ntfy token and the OpenCode client. The bridge mode starts and stops the relay and reads its files; it holds no ntfy token and no OpenCode client. The endpoint file carries the pid, port and per-process token, which is the manager's credential for the control line in the next map.</p>
-    <svg viewBox="0 0 1040 600" role="img" aria-label="Previous map: the phone publishes to the front and edge, ntfy runs as the relay child, the relay calls OpenCode and publishes turns, MCP publishes files, and the bridge mode reads the relay root files and the endpoint token">
+    <p class="note">The relay holds the ntfy token and the OpenCode client. A user-supplied manager reads the relay root files, starts and stops the relay in a managed root, and calls the loopback control endpoint with the per-process token from the endpoint file. The front is part of the relay binary: it listens on loopback in every profile, the edge adds the active direct interface address, and a proxy profile leaves the public path to the VPN client's forwarder.</p>
+    <svg viewBox="0 0 1040 600" role="img" aria-label="Map: the phone publishes to the relay front, ntfy runs as the relay child, the relay calls OpenCode and publishes turns, MCP publishes files, the manager reads relay root files and calls the loopback control endpoint">
       <defs>
         <marker id="nowHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
+        </marker>
+        <marker id="nowHeadS" viewBox="0 0 10 10" refX="0" refY="5"
+                markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
         </marker>
       </defs>
@@ -312,7 +315,8 @@
       <rect class="card" x="280" y="50" width="200" height="90" rx="3"/>
       <text class="t" x="296" y="76">front and edge</text>
       <text class="d" x="296" y="94">8810 on loopback</text>
-      <text class="d" x="296" y="109">and the vpn address</text>
+      <text class="d" x="296" y="109">edge: direct interface</text>
+      <text class="d" x="296" y="124">proxy: client forwarder</text>
 
       <rect class="card" x="280" y="190" width="200" height="90" rx="3"/>
       <text class="t" x="296" y="216">ntfy server</text>
@@ -330,15 +334,16 @@
       <text class="d" x="856" y="154">sessions, prompts</text>
       <text class="d" x="856" y="169">GET /api/event</text>
 
-      <rect class="card" x="840" y="280" width="180" height="90" rx="3"/>
+      <rect class="card" x="840" y="280" width="180" height="100" rx="3"/>
       <text class="t" x="856" y="306">ntfy-relay mcp</text>
       <text class="d" x="856" y="324">stdio json-rpc</text>
-      <text class="d" x="856" y="339">send_file tool</text>
-      <text class="d" x="856" y="354">publishes via 8810</text>
+      <text class="d" x="856" y="339">send_file always</text>
+      <text class="d" x="856" y="354">ask, result: web route</text>
+      <text class="d" x="856" y="369">publishes via 8810</text>
 
       <rect class="card" x="180" y="370" width="480" height="200" rx="3"/>
       <text class="t" x="196" y="396">relay root</text>
-      <text class="d" x="196" y="414">files the bridge mode may read</text>
+      <text class="d" x="196" y="414">files the manager may read</text>
       <rect class="tag" x="198" y="434" width="10" height="10"/>
       <text class="d" x="218" y="444">ntfy-relay.json  config</text>
       <rect class="tag" x="198" y="460" width="10" height="10"/>
@@ -351,12 +356,14 @@
       <text class="d" x="218" y="548">ntfy-relay-endpoint.json  pid, port, token</text>
 
       <rect class="card" x="840" y="400" width="180" height="160" rx="3"/>
-      <text class="t" x="856" y="426">bridge mode</text>
-      <text class="d" x="856" y="444">external manager</text>
+      <text class="t" x="856" y="426">manager</text>
+      <text class="d" x="856" y="444">user-supplied software</text>
       <text class="d" x="856" y="459">same host</text>
-      <text class="d" x="856" y="474">start: run</text>
-      <text class="d" x="856" y="489">stop: ntfy-admin</text>
-      <text class="d" x="856" y="504">reads files only</text>
+      <text class="d" x="856" y="474">managed: run</text>
+      <text class="d" x="856" y="489">stop: ntfy-admin stop</text>
+      <text class="d" x="856" y="504">reads the relay files</text>
+      <text class="d" x="856" y="519">control: REST, bearer</text>
+      <text class="d" x="856" y="534">carrier routes wrapped</text>
 
       <line class="arrow" x1="220" y1="95" x2="272" y2="95" marker-end="url(#nowHead)"/>
       <text class="cap" x="224" y="73">http(s)</text>
@@ -384,120 +391,11 @@
       <text class="cap" x="942" y="238">stdio</text>
       <text class="cap" x="942" y="252">api: JSON-RPC</text>
 
-      <line class="dash" x1="668" y1="490" x2="832" y2="490" marker-end="url(#nowHead)"/>
-      <text class="cap" x="672" y="466">files</text>
-      <text class="cap" x="672" y="480">api: JSON</text>
-
-      <path class="dash" d="M 840 420 H 810 V 200 H 784" marker-end="url(#nowHead)"/>
-      <text class="cap" x="756" y="398">process</text>
-      <text class="cap" x="756" y="412">api: CLI</text>
-    </svg>
-  </section>
-
-  <section>
-    <div class="head">
-      <h2>now: bridge mode commands through the relay</h2>
-    </div>
-    <p class="note">The relay keeps the token and the publisher role; one local REST channel carries the bridge mode's sessions, prompt, reply, stats and wake and the bridge lane, both ways. The channel is implemented and live in 0.7.11.</p>
-    <svg viewBox="0 0 1040 600" role="img" aria-label="Current map: the same relay topology with one two-way REST channel between the bridge mode and the relay, while the bridge mode still reads the relay root files">
-      <defs>
-        <marker id="nextHead" viewBox="0 0 10 10" refX="9" refY="5"
-                markerWidth="7" markerHeight="7" orient="auto">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
-        </marker>
-        <marker id="nextHeadS" viewBox="0 0 10 10" refX="0" refY="5"
-                markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
-        </marker>
-      </defs>
-
-      <rect class="card" x="20" y="50" width="200" height="90" rx="3"/>
-      <text class="t" x="36" y="76">phone</text>
-      <text class="d" x="36" y="94">ntfy Android</text>
-      <text class="d" x="36" y="109">token 'phone'</text>
-
-      <rect class="card" x="280" y="50" width="200" height="90" rx="3"/>
-      <text class="t" x="296" y="76">front and edge</text>
-      <text class="d" x="296" y="94">8810 on loopback</text>
-      <text class="d" x="296" y="109">and the vpn address</text>
-
-      <rect class="card" x="280" y="190" width="200" height="90" rx="3"/>
-      <text class="t" x="296" y="216">ntfy server</text>
-      <text class="d" x="296" y="234">127.0.0.1:8811</text>
-      <text class="d" x="296" y="249">native child, 72 h</text>
-
-      <rect class="focus" x="560" y="110" width="220" height="110" rx="3"/>
-      <text class="t" x="576" y="136">ntfy-relay</text>
-      <text class="d" x="576" y="154">one sse, one outbound</text>
-      <text class="d" x="576" y="169">topic per project</text>
-      <text class="d" x="576" y="184">publishes every turn</text>
-
-      <rect class="card" x="840" y="110" width="180" height="110" rx="3"/>
-      <text class="t" x="856" y="136">OpenCode server</text>
-      <text class="d" x="856" y="154">sessions, prompts</text>
-      <text class="d" x="856" y="169">GET /api/event</text>
-
-      <rect class="card" x="840" y="280" width="180" height="90" rx="3"/>
-      <text class="t" x="856" y="306">ntfy-relay mcp</text>
-      <text class="d" x="856" y="324">stdio json-rpc</text>
-      <text class="d" x="856" y="339">send_file tool</text>
-      <text class="d" x="856" y="354">publishes via 8810</text>
-
-      <rect class="card" x="180" y="370" width="480" height="200" rx="3"/>
-      <text class="t" x="196" y="396">relay root</text>
-      <text class="d" x="196" y="414">files the bridge mode may read</text>
-      <rect class="tag" x="198" y="434" width="10" height="10"/>
-      <text class="d" x="218" y="444">ntfy-relay.json  config</text>
-      <rect class="tag" x="198" y="460" width="10" height="10"/>
-      <text class="d" x="218" y="470">ntfy-relay-state.json  state</text>
-      <rect class="tag" x="198" y="486" width="10" height="10"/>
-      <text class="d" x="218" y="496">ntfy-relay-state.lock  lock</text>
-      <rect class="tag" x="198" y="512" width="10" height="10"/>
-      <text class="d" x="218" y="522">ntfy-relay.log  heartbeat</text>
-      <rect class="tag" x="198" y="538" width="10" height="10"/>
-      <text class="d" x="218" y="548">ntfy-relay-endpoint.json  pid, port, token</text>
-
-      <rect class="card" x="840" y="400" width="180" height="160" rx="3"/>
-      <text class="t" x="856" y="426">bridge mode</text>
-      <text class="d" x="856" y="444">external manager</text>
-      <text class="d" x="856" y="459">same host</text>
-      <text class="d" x="856" y="474">run; stop: ntfy-admin</text>
-      <text class="d" x="856" y="489">rest: sessions, prompt, reply</text>
-      <text class="d" x="856" y="504">stats: queue, frontAsleep</text>
-      <text class="d" x="856" y="519">wake + lane: REST</text>
-      <text class="d" x="856" y="534">reads the relay files</text>
-
-      <line class="arrow" x1="220" y1="95" x2="272" y2="95" marker-end="url(#nextHead)"/>
-      <text class="cap" x="224" y="73">http(s)</text>
-      <text class="cap" x="224" y="87">api: REST</text>
-
-      <line class="arrow" x1="380" y1="140" x2="380" y2="172" marker-end="url(#nextHead)"/>
-      <text class="cap" x="392" y="152">tcp</text>
-      <text class="cap" x="392" y="166">api: raw</text>
-
-      <line class="arrow" x1="552" y1="200" x2="488" y2="200" marker-end="url(#nextHead)"/>
-      <text class="cap" x="492" y="176">http post</text>
-      <text class="cap" x="492" y="190">api: REST</text>
-      <line class="arrow" x1="488" y1="216" x2="552" y2="216" marker-end="url(#nextHead)"/>
-      <text class="cap" x="492" y="234">http sse</text>
-      <text class="cap" x="492" y="248">api: SSE</text>
-
-      <path class="arrow" d="M 680 110 V 60 H 900 V 106" marker-end="url(#nextHead)"/>
-      <text class="cap" x="730" y="42">http json</text>
-      <text class="cap" x="730" y="56">api: REST</text>
-      <path class="arrow" d="M 884 110 V 76 H 696 V 106" marker-end="url(#nextHead)"/>
-      <text class="cap" x="730" y="90">http sse</text>
-      <text class="cap" x="730" y="104">api: SSE</text>
-
-      <line class="dash" x1="930" y1="220" x2="930" y2="272" marker-end="url(#nextHead)"/>
-      <text class="cap" x="942" y="238">stdio</text>
-      <text class="cap" x="942" y="252">api: JSON-RPC</text>
-
-      <path class="dash" d="M 840 440 H 810 V 200 H 784" marker-start="url(#nextHeadS)" marker-end="url(#nextHead)"/>
+      <path class="dash" d="M 840 440 H 810 V 200 H 784" marker-start="url(#nowHeadS)" marker-end="url(#nowHead)"/>
       <text class="cap" x="750" y="300">http json</text>
       <text class="cap" x="750" y="314">api: REST</text>
 
-      <line class="dash" x1="668" y1="490" x2="832" y2="490" marker-end="url(#nextHead)"/>
+      <line class="dash" x1="668" y1="490" x2="832" y2="490" marker-end="url(#nowHead)"/>
       <text class="cap" x="672" y="466">files</text>
       <text class="cap" x="672" y="480">api: JSON</text>
     </svg>
@@ -507,8 +405,8 @@
     <div class="head">
       <h2>detail: relay, opencode and mcp</h2>
     </div>
-    <p class="note">The relay is one binary: a front, an SSE feed, an inbound router, an outbound task, a control endpoint and a separate mcp mode. OpenCode spawns that mcp mode for send_file, always listed, and ask and result only while the web route is active.</p>
-    <svg viewBox="0 0 1040 850" role="img" aria-label="Detail map: the relay internals on the left, the OpenCode server on the right, and the relay mcp mode spawned by OpenCode">
+    <p class="note">The relay is one binary: a front, an SSE feed, an inbound router, an outbound task, a control endpoint with the Herdr executor, and a separate mcp mode. OpenCode spawns that mcp mode for send_file, always listed, and ask and result only while the web route is active.</p>
+    <svg viewBox="0 0 1040 850" role="img" aria-label="Detail map: the relay internals on the left, the OpenCode server on the right, the manager below right, and the relay mcp mode spawned by OpenCode">
       <defs>
         <marker id="zoomHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
@@ -526,7 +424,7 @@
 
       <rect class="card" x="40" y="86" width="360" height="56" rx="3"/>
       <text class="t" x="58" y="112">front and edge</text>
-      <text class="d" x="58" y="130">8810 loopback, ntfy token</text>
+      <text class="d" x="58" y="130">8810 loopback; direct edge or forwarder</text>
 
       <rect class="card" x="40" y="158" width="360" height="56" rx="3"/>
       <text class="t" x="58" y="184">SSE subscription</text>
@@ -542,24 +440,27 @@
       <text class="d" x="58" y="360">turns, files, asks</text>
       <text class="d" x="58" y="375">one publish per turn</text>
 
-      <rect class="card" x="40" y="402" width="360" height="56" rx="3"/>
+      <rect class="card" x="40" y="402" width="360" height="100" rx="3"/>
       <text class="t" x="58" y="428">control endpoint</text>
       <text class="d" x="58" y="446">http json, bearer</text>
+      <text class="d" x="58" y="461">bodyHash wrapper on carrier POST</text>
+      <text class="d" x="58" y="476">topics, stop, mode, sessions, prompt</text>
+      <text class="d" x="58" y="491">reply, stats, wake, bridge lane, herdr</text>
 
-      <rect class="card" x="40" y="464" width="360" height="90" rx="3"/>
-      <text class="t" x="58" y="490">relay root</text>
-      <text class="d" x="58" y="508">state, lock, log</text>
-      <text class="d" x="58" y="523">files the bridge mode reads</text>
+      <rect class="card" x="40" y="518" width="360" height="90" rx="3"/>
+      <text class="t" x="58" y="544">relay root</text>
+      <text class="d" x="58" y="562">state, lock, log</text>
+      <text class="d" x="58" y="577">files the manager reads</text>
 
-      <rect class="card" x="40" y="570" width="360" height="140" rx="3"/>
-      <text class="t" x="58" y="596">ntfy-relay mcp</text>
-      <text class="d" x="58" y="614">separate process, same binary</text>
-      <text class="d" x="58" y="629">stdio json-rpc, send_file always</text>
-      <text class="d" x="58" y="644">send_file, publishes via 8810</text>
-      <text class="d" x="58" y="659">ask and result while web route active</text>
+      <rect class="card" x="40" y="624" width="360" height="140" rx="3"/>
+      <text class="t" x="58" y="650">ntfy-relay mcp</text>
+      <text class="d" x="58" y="668">separate process, same binary</text>
+      <text class="d" x="58" y="683">stdio json-rpc, send_file always</text>
+      <text class="d" x="58" y="698">publishes via 8810</text>
+      <text class="d" x="58" y="713">ask and result while web route active</text>
 
-      <line class="arrow" x1="220" y1="214" x2="220" y2="222" marker-end="url(#zoomHead)"/>
-      <line class="arrow" x1="220" y1="458" x2="220" y2="462" marker-end="url(#zoomHead)"/>
+      <line class="arrow" x1="220" y1="214" x2="220" y2="226" marker-end="url(#zoomHead)"/>
+      <line class="arrow" x1="220" y1="502" x2="220" y2="514" marker-end="url(#zoomHead)"/>
 
       <rect class="card" x="500" y="50" width="300" height="420" rx="6"/>
       <rect class="tag" x="512" y="34" width="160" height="26" rx="3"/>
@@ -585,14 +486,16 @@
       <text class="d" x="538" y="446">spawns ntfy-relay mcp</text>
 
       <rect class="card" x="840" y="540" width="180" height="280" rx="3"/>
-      <text class="t" x="856" y="566">bridge mode</text>
-      <text class="d" x="856" y="590">external manager</text>
+      <text class="t" x="856" y="566">manager</text>
+      <text class="d" x="856" y="590">user-supplied software</text>
       <text class="d" x="856" y="610">same host</text>
-      <text class="d" x="856" y="630">run; stop: ntfy-admin</text>
-      <text class="d" x="856" y="650">rest: sessions, prompt, reply</text>
-      <text class="d" x="856" y="670">stats: queue, frontAsleep</text>
-      <text class="d" x="856" y="690">wake + lane: REST</text>
-      <text class="d" x="856" y="710">reads the relay files</text>
+      <text class="d" x="856" y="630">managed: run</text>
+      <text class="d" x="856" y="650">stop: ntfy-admin stop</text>
+      <text class="d" x="856" y="670">reads the relay files</text>
+      <text class="d" x="856" y="690">control: REST, bearer</text>
+      <text class="d" x="856" y="710">carrier routes wrapped</text>
+      <text class="d" x="856" y="730">OpenCode actions, bridge lane</text>
+      <text class="d" x="856" y="750">POST /v1/herdr</text>
 
       <line class="arrow" x1="428" y1="265" x2="492" y2="265" marker-end="url(#zoomHead)"/>
       <text class="cap" x="430" y="241">http json</text>
@@ -601,15 +504,12 @@
       <text class="cap" x="430" y="327">http sse</text>
       <text class="cap" x="430" y="341">api: SSE</text>
 
-      <path class="arrow" d="M 520 430 H 432 V 590 H 408" marker-end="url(#zoomHead)"/>
-      <text class="cap" x="464" y="520">stdio</text>
+      <path class="arrow" d="M 520 430 H 432 V 650 H 408" marker-end="url(#zoomHead)"/>
+      <text class="cap" x="444" y="520">stdio</text>
 
-      <path class="arrow" d="M 840 740 H 428" marker-end="url(#zoomHead)"/>
-      <text class="cap" x="432" y="730">manager</text>
-
-      <line class="dash" x1="840" y1="790" x2="428" y2="790" marker-start="url(#zoomHeadS)" marker-end="url(#zoomHead)"/>
-      <text class="cap" x="432" y="766">http json</text>
-      <text class="cap" x="432" y="780">api: REST</text>
+      <path class="arrow" d="M 840 620 H 460 V 452 H 404" marker-end="url(#zoomHead)"/>
+      <text class="cap" x="470" y="540">http json</text>
+      <text class="cap" x="470" y="554">api: REST, bearer</text>
     </svg>
   </section>
 
@@ -617,90 +517,79 @@
     <div class="head">
       <h2>links: the protocol on every edge</h2>
     </div>
-    <p class="note">Transport is the protocol and framing on each link. API style is the request format the sender uses. The state column marks what exists today and what is proposed.</p>
+    <p class="note">Transport is the protocol and framing on each link. API style is the request format the sender uses.</p>
     <table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead>
         <tr style="text-align:left;border-bottom:1px solid var(--page-line)">
           <th style="padding:8px 10px 8px 0;font-weight:600">Link</th>
           <th style="padding:8px 10px 8px 0;font-weight:600">Transport</th>
-          <th style="padding:8px 10px 8px 0;font-weight:600">API style</th>
-          <th style="padding:8px 0;font-weight:600">State</th>
+          <th style="padding:8px 0;font-weight:600">API style</th>
         </tr>
       </thead>
       <tbody>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">phone to front and edge</td>
           <td style="padding:8px 10px 8px 0">HTTP(S)</td>
-          <td style="padding:8px 10px 8px 0">REST, ntfy publish API, token 'phone'</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">REST, ntfy publish API, token 'phone'</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">front and edge to ntfy</td>
           <td style="padding:8px 10px 8px 0">TCP tunnel</td>
-          <td style="padding:8px 10px 8px 0">raw bytes</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">raw bytes</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">relay to ntfy</td>
           <td style="padding:8px 10px 8px 0">HTTP POST</td>
-          <td style="padding:8px 10px 8px 0">REST, ntfy publish API, tag 'oc-out'</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">REST, ntfy publish API, tag 'oc-out'</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">ntfy to relay</td>
           <td style="padding:8px 10px 8px 0">HTTP GET, SSE</td>
-          <td style="padding:8px 10px 8px 0">SSE, ntfy event API</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">SSE, ntfy event API</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">relay to OpenCode</td>
           <td style="padding:8px 10px 8px 0">HTTP JSON</td>
-          <td style="padding:8px 10px 8px 0">REST, /api/session prompt, permission, compact</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">REST, /api/session prompt, permission, compact</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">OpenCode to relay</td>
           <td style="padding:8px 10px 8px 0">HTTP GET, SSE</td>
-          <td style="padding:8px 10px 8px 0">SSE, /api/event</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">SSE, /api/event</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">OpenCode to MCP</td>
           <td style="padding:8px 10px 8px 0">stdio</td>
-          <td style="padding:8px 10px 8px 0">JSON-RPC, 'send_file' always, 'ask'/'result' while web route active</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">JSON-RPC, 'send_file' always, 'ask'/'result' while web route active</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
           <td style="padding:8px 10px 8px 0;white-space:nowrap">MCP to front and edge</td>
           <td style="padding:8px 10px 8px 0">HTTP POST</td>
-          <td style="padding:8px 10px 8px 0">REST, ntfy publish API</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">REST, ntfy publish API</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
-          <td style="padding:8px 10px 8px 0;white-space:nowrap">bridge mode to relay</td>
+          <td style="padding:8px 10px 8px 0;white-space:nowrap">manager to relay process</td>
           <td style="padding:8px 10px 8px 0">process create; HTTP</td>
-          <td style="padding:8px 10px 8px 0">CLI for start, REST for stop</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">run for start, ntfy-admin stop for stop</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
-          <td style="padding:8px 10px 8px 0;white-space:nowrap">relay root to bridge mode</td>
+          <td style="padding:8px 10px 8px 0;white-space:nowrap">relay root to manager</td>
           <td style="padding:8px 10px 8px 0">files</td>
-          <td style="padding:8px 10px 8px 0">JSON and text</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">JSON and text</td>
         </tr>
         <tr>
-          <td style="padding:8px 10px 8px 0;white-space:nowrap">bridge mode to relay control</td>
+          <td style="padding:8px 10px 8px 0;white-space:nowrap">manager to relay control</td>
           <td style="padding:8px 10px 8px 0">HTTP JSON</td>
-          <td style="padding:8px 10px 8px 0">REST with bearer, both ways; sessions, prompt, reply, stats, wake, bridge lane</td>
-          <td style="padding:8px 0">now</td>
+          <td style="padding:8px 0">REST with bearer; carrier POST routes take a bodyHash wrapper and answer wrapped; topics, status, stop, mode, sessions, prompt, reply, stats, wake, /v1/bridge lane, POST /v1/herdr</td>
         </tr>
       </tbody>
     </table>
   </section>
 
-  <footer></footer>
+  <footer>the control endpoint is loopback only and every request carries the endpoint bearer</footer>
 
 </main>
+
 
 <script>
   (function () {

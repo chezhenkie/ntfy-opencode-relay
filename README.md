@@ -47,7 +47,7 @@ The relay sits between two systems that never meet and is the only process that 
 
 ## *bridge mode*
 
-The relay is the command and control for the phone and the bridge mode, and it can run under the user's own management software. The manager starts and stops the relay and reads its status, lock, state, log and config. The relay already holds an OpenCode API client and the only host-side ntfy token, so the manager needs no ntfy token, no OpenCode API client, no MCP server, no extra listener and no second channel. The design adds a local JSON/REST control line through the relay: the manager sends a request, the relay executes it on OpenCode and returns the result. OpenCode is the server; the relay is one of its clients, and the desktop app is another. The control endpoint carries topics, status, stop and mode, and the OpenCode actions (`sessions`, `prompt`, `reply`, `stats` and `wake`) are implemented on the relay side, with `frontAsleep` on `stats` and the /v1/bridge routes implemented (bridge-to-agent delivery on `POST /v1/bridge`, agent-to-bridge queueing on `POST /v1/bridge/reply`, inbox poll and ack); the relay control client module that calls them is built in its own project and passed its live carrier check on 0.7.11. The operator commands and the marker are in [managed root](docs/managed-root.md).
+The relay is the command and control for the phone and a user-supplied manager, and it can run under that management software. The manager starts and stops the relay and reads its status, lock, state, log and config. The relay holds an OpenCode API client and the only host-side ntfy token, so the manager needs no ntfy token, no OpenCode API client, no MCP server, no extra listener and no second channel. A local JSON/REST control line on the loopback endpoint carries topics, status, stop, mode and the OpenCode actions (`sessions`, `prompt`, `reply`, `stats` and `wake`, with `frontAsleep` on `stats`), the `/v1/bridge` routes (bridge-to-agent delivery on `POST /v1/bridge`, agent-to-bridge queueing on `POST /v1/bridge/reply`, inbox poll and ack) and the generic `POST /v1/herdr` executor for any manager holding the endpoint token. Carrier POST routes take a `bodyHash` wrapper and answer wrapped. The operator commands and the marker are in [managed root](docs/managed-root.md).
 
 
 ## *how a message travels*
@@ -63,7 +63,7 @@ Reconnect and restart recover missed assistant text. Message-id dedupe prevents 
 
 The [manual index](https://chezhenkie.github.io/ntfy-opencode-relay/) opens the setup chapters and six diagrams: [inbound and outbound](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/inbound-outbound-message-flow.html),
 [commands and tags](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/commands-and-tags-flow.html), [ask and permission](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/ask-and-permission-flow.html),
-[bridge mode](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/bridge-relay-flow.html), [hashing and keying](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/hashing-flow.html),
+[relay control line](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/bridge-relay-flow.html), [hashing and keying](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/hashing-flow.html),
 and [relay crates](https://chezhenkie.github.io/ntfy-opencode-relay/github-page-html-files/relay-crates-map.html). The same pages are in `docs\github-page-html-files\`.
 
 
@@ -119,7 +119,7 @@ The default deployment is VPN-only: the active VPN profile is the only inbound p
 
 ## *development*
 
-The source is a Rust workspace under `rust\`; the Linux suite passes 985 tests and ignores 1 at the `825d486` gate. Crates (13): `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `web`, `herdr`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
+The source is a Rust workspace under `rust\`. Crates (13): `core`, `inbound`, `ntfy`, `opencode`, `outbound`, `control`, `native`, `web`, `herdr`, `app`, `deploy`, `auth` and `admin`. Crate boundaries are in [specsheet 06](docs/specsheet/06-rust-crate-split.md); the build, smoke test and cutover are in [operations 7.9](docs/operations.md#79-rust-daemon-build-smoke-cutover).
 
 Build and test from `rust\`:
 

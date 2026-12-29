@@ -1,6 +1,6 @@
 # 07 - reconnect backfill
 
-Status: implemented in the Rust daemon. The project-local JS forwarder and the loopback ingest are gone; completed assistant text is recovered from the message API. The decision row is 12 in `04-rust-relay-decisions.md`. Gate evidence is recorded under Live gate and in `docs/operations.md` 7.4.
+Status: implemented in the Rust daemon. The project-local JS forwarder and the loopback ingest are gone; completed assistant text is recovered from the message API. The decision row is 12 in `04-rust-relay-decisions.md`.
 
 ## Goal
 
@@ -73,8 +73,7 @@ Residual: `permission.asked` and `form.created` are transient and have no histor
 4. `rust/crates/outbound/runner.rs`: add gap tracking, the backfill task, session scope, cap, and the seen handoff. Keep it inside the reader/worker ownership model; no new process.
 5. `rust/crates/outbound/ingest.rs`: delete after the gate; first leave it compiled but unused, then remove the registration and config references in the same commit as the plugin deletion.
 6. Delete `.opencode\plugins\ntfy-forwarder`, its test, the loopback registration writer, and every ingest token doc. Remove `ntfy-relay-forward.json` from the state directory at upgrade.
-7. Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, handoff, and crate split.
-8. Changelog 0.7.4: Rust-only event recovery; forwarder and ingest removed.
+7. Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, and crate split.
 
 ## Tests
 
@@ -91,17 +90,6 @@ Unit and integration:
 - cold start limits to the journal window and the top 20 sessions.
 - an assistant message without `time.completed` is skipped.
 
-Live gate:
-
-- Move `.opencode\plugins\ntfy-forwarder` out, run `opencode reload`, confirm no registration file.
-- Kill the relay mid-turn for 30 s; on restart, all parts arrive once.
-- Repeat with a 17 s gap; the old failure case now delivers parts 1 to 3.
-- Restart the daemon after a completed turn; no duplicate push.
-- Confirm `~/.local/state/opencode/ntfy-relay-forward.json` is absent and no process listens on the ingest path.
-- Run `cargo test --workspace`, `npm run tlds`, `npm run links`.
-
-Result 2026-11-12: the plugin was moved out and `opencode reload` ran; the relay was stopped for 41 s while a gate turn completed. The start logged `backfill cold=true sessions=20 messages=111 published=1`; the phone received `GATE-A`, `GATE-B`, `GATE-C` once. A second start logged `published=0`. A 17 s reconnect inside one process is covered by the runner tests (`a_reconnect_backfills_missed_messages_in_order_once`, `a_published_turn_blocks_a_later_backfill`, `buffered_parts_are_dropped_after_backfill_delivers_the_message`); it was not forced live because it needs a dropped `/api/event` stream. The registration file and `.opencode\` are gone.
-
 ## Acceptance
 
 - Turn text survives a stream gap and a daemon restart with no JS plugin loaded.
@@ -109,5 +97,3 @@ Result 2026-11-12: the plugin was moved out and `opencode reload` ran; the relay
 - No loopback ingest, registration file, or ingest token remains.
 - Live and backfilled text never double-publish.
 - Permission and question gaps are not recovered; the backfill completion log records cold, gap, sessions, messages and published counts only.
-
-Acceptance, 2026-11-12: all items hold. `cargo test --workspace` 295 on Linux and 296 on Windows, the 94-case JS suite (since deleted with the Node relay), `npm run tlds` 1285, `npm run links` over every tracked markdown file.

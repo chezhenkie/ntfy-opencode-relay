@@ -670,13 +670,13 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <div class="rule"></div>
 <ul>
 <li>Scope: how <code>/allow</code>, <code>/always</code>, and <code>/deny</code> from the phone select the OpenCode session and permission request they answer.</li>
-<li>Status: implemented and live-verified on 2026-11-13; the UI-driven ask case passed on 2026-11-18. The local audit holds the matrix.</li>
-<li>Related: <code>01-phone-continuation.md</code> (phone permission behavior), <code>08-comms-and-mcp.md</code> (interfaces), <code>../operations.md</code> (notification behavior), <code>../phone-app-user-manual.md</code> (phone commands), <code>../open-work.md</code> item 10.2.</li>
+<li>Status: implemented.</li>
+<li>Related: <code>01-phone-continuation.md</code> (phone permission behavior), <code>08-comms-and-mcp.md</code> (interfaces), <code>../operations.md</code> (notification behavior), <code>../phone-app-user-manual.md</code> (phone commands).</li>
 </ul>
 <h2 id="1-problem"><span class="num">2</span>1. Problem</h2>
 <div class="rule"></div>
 <p>A phone reply is routed by ambient state, not by the notification the user saw. The push names the session, and the relay holds the request id; the reply path ignores both and re-resolves a session from the pin, then asks only that session for pending permissions. Any ask in another session is unreachable from the phone, and the error names the pinned session as if no ask existed.</p>
-<p>Live evidence, 2026-11-13:</p>
+<p>The failure:</p>
 <ul>
 <li>Two API sessions raised <code>permission.asked</code> for <code>net user</code>; the relay published both pushes 15 s later (<code>permission requested</code>, tags <code>lock,oc-out</code>).</li>
 <li>The pin pointed at an older session, <code>Handoff status check</code>.</li>
@@ -686,7 +686,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>The same failure occurs with one session when the pin is stale, and with any ask raised by an API session, a subagent, or a background run while the pinned session is idle.</p>
 <h2 id="2-root-cause"><span class="num">3</span>2. Root cause</h2>
 <div class="rule"></div>
-<p><code>reply_to_permission</code> in <code>rust/crates/inbound/src/permission.rs</code> at the time of the report (the pre-fix flow):</p>
+<p><code>reply_to_permission</code> in <code>rust/crates/inbound/src/permission.rs</code> before the fix:</p>
 <ol>
 <li>calls <code>resolve_session(adapter, entry, pin, prefer_running)</code>,</li>
 <li>lists pending permissions only for that resolved session,</li>
@@ -698,7 +698,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2 id="3-decision"><span class="num">4</span>3. Decision</h2>
 <div class="rule"></div>
 <p>A permission request becomes a first-class object from the moment its push is published. The session and request id are bound at publish time and stored with a short code. A phone reply resolves that record. No part of the permission reply path reads the routing hint, the routing preference, the active map, or session recency.</p>
-<p>The routing hint keeps its meaning for text prompts only. Since 0.11.0 it is a one-shot pending target plus a 10-minute continuity hint, not a pin; the reply path still ignores it. Reaching the right session is achieved by not guessing: the ask carries the session it belongs to.</p>
+<p>The routing hint keeps its meaning for text prompts only. It is a one-shot pending target plus a 10-minute continuity hint, not a pin; the reply path still ignores it. Reaching the right session is achieved by not guessing: the ask carries the session it belongs to.</p>
 <h2 id="4-requirements"><span class="num">5</span>4. Requirements</h2>
 <div class="rule"></div>
 <ul>
@@ -801,7 +801,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Outbound: entry persisted before publish; persist failure suppresses the publish and retries; publish failure removes the entry; <code>permission.replied</code> removes the entry.</li>
 <li>App: <code>/status</code> includes <code>asks</code>; no permission path calls <code>resolve_session</code>.</li>
 </ul>
-<p>Live acceptance, after the 0.9.0 swap:</p>
+<p>Acceptance:</p>
 <ol>
 <li>Pin the topic to a session with no pending ask.</li>
 <li>Raise <code>net user</code> in a different session.</li>
@@ -814,10 +814,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <h2 id="12-migration"><span class="num">13</span>12. Migration</h2>
 <div class="rule"></div>
 <ul>
-<li>Version 0.9.0: daemon behavior and phone reply routing change.</li>
 <li>No config change. The registry file is optional; a previous binary ignores it.</li>
-<li>Docs to update in the same change: this file, <code>../phone-app-user-manual.md</code> (reply line and code), <code>../operations.md</code> (permission routing, the pin is prompt-only), <code>../tree.md</code> (new spec file), <code>../open-work.md</code> 10.2 (unblocked only after live acceptance), <code>CHANGELOG.md</code>.</li>
-<li>The 10.2 audit records the defect, the fix version, and the completed live matrix.</li>
 </ul>
 <h2 id="13-out-of-scope"><span class="num">14</span>13. Out of scope</h2>
 <div class="rule"></div>

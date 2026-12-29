@@ -3,7 +3,7 @@
 ## Header
 
 - Scope: what the relay speaks today, what it will speak as it grows into command and control, how MCP servers are shaped and shared, and the naming rules that follow.
-- Status: decisions from the 2026-11-13 design discussion. The protocol table is verified against the live relay; the rest is forward-looking.
+- Status: the protocol table matches the relay; the shared-crate and command-layer sections are forward-looking.
 - Related: `00-overview.md` (standalone boundary), `06-rust-crate-split.md` (current crates), `README.md` (protocol table for readers).
 
 ## 1. Interfaces today
@@ -13,15 +13,13 @@
 | REST | ntfy server: `POST /<topic>` to publish, `PUT` for files, `GET /v1/health` | relay to ntfy |
 | REST | OpenCode server: `POST /api/session` to create, `/api/session/<id>/prompt`, `GET /api/session/<id>/permission` (client method only; the live reply path does not read the pending list), `/api/session/<id>/permission/<pid>/reply`, `DELETE /api/session/<id>/form/<fid>`, `/api/session/<id>/compact`, `GET /api/skill` | relay to OpenCode |
 | REST | OpenCode server reads: `GET /api/project`, `GET /api/session?project=...`, `GET /api/session/<id>`, `GET /api/session/active`, `GET /api/session/<id>/message` | relay to OpenCode |
-| Loopback control endpoint | `127.0.0.1:<port>` `/v1/...` (16 paths, spec 12) with the endpoint bearer | manager to relay |
+| Loopback control endpoint | `127.0.0.1:<port>` `/v1/...` (17 paths, spec 12) with the endpoint bearer | manager to relay |
 | SSE | ntfy `GET /<topics>/sse?since=`, and the OpenCode `GET /api/event` stream | long-lived read inside REST |
 | MCP | `ntfy-relay mcp` on stdio, `send_file` always, plus `ask` and `result` only while the web route is active | OpenCode calls the relay |
 
 REST plus SSE is the data and control plane. MCP, as served by the relay, is the file-send facade over the same publish path, plus `ask` and `result` over the gatehouse peer while the web route is active. The agent calls the relay MCP server; on the web route the relay itself calls gatehouse over MCP (spec 16), while the ntfy and OpenCode paths carry no relay-side MCP call. The framework never talks to ntfy directly; design rule 1 in `00-overview.md` is binding.
 
-## 2. Decision: no OpenAI-compatible API
-
-Status: decided on 2026-11-13.
+## 2. No OpenAI-compatible API
 
 The relay will not expose `/v1/chat/completions`, `/v1/models`, `/v1/audio/*`, or any other OpenAI-shaped endpoint. The option was evaluated and rejected.
 
@@ -38,7 +36,7 @@ Consequence for publication: the project does not advertise chat-UI compatibilit
 
 ## 3. MCP topology
 
-Status: built. The MCP server lives in `rust\crates\app\src\mcp.rs` and is registered as `mcp.servers.ntfy` with `command` naming `<root>\ntfy-relay.exe mcp`, `cwd: "."`, and `codemode: false`.
+The MCP server lives in `rust\crates\app\src\mcp.rs` and is registered as `mcp.servers.ntfy` with `command` naming `<root>\ntfy-relay.exe mcp`, `cwd: "."`, and `codemode: false`.
 
 Today: one binary with four modes (`ntfy-relay run|mcp|ensure|status`). MCP mode is about 12 KB of protocol plus `send_file`, always listed, and `ask` and `result` listed only while the web route is active; `send_file` calls `outbound::files::send_file`, so that tool and the daemon share one policy path. OpenCode spawns one process per directory with the project folder as cwd and therefore as topic.
 
@@ -54,8 +52,6 @@ Process cost: an idle stdio MCP server uses a few MB of resident memory and no C
 Naming: the MCP server name is the tool prefix (`<server>_<tool>`), so server names are short and stable, and a tool name, once an agent uses it, is a public name that must stay stable.
 
 ## 4. Shared code without drift
-
-Status: agreed.
 
 The MCP protocol skeleton and the command layer become versioned crates, consumed by dependency, never copied freehand.
 
@@ -82,8 +78,6 @@ The long-term direction is a deterministic command layer over ntfy transport:
 What belongs where: state and verbs in the core; request formats in adapters; delivery and retries in whichever entity owns the action.
 
 ## 6. Naming
-
-Status: decided 2026-11-18, public name fixed.
 
 Three names overlap and are treated separately:
 

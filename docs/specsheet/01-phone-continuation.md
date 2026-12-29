@@ -1,6 +1,6 @@
 # Phone Continuation Spec
 
-Status: phases 1 to 4 implemented and verified. Phase 4 close-out included the detached startup wrapper, the reboot and host-resume tests, and the startup check; the wrapper was removed in the current cleanup. Control and inbox retention were added after phase 4. The live path is the Rust daemon; the Node relay was deleted in 0.8.0. The plugin sections below are historical: the patched publisher plugin was deleted in 0.7.0. Path note: since 0.10.0 the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the paths in the bodies below record the earlier layout. Routing note: since 0.11.0 there is no pin. Section 6.7 and the command table carry the current rule: a one-shot target, a 10-minute continuity hint, then the newest activity from `time.viewed` and `time.updated`. Auth note: since 0.14.0 there is one principal, one wildcard row, and one token file, created by `ntfy-auth`. See `10-deploy-mode.md` and `11-auth-bootstrap.md`.
+Status: implemented. The Rust daemon is the relay. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the paths in the bodies below record the earlier layout. Routing: section 6.7 and the command table carry the rule: a one-shot target, a 10-minute continuity hint, then the newest activity from `time.viewed` and `time.updated`. Auth: one principal, one wildcard row, and one token file, created by `ntfy-auth`. See `10-deploy-mode.md` and `11-auth-bootstrap.md`.
 
 Goal: use the phone as a second client for an existing OpenCode session. The phone reads assistant text and files and sends text and files back into the same session, over one ntfy topic per project.
 
@@ -8,7 +8,7 @@ Goal: use the phone as a second client for an existing OpenCode session. The pho
 
 - One topic per project. The topic is the project folder name exactly. No prefix, no slug, no hash, no random suffix. Folder names must match `[-_A-Za-z0-9]{1,64}`; other names are skipped with a warning.
 - Duplicate folder names are unsupported. Two project paths with the same folder name resolve to one topic name; discovery keeps the more recently active project, logs the duplicate, and the losing path is not routed. Do not build machinery for it.
-- Outbound is the Rust daemon since 0.5.0; the OpenCode notification plugin is historical. Inbound is a standalone process, the Rust daemon live since 0.4.2; the Node relay was deleted in 0.8.0. The plugin was never used for inbound.
+- Outbound and inbound are the Rust daemon (`rust\crates\outbound`, `rust\crates\inbound`), two supervised tasks in one process. There is no plugin.
 - The relay routes free text into an existing session only. A declared control action such as `new` may create one.
 - Default delivery is queue. `/steer` interrupts with steer delivery.
 - Turn text up to 3400 bytes is sent inline. Longer text becomes a `.md` attachment with a short inline summary.
@@ -31,7 +31,6 @@ OpenCode server  <--HTTP-->  ntfy-relay (Rust app: inbound and outbound tasks)
 | --- | --- | --- |
 | Rust outbound task | `ntfy-relay` daemon | Outbound: turn text, auto-attached files, permission and error pushes |
 | Rust inbound task | `ntfy-relay` daemon | Inbound: subscribe, filter, route, prompt, download files, answer permissions |
-| Node inbox relay | Standalone Node.js process | Removed in 0.8.0; no rollback exists |
 | ntfy server | relay-owned native child, or a container | Transport and cache |
 | Phone app | Android | Subscribe to project topics, read pushes, publish text and files |
 
@@ -65,7 +64,7 @@ Topic names are case-sensitive in ntfy. A folder rename changes the topic. Messa
 
 Users:
 
-- `phone`: the only principal since 0.14.0, with one row, `*` read-write. Any topic works from the phone; anonymous stays denied. The `admin` and `system` users and the per-topic rows were removed on 2026-11-18.
+- `phone`: the only principal, with one row, `*` read-write. Any topic works from the phone; anonymous stays denied.
 
 Setup, no container rebuild, is `ntfy-auth apply` (`11-auth-bootstrap.md`). On a container root the equivalent commands are:
 
@@ -89,7 +88,7 @@ Verification:
 
 ## 5. Outbound behavior
 
-The behavior below ran in `opencode-ntfy-with-questions@0.2.1` with patches 1 to 3 plus the four patches recorded here. Since 0.7.0 the plugin is gone and `rust\crates\outbound` implements it; the text stays as the behavior record.
+`rust\crates\outbound` implements this behavior.
 
 ### 5.1 Per-project topic
 
@@ -184,35 +183,13 @@ The phone client linkifies any token that looks like a domain. `.md` is Moldova'
 - Any other token that ends in a real IANA top-level domain, or in any two-letter suffix, gets its last dot replaced with `[.]`. `readme.md` is published as `readme[.]md`.
 - Scheme URLs and dotted names that are not top-level domains, such as `package.json` or `main.mjs`, pass through unchanged.
 - The long-text attachment keeps the raw turn text, so attachment content is never rewritten.
-- The Rust table is generated from `tools\link-safety\tlds.txt`; `npm run tlds` fails when it drifts. The Node copy was deleted with the relay in 0.8.0.
-
-### 5.5 Plugin configuration (historical)
-
-This section records the plugin that was deleted in 0.7.0. Nothing reads these files and no install step needs them; outbound is the Rust task.
-
-Add to `~/.config/opencode/notification-ntfy-with-questions.json`:
-
-```json
-{
-  "turnText": { "inlineMaxBytes": 3400, "attachmentPrefix": "turn" },
-  "autoAttach": {
-    "enabled": true,
-    "extensions": ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "svg", "avif", "heic", "mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "mp4", "webm", "mov", "mkv", "pdf", "txt", "md", "csv", "docx", "xlsx", "pptx", "epub", "zip", "7z", "tar", "gz"],
-    "maxFiles": 8,
-    "maxFileBytes": 10485760,
-    "maxTotalBytes": 31457280
-  },
-  "tools": { "sendFile": true }
-}
-```
-
-Change `ntfy.token` to `{file:~/.config/opencode/ntfy-token.txt}`.
+- The Rust table is generated from `tools\link-safety\tlds.txt`; `npm run tlds` fails when it drifts.
 
 ## 6. Inbound relay
 
 ### 6.1 Process
 
-- Process `ntfy-relay run`, built from `rust\crates\app`. The Node relay this section originally specified was deleted in 0.8.0.
+- Process `ntfy-relay run`, built from `rust\crates\app`.
 - Single instance. Lock file in the state directory with PID and start time. The lock is created atomically with `create_new(true)`. On `EEXIST` the relay reads the owner: a live PID that runs the relay image exits with code 4 after `relay already running with pid <n>`, an unreadable lock fails closed, and a readable lock with a dead PID or a live PID that does not run the relay image is removed before one retry.
 - Signals abort the SSE stream, wait up to 5 s for each task to stop (a 6 s bound), log the number of dropped queued messages, then release the lock.
 - Writes its own log with timestamp, level, message. Default level `info`, console echo off. Prompt text is never logged; decision lines carry the message ID and byte count instead. Rotate at 5 MiB, keep one old file. `logging.echo` may be enabled for a manual console run.
@@ -223,7 +200,7 @@ Change `ntfy.token` to `{file:~/.config/opencode/ntfy-token.txt}`.
 
 ### 6.2 Configuration
 
-`%LOCALAPPDATA%\ntfy-relay\ntfy-relay.json`, no secrets committed. Relative paths resolve inside the install root (spec `10`); the live config names the token, log, and state there.
+`%LOCALAPPDATA%\ntfy-relay\ntfy-relay.json`, no secrets committed. Relative paths resolve inside the install root (spec `10`); the config names the token, log, and state there.
 
 ```json
 {
@@ -334,7 +311,7 @@ Reject silently with a debug log line. Keep a bounded processed set of the last 
 - Atomic writes: write a temp file in the same directory, then rename.
 - The file is compact JSON, no pretty printing.
 - On restart, do not execute a message that is already in `lastIds` or older than `lastTime` minus 60 seconds.
-- Hints are advisory: `last` and `pending` are validated against the session list fetched from OpenCode on every message, and both expire. There is no pin. A 0.10.0 `pins` field is ignored and dropped on the first write.
+- Hints are advisory: `last` and `pending` are validated against the session list fetched from OpenCode on every message, and both expire. There is no pin. An old `pins` field is ignored and dropped on the first write.
 - Both paths keep 500 IDs per topic. Target rows and topic rows are capped at 512. Target rows are trimmed on write, so the target map cannot grow past the cap between reads; topic rows are trimmed when the state file is loaded, so the topic map can grow past the cap in memory between loads. A temporarily missing project must not replay its messages.
 - A state file that is oversized, not UTF-8, invalid JSON, or another version is quarantined as `<name>.corrupt-<ms>` (a second fault in the same millisecond adds `-<n>`) and the relay starts empty; another read error fails the start instead. Backups older than 7 days are removed at startup.
 
@@ -375,15 +352,11 @@ The selected session title is used in acks and titles. Fall back to the first 8 
 - The Rust path limits prompts to 30 per minute per topic with a burst of 10. Native commands, including `/steer`, do not consume a token. Above that it publishes one `rate limited` error push and sends no prompt.
 - Every relay publish call (ack, error) has a 10 s request timeout (`PUBLISH_TIMEOUT`). A stalled POST must not block the serial drain.
 
-Verified 2026-11-08 on Windows: an absolute path in `files[].uri` is rejected with HTTP 400; `file:///C:/...` is accepted and the prompt is queued. The relay always sends `file://` URIs. Recorded in `docs/operations.md` and the handoff.
-
-Observed 2026-11-08: the prompt renderer shows the attachment path itself, so the appended `Attached file:` line appears twice in the session. Cosmetic only; keep the appended line as specified.
-
 ### 6.9 Inbound attachments
 
 - Use `attachment.url`, `attachment.name`, `attachment.size`.
 - Download without a token, over HTTPS except on a loopback host. Cap at the configured `files.maxFileBytes` (default 15 MiB; the loader accepts up to 16 MiB) and verify the size when present.
-- Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist at every redirect. The deleted Node relay had no host allowlist; the Rust path requires the URL host to equal the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) on every hop.
+- Reject a non-loopback HTTP URL. Follow redirects manually, at most 3, and apply the same transport rule and host allowlist at every redirect. The relay requires the URL host to equal the `ntfy.server` host or a host of the active profile (the `url` host for a proxy profile, an interface address for a direct profile) on every hop.
 - Sanitize the name: basename only, strip control characters, keep `[A-Za-z0-9._-]`, limit to 120 characters, fallback `file-<epoch ms>`.
 - Save to `<project canonical>/<inboxDir>/<unix>-<name>`. Create the directory.
 - On collision, prefix with unix milliseconds.
@@ -492,7 +465,7 @@ Unit and integration tests run with `cargo test`. At the `e1f20a6` gate the work
 - Discovery: changed project IDs refresh without a resubscribe; more than 150 topics keeps the newest 150.
 - SSE: CRLF split across chunk boundaries still produces one event.
 
-The plugin verifier and its assertions were deleted with the plugin in 0.7.0. The Rust outbound suite covers turn assembly, the byte threshold, attachment naming, link safety, and the file filter.
+The Rust outbound suite covers turn assembly, the byte threshold, attachment naming, link safety, and the file filter.
 
 Live acceptance:
 
@@ -522,18 +495,18 @@ Acceptance criteria:
 - Deny-all auth preserved; private network only; no Google components.
 - Portable code and config-driven roots.
 
-## 11. Rollout (completed)
+## 11. Rollout and rollback
 
 Phase 1, auth and relay text:
 
 1. Create `phone`, the token, and the `*` row.
-2. Start the installed `ntfy-relay run` from the install root. The Node files this step originally named were deleted in 0.8.0.
+2. Start the installed `ntfy-relay run` from the install root.
 3. Run the relay in the foreground against `ntfy-proj`.
 4. Send text with the phone token; confirm the prompt lands in the existing session and the relay logs one accepted message.
 
-Phase 2, plugin outbound (historical, superseded in 0.5.0 and deleted in 0.7.0):
+Phase 2, outbound:
 
-1. The plugin, its patch script, and its offline verifier are gone from the tree; do not restore them.
+1. The plugin, its patch script, and its offline verifier are removed from the tree; do not restore them.
 2. The Rust outbound task publishes one push per turn; see `03-rust-relay-merge.md` and operations 7.9.
 
 Phase 3, files and permissions:
@@ -554,8 +527,8 @@ Phase 4, lifecycle and docs:
 Rollback:
 
 - Stop the relay. Outbound notifications stop with it; the phone receives nothing until it is started again.
-- Restore a previous `ntfy-relay.exe` build for the Rust path, or check out the last known good commit and rebuild. The deleted plugin and patch script are not restored.
-- Auth changes are additive. A wiped token file is restored by `ntfy-auth apply`, and the phone token never changes, so the app stays as it is. Re-adding `system` and `admin` is not a rollback: it restores the dual-token model that was removed.
+- Restore a previous `ntfy-relay.exe` build, or check out a known good commit and rebuild.
+- Auth changes are additive. A wiped token file is restored by `ntfy-auth apply`, and the phone token never changes, so the app stays as it is.
 
 ## 12. Out of scope
 
@@ -569,7 +542,7 @@ Rollback:
 
 - The MCP registration, the event stream, and the session API can change with an OpenCode upgrade. Re-run the smoke suite and the live gates after one.
 - A systemd host without a live user manager takes the no-autostart path; the relay then needs `ntfy-relay ensure` after each boot.
-- After a reboot with no TUI, the first phone message reached the session in the verified run; re-check after an OpenCode upgrade.
+- After a reboot with no TUI, re-check that the first phone message reaches the session after an OpenCode upgrade.
 - Duplicate folder names merge topics by design.
 - A second relay on another machine would double-handle messages. Run one relay per ntfy account; document it.
 - Attachment and cache expiry is 72 hours.
@@ -580,7 +553,7 @@ Rollback:
 
 ```
 docs/specsheet/01-phone-continuation.md   this file
-rust/                             Rust workspace: core, ntfy, opencode, inbound, outbound, control, native, app, deploy, auth, admin
+rust/                             Rust workspace: core, ntfy, opencode, inbound, outbound, control, native, web, herdr, app, deploy, auth, admin
 tools/                            image build, token rotation, doc checks
 docs/                             operation and troubleshooting manual
 ```
@@ -594,4 +567,4 @@ Local-only configuration, not committed:
 
 On Linux the same two files sit in the install directory.
 
-The Rust cutover in `03` is done; the Node relay was deleted in 0.8.0, so there is no implementation switch and no inbound rollback to it. Do not redesign the locked decisions.
+The Rust relay is the only implementation; do not redesign the locked decisions.

@@ -1,6 +1,6 @@
 # Rust crate split
 
-Status: agreed process and crate split, implemented and live. `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, `control`, `web`, `herdr`, and `app` build `ntfy-relay run|mcp|ensure|status`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`. `control` is the shared library for the relay and the CLI (`12`): types, root policy, runtime file, pid liveness, listener, and client. The daemon owns both directions and the MCP stdio server shares the build. The design context is in `03-rust-relay-merge.md`; open questions stay in `04-rust-relay-decisions.md`; the porting pitfalls are in `05-js-to-rust-pitfalls.md`; deployment modes are in `10`; the auth bootstrap is in `11`.
+Status: implemented process and crate split. `core`, `ntfy`, `opencode`, `inbound`, `outbound`, `native`, `control`, `web`, `herdr`, and `app` build `ntfy-relay run|mcp|ensure|status`; `deploy` builds `ntfy-deploy`; `auth` builds `ntfy-auth`; `admin` builds `ntfy-admin`. `control` is the shared library for the relay and the CLI (`12`): types, root policy, runtime file, pid liveness, listener, and client. The daemon owns both directions and the MCP stdio server shares the build. The design context is in `03-rust-relay-merge.md`; open questions stay in `04-rust-relay-decisions.md`; the porting pitfalls are in `05-js-to-rust-pitfalls.md`; deployment modes are in `10`; the auth bootstrap is in `11`.
 
 The implementation has two layers: shipped entry points and internal crates, with the traits between them.
 
@@ -19,7 +19,7 @@ No separate inbound and outbound executables. Two locks, two configs, two logs, 
 
 On Windows the binary ships as a windowless (GUI-subsystem) build. No console is allocated, so the logon task names `ntfy-relay.exe ensure` directly; there is no script layer and no periodic watchdog. The task starts no Docker process, and a native relay starts its own ntfy child. `mcp` stdio and redirected log output work unchanged. The cost is that a hand-started daemon receives no Ctrl+C, so it is stopped by pid: `Stop-Process -Id <pid>` on Windows, `kill <pid>` on Linux. The user manual states the stop path for each OS.
 
-The liveness and startup scripts fold into the same binary: a short-lived `ensure` subcommand does the start check and detached start (live since 0.5.0), `status` absorbs the startup check's reporting (live since 0.5.1), and since 0.6.0 `ntfy-deploy install` writes and repairs the Windows task or the systemd user unit while its logon entry runs `ensure`. A native relay starts its own ntfy child; a container root relies on `unless-stopped`, restored by the Docker daemon. The start action belongs to the boot entry, never to `status`.
+The liveness and startup scripts fold into the same binary: a short-lived `ensure` subcommand does the start check and detached start, `status` absorbs the startup check's reporting, and `ntfy-deploy install` writes and repairs the Windows task or the systemd user unit while its logon entry runs `ensure`. A native relay starts its own ntfy child; a container root relies on `unless-stopped`, restored by the Docker daemon. The start action belongs to the boot entry, never to `status`.
 
 ## Internal crates
 
@@ -64,7 +64,7 @@ auth     -> native
 
 `inbound` does not depend on `opencode`. It calls the `core::adapter::SessionApi` trait; `app` injects the OpenCode implementation. That trait is the pi/omp boundary the spec already requires. `outbound` stays OpenCode-specific because turn text, permission asks, and the question tool are OpenCode event JSON fields; a generic event trait would leak immediately.
 
-The `ntfy-forwarder` plugin and its loopback ingest were removed in 0.7.4. Outbound now has one feed, `/api/event`, and recovers completed text from `GET /api/session/{id}/message` after a gap or a start; one seen journal covers event ids and assistant message ids.
+Outbound has one feed, `/api/event`, and recovers completed text from `GET /api/session/{id}/message` after a gap or a start; one seen journal covers event ids and assistant message ids.
 
 ## What each boundary owns
 
@@ -94,7 +94,7 @@ Cost: a second token read and a second publisher. Both use the same policy code,
 
 `outbound::files::send_file` is the library function the MCP loop calls. It enforces canonical path, a 15 MiB (15,728,640-byte) cap, `oc-out,oc-manual`, and link-safe message. The protocol layer stays thin.
 
-Live since 2026-11-11: `mcp.servers.ntfy` runs the binary with `mcp`, `cwd: "."`, and `codemode: false`; a permission allow matches `ntfy_send_file`. An agent call returned the plugin's `Sent ...` text and one `oc-out,oc-manual` push. One process per directory means a directory outside `projectRoots` gets refusals, not publishes.
+`mcp.servers.ntfy` runs the binary with `mcp`, `cwd: "."`, and `codemode: false`; a permission allow matches `ntfy_send_file`. An agent call returns `Sent ...` text and one `oc-out,oc-manual` push. One process per directory means a directory outside `projectRoots` gets refusals, not publishes.
 
 ## Modules
 

@@ -29,7 +29,7 @@ The record stores an interface name, never an IP address. A new VPN is a new pro
 - Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.
 - `ntfy-deploy.json` exists in the relay root. `ntfy-deploy init` creates it once; `mode` and `profile` rewrite it, and the native relay startup auto-switch rewrites only `active`.
 - The phone is on the same private network and you can reach its ntfy settings.
-- No elevated shell is needed. If an old 0.7.4 portproxy row still holds the port, see section 8.
+- No elevated shell is needed. If an old portproxy row still holds the port, see section 8.
 
 ## 3. The profile record
 
@@ -164,9 +164,9 @@ netsh advfirewall firewall show rule name="ntfy-relay.exe"
 
 The second command answers `No rules match the specified criteria.` when the set is gone. The listener does not move. The next direct bind after a delete asks again; the [Firewall and the relay](firewall.md) chapter covers the LAN exposure and the proxy alternative.
 
-## 8. Migrating a 0.7.4 root
+## 8. Migrating an old portproxy root
 
-The 0.7.4 file used `mode` and `baseUrl`; the profile-record build uses the record. With the network connected and the old file present, run:
+An old record file used `mode` and `baseUrl`; the profile-record build uses the record. With the network connected and the old file present, run:
 
 ```powershell
 & "$env:NTFY_RELAY_HOME\ntfy-deploy.exe" init --mode <tailscale|nord|lan> --base-url <url>
@@ -174,7 +174,7 @@ The 0.7.4 file used `mode` and `baseUrl`; the profile-record build uses the reco
 
 `init` detects the old fields, keeps the container block, stores the interface name for a direct path, and prints `config migrated: <path>`. The old `vpn.ip` and `baseUrl` are not stored; the record holds the interface name.
 
-A 0.7.4 root may still have the retired Windows portproxy rows. The new edge binds the interface address directly, so delete the old rows once, elevated, before the new relay starts:
+An old root may still have the retired Windows portproxy rows. The edge binds the interface address directly, so delete the old rows once, elevated, before the relay starts:
 
 ```powershell
 netsh interface portproxy delete v4tov6 listenaddress=<address> listenport=8810

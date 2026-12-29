@@ -2,7 +2,7 @@
 
 ## Header
 
-- Status: spec final. Network switching is the standard in `13-network-vpn-switching.md`; the 0.7.4 portproxy model is retired.
+- Status: spec final. Network switching is the standard in `13-network-vpn-switching.md`.
 - Scope: one cross-platform helper, `ntfy-deploy`, that owns the profile record and the container block, creates the first record with `init`, switches the active profile with `mode`, edits profiles with `profile`, and places the binaries with `install`.
 - Related: `00-overview.md` (file ownership), `06-rust-crate-split.md` (crate boundaries), `13-network-vpn-switching.md` (network standard), `docs\https.md` (proxy route), `docs\switching-networks-user-manual.md` (operator workflow).
 
@@ -126,7 +126,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 - Writes the record once. `tailscale` writes a `proxy` profile with the HTTPS URL and the front's loopback target; `nord` and `lan` find the interface that owns the base URL address and write a `direct` profile with the interface name and port.
 - Refuses with exit 2 when a valid record exists; creation uses an exclusive open.
-- A file with the 0.7.4 fields (`mode`, `baseUrl`) is migrated once: the container block is kept, for `nord`/`lan` the direct interface is found from the current address (a `tailscale` migration builds the proxy profile), and the record replaces the old fields.
+- A file with the old fields (`mode`, `baseUrl`) is migrated once: the container block is kept, for `nord`/`lan` the direct interface is found from the current address (a `tailscale` migration builds the proxy profile), and the record replaces the old fields.
 - Prints `config written: <path>` or `config migrated: <path>` and `next: ntfy-deploy apply`. It never touches the relay or the container.
 
 `ntfy-deploy mode [<profile|tailscale|nord|lan>] [--config <path>] [--dry-run]`
@@ -160,7 +160,7 @@ The tested examples are a Tailscale proxy, a Nord Meshnet direct interface, and 
 
 ## Installer
 
-`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file, the installer discards the final `ensure` output and reports `relay: started` whether the relay was cold-started or already live. A native root needs `native/data/server.yml` before `ntfy-auth apply`; `install` writes the bootstrap file before it starts the relay, the relay rewrites it with the active base URL at start, and `ntfy-auth` answers `start the relay once` only when the file was removed or the root was not installed. Once the file exists, `ntfy-auth apply` attaches the token without a restart. Install and remove also delete the pre-0.7.4 `ntfy-relay-watchdog` task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; an entry for another root is kept.
+`ntfy-deploy install [--no-autostart] [--migrate-native] [--dry-run]` and `ntfy-deploy remove [--dry-run]`. No fifth binary: the installer is the deploy binary, run from the release folder that holds the four executables. It never creates a container, never runs the auth bootstrap, and never writes the deploy record; `init` is the only creation path. A root with no token is not an install failure: the relay waits for the token file, the installer discards the final `ensure` output and reports `relay: started` whether the relay was cold-started or already live. A native root needs `native/data/server.yml` before `ntfy-auth apply`; `install` writes the bootstrap file before it starts the relay, the relay rewrites it with the active base URL at start, and `ntfy-auth` answers `start the relay once` only when the file was removed or the root was not installed. Once the file exists, `ntfy-auth apply` attaches the token without a restart. Install and remove also delete any old `ntfy-relay-watchdog` task and the `ntfy-relay-watchdog.service` and `.timer` user units when their action or unit file names this root; an entry for another root is kept.
 
 A fresh root gets the native backend: `ntfy.server` on `127.0.0.1:8811`, an `ntfy.native` block naming the pinned binary and `native/data`, a loopback `front` listener, and an `ntfy-auth.json` with the `native` block. A root whose config already exists keeps it; `--migrate-native` is the explicit move from the container backend.
 
@@ -211,7 +211,7 @@ Windows and Linux run the same edge:
 - Record parse, required fields, unknown fields and kinds, duplicate ids, active selection, proxy URL rules, loopback target, direct port bounds.
 - Interface selection: name match, Windows case-insensitivity, down interfaces, link-local and loopback removal, IPv4 before IPv6.
 - Direct URL derivation and IPv6 bracketing.
-- `init`: one write per path, refusal when a valid record exists, migration from the 0.7.4 fields, interface lookup by address.
+- `init`: one write per path, refusal when a valid record exists, migration from the old fields, interface lookup by address.
 - `profile add|remove|list`: unknown kind, duplicate id, active and last refusal.
 - `mode`: menu, named switch, unknown name, dry run, document round-trip.
 - Native apply: direct probe, absent interface exit 3, proxy target, asleep 503 accepted, no docker command.
@@ -230,7 +230,7 @@ Windows and Linux run the same edge:
 
 ## Migration
 
-A 0.7.4 root has `mode`, `baseUrl`, `behindProxy`, `port` and `vpn.ip`. With the network connected, `ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url>` migrates the file once: it keeps the container block, resolves the direct address to an interface name for `nord`/`lan` (a `tailscale` migration writes the proxy profile), and writes the record. The old Windows portproxy rows are deleted once, elevated, before the new relay binds the interface address. The new tool never runs `netsh`.
+An old root file has `mode`, `baseUrl`, `behindProxy`, `port` and `vpn.ip`. With the network connected, `ntfy-deploy init --mode <tailscale|nord|lan> --base-url <url>` migrates the file once: it keeps the container block, resolves the direct address to an interface name for `nord`/`lan` (a `tailscale` migration writes the proxy profile), and writes the record. The old Windows portproxy rows are deleted once, elevated, before the relay binds the interface address. The tool never runs `netsh`.
 
 ## Acceptance
 
@@ -239,4 +239,4 @@ A 0.7.4 root has `mode`, `baseUrl`, `behindProxy`, `port` and `vpn.ip`. With the
 - No switch, apply or status runs `netsh`, `iptables`, a firewall tool, a route tool, a scheduled task or an elevated command.
 - `status` exits 0 for a healthy active profile and 3 for an absent interface, missing listener, unreachable forwarder or unhealthy app.
 - A new VPN is added with `profile add` and selected with `mode`, with no code change.
-- A 0.7.4 root migrates with one `init` and one manual portproxy delete.
+- An old root migrates with one `init` and one manual portproxy delete.

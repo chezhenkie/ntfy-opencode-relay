@@ -883,7 +883,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>app</code>: composition root: config gate, lock, log, discovery, SSE task, queue drain, CLI, <code>status</code>. It builds the OpenCode adapter and injects it into <code>inbound</code>.</li>
 </ul>
 <p>Dependencies go one direction: <code>inbound</code> calls the traits, <code>app</code> selects the implementation. A second harness adds its own crate implementing the same traits and a registry entry in <code>app</code>; <code>core</code>, <code>ntfy</code>, and <code>inbound</code> do not change. Its discovery and auth stay in that crate, because those are the least portable parts. <code>outbound</code> is the documented exception: turn tracking, file scan, and publish policy are neutral, while event mapping follows the harness event JSON fields and moves into the harness crate when a second one exists.</p>
-<p>Today the boundary is narrow on purpose: <code>adapter.name</code> must be <code>opencode</code>, and discovery reads the OpenCode service registration. OpenCode is the only supported harness this year; the pi/omp traits are kept open, not implemented. The Rust outbound is the live publisher; text missed during an event gap is recovered from the message API. The Node relay was deleted in 0.8.0, so the Rust path is the only implementation.</p>
+<p>Today the boundary is narrow on purpose: <code>adapter.name</code> must be <code>opencode</code>, and discovery reads the OpenCode service registration. OpenCode is the only supported harness; the pi/omp traits are kept open, not implemented. The Rust outbound is the publisher; text missed during an event gap is recovered from the message API.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

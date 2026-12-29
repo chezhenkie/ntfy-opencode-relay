@@ -666,7 +666,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
     <h1 id="07---reconnect-backfill">07 - reconnect backfill</h1>
   </header>
   <main>
-<p>Status: implemented in the Rust daemon. The project-local JS forwarder and the loopback ingest are gone; completed assistant text is recovered from the message API. The decision row is 12 in <code>04-rust-relay-decisions.md</code>. Gate evidence is recorded under Live gate and in <code>docs/operations.md</code> 7.4.</p>
+<p>Status: implemented in the Rust daemon. The project-local JS forwarder and the loopback ingest are gone; completed assistant text is recovered from the message API. The decision row is 12 in <code>04-rust-relay-decisions.md</code>.</p>
 <h2 id="goal"><span class="num">1</span>Goal</h2>
 <div class="rule"></div>
 <p>The Rust daemon owns outbound turn text with no JavaScript and no second event feed:</p>
@@ -733,8 +733,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>rust/crates/outbound/runner.rs</code>: add gap tracking, the backfill task, session scope, cap, and the seen handoff. Keep it inside the reader/worker ownership model; no new process.</li>
 <li><code>rust/crates/outbound/ingest.rs</code>: delete after the gate; first leave it compiled but unused, then remove the registration and config references in the same commit as the plugin deletion.</li>
 <li>Delete <code>.opencode\plugins\ntfy-forwarder</code>, its test, the loopback registration writer, and every ingest token doc. Remove <code>ntfy-relay-forward.json</code> from the state directory at upgrade.</li>
-<li>Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, handoff, and crate split.</li>
-<li>Changelog 0.7.4: Rust-only event recovery; forwarder and ingest removed.</li>
+<li>Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, and crate split.</li>
 </ol>
 <h2 id="tests"><span class="num">5</span>Tests</h2>
 <div class="rule"></div>
@@ -751,16 +750,6 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>cold start limits to the journal window and the top 20 sessions.</li>
 <li>an assistant message without <code>time.completed</code> is skipped.</li>
 </ul>
-<p>Live gate:</p>
-<ul>
-<li>Move <code>.opencode\plugins\ntfy-forwarder</code> out, run <code>opencode reload</code>, confirm no registration file.</li>
-<li>Kill the relay mid-turn for 30 s; on restart, all parts arrive once.</li>
-<li>Repeat with a 17 s gap; the old failure case now delivers parts 1 to 3.</li>
-<li>Restart the daemon after a completed turn; no duplicate push.</li>
-<li>Confirm <code>~/.local/state/opencode/ntfy-relay-forward.json</code> is absent and no process listens on the ingest path.</li>
-<li>Run <code>cargo test --workspace</code>, <code>npm run tlds</code>, <code>npm run links</code>.</li>
-</ul>
-<p>Result 2026-11-12: the plugin was moved out and <code>opencode reload</code> ran; the relay was stopped for 41 s while a gate turn completed. The start logged <code>backfill cold=true sessions=20 messages=111 published=1</code>; the phone received <code>GATE-A</code>, <code>GATE-B</code>, <code>GATE-C</code> once. A second start logged <code>published=0</code>. A 17 s reconnect inside one process is covered by the runner tests (<code>a_reconnect_backfills_missed_messages_in_order_once</code>, <code>a_published_turn_blocks_a_later_backfill</code>, <code>buffered_parts_are_dropped_after_backfill_delivers_the_message</code>); it was not forced live because it needs a dropped <code>/api/event</code> stream. The registration file and <code>.opencode\</code> are gone.</p>
 <h2 id="acceptance"><span class="num">6</span>Acceptance</h2>
 <div class="rule"></div>
 <ul>
@@ -770,7 +759,6 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Live and backfilled text never double-publish.</li>
 <li>Permission and question gaps are not recovered; the backfill completion log records cold, gap, sessions, messages and published counts only.</li>
 </ul>
-<p>Acceptance, 2026-11-12: all items hold. <code>cargo test --workspace</code> 295 on Linux and 296 on Windows, the 94-case JS suite (since deleted with the Node relay), <code>npm run tlds</code> 1285, <code>npm run links</code> over every tracked markdown file.</p>
   </main>
 </div>
 <script>const ThemeEngine=(function(){

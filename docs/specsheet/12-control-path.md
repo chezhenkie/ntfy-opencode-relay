@@ -16,7 +16,7 @@ After the bind the daemon writes `<root>\ntfy-relay-endpoint.json`:
 {"pid":1234,"port":51234,"token":"<32 lowercase hex>"}
 ```
 
-The file is `0600` on Unix and replaced atomically on every start. A stale file is ignored: the CLI accepts it only when the pid is alive and the request is answered. The token is fresh per process, from OS randomness, and is never logged. A clean stop removes the file; a crash leaves a stale file that the next start replaces. The name is separate from `ntfy-relay-control.json`, which is the command table; 0.3.0 to 0.4.1 shared one name, and a hard kill then left a runtime file that the next start read as a table and refused.
+The file is `0600` on Unix and replaced atomically on every start. A stale file is ignored: the CLI accepts it only when the pid is alive and the request is answered. The token is fresh per process, from OS randomness, and is never logged. A clean stop removes the file; a crash leaves a stale file that the next start replaces. The name is separate from `ntfy-relay-control.json`, which is the command table; a shared name once let a hard kill leave a runtime file that the next start read as a table and refused.
 
 One request per connection with `Connection: close`, an 8 KiB header cap, a 16 KiB body cap, and a 5 s deadline. The three /v1/bridge POST routes (`/v1/bridge`, `/v1/bridge/reply`, `/v1/bridge/ack`) take a per-route 1 MiB body cap instead; every other route keeps the 16 KiB cap, and raising the /v1/bridge limit touches no ntfy child. `Authorization: Bearer <token>` is required on every request; a missing or wrong token is `401` with no detail. Method and path are parsed as exact strings; anything else is `404` or `405`.
 

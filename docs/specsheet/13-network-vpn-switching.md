@@ -2,7 +2,7 @@
 
 ## Header
 
-- Status: standard, decided; the profile record replaced the portproxy model in 0.7.5.
+- Status: standard; the profile record replaces the portproxy model.
 - Scope: any application on a host whose network changes between VPNs and the local network; this repository and the related repositories.
 - Related: `10-deploy-mode.md` (current deploy record and backend), `docs\network.md`, `docs\switching-networks-user-manual.md`, `docs\https.md`, `14-security-firewall.md`.
 

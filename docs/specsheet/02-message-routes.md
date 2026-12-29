@@ -24,9 +24,8 @@ Nothing connects the phone to the agent directly. The agent runs inside the Open
 | --- | --- |
 | Android app | ntfy client on the phone. Publishes to the topic, and holds a live subscription to it. |
 | TLS terminator | External component, proxy profiles only. Terminates TLS with a certificate the phone trusts and forwards to the relay front on a native root, or to the container's published port on a container root. The project does no TLS termination; vpn and lan direct modes have no terminator. |
-| ntfy server | The broker. On the live native root it is the relay-owned child on `127.0.0.1:8811` behind the front on 8810; the container backend runs it on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber. |
-| Relay | Our code, inbound and outbound. The Rust `app` crate is live; the Node relay was deleted in 0.8.0. |
-| Plugin | Historical outbound. Patched npm package that ran inside the OpenCode server; removed from the config at 0.5.0 and deleted in 0.7.0. Not a rollback path. |
+| ntfy server | The broker. On a native root it is the relay-owned child on `127.0.0.1:8811` behind the front on 8810; the container backend runs it on port 8080, reachable as 8810 on the host. Keeps 72 h of history and fans out to every subscriber. |
+| Relay | Our code, inbound and outbound. The Rust `app` crate is the relay. |
 | OpenCode server | Runs sessions. Exposes the local API the relay calls and the event stream the outbound task listens to. |
 | Session | One agent conversation. It runs turns; it does not know the phone exists. |
 | MCP server | `ntfy-relay mcp`. `send_file` always, plus `ask` and `result` only while the web route is active, spawned per directory by OpenCode, no daemon dependency. |
@@ -160,9 +159,9 @@ The plugin saw exact in-process events, which made outbound exact and immediate,
 
 The relay does inbound because it is one process for all topics, independent of any project window. It cannot see agent internals, so it injects prompts through the local API instead. Both directions now share that one process.
 
-## The merge (executed at 0.5.0)
+## The merged relay
 
-The plan replaces both components with one Rust app that owns the subscription to ntfy, the subscription to the OpenCode event stream, and the local API client. Same topic, same tags, same filters, same phone app. The command and control code becomes the `control` module in `inbound` with the same `.json` schema; the handler registry moves with it, and the harness adapter traits stay a separate layer so pi and omp plug in beside OpenCode.
+The relay is one Rust app that owns the subscription to ntfy, the subscription to the OpenCode event stream, and the local API client. Same topic, same tags, same filters, same phone app. The command and control code becomes the `control` module in `inbound` with the same `.json` schema; the handler registry moves with it, and the harness adapter traits stay a separate layer so pi and omp plug in beside OpenCode.
 
 ```
 AFTER THE MERGE, INBOUND
@@ -194,9 +193,9 @@ AFTER THE MERGE, OUTBOUND
                [ntfy server] -> [TLS terminator, proxy only] -> [Android app]
 ```
 
-What changed at 0.5.0:
+Properties of the one-process relay:
 
-- The plugin left the live path. Outbound is a subscriber to the event stream instead of a set of in-process plugin instances.
+- The plugin is not on the live path. Outbound is a subscriber to the event stream instead of a set of in-process plugin instances.
 - The patch script and the location gate left the live path; the plugin and its cache copy are not a rollback path.
 - The relay's `opencode api` calls became direct HTTP calls, so no child process and no PATH assumptions.
 - One config, one token, one lock, one log for both directions.

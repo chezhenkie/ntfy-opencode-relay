@@ -691,7 +691,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li>Exactly one private network is active on the host. Two VPNs that share an address range make the phone path unpredictable.</li>
 <li><code>ntfy-deploy.json</code> exists in the relay root. <code>ntfy-deploy init</code> creates it once; <code>mode</code> and <code>profile</code> rewrite it, and the native relay startup auto-switch rewrites only <code>active</code>.</li>
 <li>The phone is on the same private network and you can reach its ntfy settings.</li>
-<li>No elevated shell is needed. If an old 0.7.4 portproxy row still holds the port, see section 8.</li>
+<li>No elevated shell is needed. If an old portproxy row still holds the port, see section 8.</li>
 </ul>
 <h2 id="3-the-profile-record"><span class="num">3</span>3. The profile record</h2>
 <div class="rule"></div>
@@ -782,12 +782,12 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <pre><code class="language-powershell">netsh advfirewall firewall delete rule name=&quot;ntfy-relay.exe&quot;
 netsh advfirewall firewall show rule name=&quot;ntfy-relay.exe&quot;</code></pre>
 <p>The second command answers <code>No rules match the specified criteria.</code> when the set is gone. The listener does not move. The next direct bind after a delete asks again; the <a href="firewall.html">Firewall and the relay</a> chapter covers the LAN exposure and the proxy alternative.</p>
-<h2 id="8-migrating-a-074-root"><span class="num">8</span>8. Migrating a 0.7.4 root</h2>
+<h2 id="8-migrating-an-old-portproxy-root"><span class="num">8</span>8. Migrating an old portproxy root</h2>
 <div class="rule"></div>
-<p>The 0.7.4 file used <code>mode</code> and <code>baseUrl</code>; the profile-record build uses the record. With the network connected and the old file present, run:</p>
+<p>An old record file used <code>mode</code> and <code>baseUrl</code>; the profile-record build uses the record. With the network connected and the old file present, run:</p>
 <pre><code class="language-powershell">&amp; &quot;$env:NTFY_RELAY_HOME\ntfy-deploy.exe&quot; init --mode &lt;tailscale|nord|lan&gt; --base-url &lt;url&gt;</code></pre>
 <p><code>init</code> detects the old fields, keeps the container block, stores the interface name for a direct path, and prints <code>config migrated: &lt;path&gt;</code>. The old <code>vpn.ip</code> and <code>baseUrl</code> are not stored; the record holds the interface name.</p>
-<p>A 0.7.4 root may still have the retired Windows portproxy rows. The new edge binds the interface address directly, so delete the old rows once, elevated, before the new relay starts:</p>
+<p>An old root may still have the retired Windows portproxy rows. The edge binds the interface address directly, so delete the old rows once, elevated, before the relay starts:</p>
 <pre><code class="language-powershell">netsh interface portproxy delete v4tov6 listenaddress=&lt;address&gt; listenport=8810
 netsh interface portproxy show all</code></pre>
 <p>This is a one-time migration from the old model, not a switch. The new tool never runs <code>netsh</code> and never asks for elevation. If a row still holds the port, the relay logs <code>edge: bind &lt;address&gt;: ...</code>; an old row can still answer health, so remove the row and let the edge rebind.</p>

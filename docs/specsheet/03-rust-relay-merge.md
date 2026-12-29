@@ -1,6 +1,6 @@
 # Rust relay merge plan
 
-Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are implemented, plus the ntfy client (`ntfy`) and OpenCode API (`opencode`) crates and the `app` composition root: 985 tests passed and 1 ignored on Linux at the `825d486` gate. Service discovery reads `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` remains an override. Outbound is live (`outbound.enabled: true`); the patched publisher plugin is removed and its vendored copy was deleted in 0.7.0. A reconnect or start backfills completed assistant text from the message API, so an `/api/event` gap does not lose turn text and there is no event forwarder. The Node relay was deleted in 0.8.0, so it is not an inbound rollback. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the config examples below record the earlier layout. See `10-deploy-mode.md`.
+Status: the Rust daemon is the relay in both directions. Service discovery reads `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` remains an override. Outbound is enabled (`outbound.enabled: true`); the patched publisher plugin is removed. A reconnect or start backfills completed assistant text from the message API, so an `/api/event` gap does not lose turn text and there is no event forwarder. Path note: the relay reads its config, tokens, state, asks, and journal from the install root, `%LOCALAPPDATA%\ntfy-relay\` on Windows; the config examples below record the earlier layout. See `10-deploy-mode.md`.
 
 ## Phase status
 
@@ -12,8 +12,8 @@ Status: the Rust daemon is the live path in both directions. Steps 2 to 6 are im
 | 3. Inbound | done | `rust\crates\inbound` |
 | App composition | done | `rust\crates\app`; `run`, `mcp`, `status`, and the task supervisor |
 | 4. Outbound | done | `rust\crates\outbound`; question asks map from `form.created`; the MCP loop ships in `rust\crates\app` |
-| 5. Cutover | done | inbound live since 0.4.2; outbound, plugin removal, and MCP live since 0.5.0; restart dedupe and lock fix in 0.6.1; reconnect backfill in 0.7.4; gates in `docs\operations.md` 7.4 |
-| 6. Cleanup | done | plugin and verifier deleted in 0.7.0; forwarder and loopback ingest deleted in 0.7.4; the Node relay was deleted in 0.8.0 |
+| 5. Cutover | done | the Rust relay is the live path in both directions; restart dedupe, lock fix, and reconnect backfill are in place; see `docs\operations.md` 7.4 |
+| 6. Cleanup | done | plugin, verifier, forwarder, loopback ingest, and the Node relay are removed |
 
 ## 1. Goal
 
@@ -22,14 +22,14 @@ One Rust application owns both directions of the phone channel:
 - It subscribes to ntfy and delivers phone messages into OpenCode sessions.
 - It subscribes to OpenCode's event stream and publishes assistant text, files, permission asks, and errors to ntfy.
 
-OpenCode, its config, and its plugins never hold the ntfy token again. The patched third-party plugin and the patch script left the tree as the migration completed; the Node relay was deleted in 0.8.0. Inbound and outbound stay separate crates inside one Cargo workspace, so they can evolve and fail independently while sharing one config, one topic rule, and one link filter.
+OpenCode, its config, and its plugins never hold the ntfy token. Inbound and outbound stay separate crates inside one Cargo workspace, so they can evolve and fail independently while sharing one config, one topic rule, and one link filter.
 
 ## 2. Current state
 
-- Outbound: `rust\crates\outbound` subscribes to `/api/event` and publishes turn text, files, permission asks, question forms, and idle and error notices. On a reconnect or a start it reads completed assistant messages from `GET /api/session/{id}/message` and publishes text the live stream missed; one seen journal dedupes event ids and assistant message ids. The patched publisher plugin `opencode-ntfy-with-questions@0.2.1` is removed from `opencode.jsonc`; its vendored copy was deleted in 0.7.0. `ntfy_send_file` is an always-listed MCP tool from `ntfy-relay mcp`; `ask` and `result` are listed only while the web route is active.
-- Inbound: the Rust daemon owns the ntfy SSE subscription, filter, routing, control table, attachments, and state. `rust\crates\inbound` and `rust\crates\app` are live since 0.4.2. The Node relay `ntfy-opencode-incoming-relay` was the rollback until 0.8.0, when it was deleted.
-- The split existed because a plugin runs per location and dies with it: an inbound listener there would duplicate prompts with two locations loaded and stop when no location is open. Outbound in the plugin got exact in-process events with no polling. The Rust outbound keeps the exact-event model through the API event stream and recovers completed text from the message API after a gap.
-- Shared behavior that survived the merge: folder-name topic, deny-all auth, `oc-out` tag, link safety, auto-attach rules, permission grace, turn text assembly.
+- Outbound: `rust\crates\outbound` subscribes to `/api/event` and publishes turn text, files, permission asks, question forms, and idle and error notices. On a reconnect or a start it reads completed assistant messages from `GET /api/session/{id}/message` and publishes text the live stream missed; one seen journal dedupes event ids and assistant message ids. The patched publisher plugin `opencode-ntfy-with-questions@0.2.1` is removed from `opencode.jsonc`. `ntfy_send_file` is an always-listed MCP tool from `ntfy-relay mcp`; `ask` and `result` are listed only while the web route is active.
+- Inbound: the Rust daemon owns the ntfy SSE subscription, filter, routing, control table, attachments, and state (`rust\crates\inbound`, `rust\crates\app`).
+- A plugin runs per location and dies with it: an inbound listener there would duplicate prompts with two locations loaded and stop when no location is open. The plugin saw exact in-process events with no polling; the Rust outbound uses the API event stream and recovers completed text from the message API after a gap.
+- Shared behavior: folder-name topic, deny-all auth, `oc-out` tag, link safety, auto-attach rules, permission grace, turn text assembly.
 
 ## 3. Feasibility evidence
 
@@ -49,7 +49,7 @@ The OpenAPI description is marked experimental, and it gives no stability guaran
 
 ## 4. Target structure
 
-The target structure is one Cargo workspace, one binary, and two tasks. That was the merge-era target; the shipped workspace has 13 crates (core, inbound, ntfy, opencode, outbound, control, native, web, herdr, app, deploy, auth, admin) and four binaries.
+The workspace is one Cargo workspace with 13 crates (core, inbound, ntfy, opencode, outbound, control, native, web, herdr, app, deploy, auth, admin) and four binaries; the relay binary runs the inbound and outbound tasks.
 
 ```
 rust/
@@ -64,9 +64,9 @@ rust/
 ```
 
 - `core` has no async task of its own. It owns the topic rule, `link_safe`, the config schema, the state file, and the text budgets. The client for ntfy is the `ntfy` crate; the OpenCode client is `opencode`.
-- `inbound` ports the current relay semantics one to one. The Node inbound suite in `ntfy-opencode-incoming-relay\tests\` was the porting gate and was deleted in 0.8.0; the Rust suites in `rust\crates\inbound` and `rust\crates\app` are the acceptance gate.
+- `inbound` ports the relay semantics one to one. The Rust suites in `rust\crates\inbound` and `rust\crates\app` are the acceptance gate.
 - `outbound` replaces the plugin. It needs no location gate because one subscriber sees every location; the topic comes from the session's project canonical.
-- `app` is the composition root. It starts the inbound task with one token, one config, one log, and the outbound task. It also serves the MCP stdio server. The supervisor restarts a failed task in place since 0.6.0.
+- `app` is the composition root. It starts the inbound task with one token, one config, one log, and the outbound task. It also serves the MCP stdio server. The supervisor restarts a failed task in place.
 
 ## 5. Outbound design
 
@@ -88,11 +88,11 @@ Turn text rules stay: 3400 UTF-8 bytes inline, longer text as a `.md` attachment
 
 Files stay: terminal scan of files whose birthtime falls inside the turn, allowlist and caps, `oc-out,oc-attach` tags, one PUT per file, never modified files, never source files. The terminal scan costs one project walk per turn, capped at 20000 entries. Eight auto-attach files publish as sequential PUTs inside a lane task and can take about 90 seconds there; the outbound worker stays free and keeps answering live events.
 
-`ntfy_send_file` moved to the Rust app: `ntfy-relay mcp` serves the `send_file` tool over stdio, plus `ask` and `result` only while the web route is active, with the same behavior (project-confined path from the process working directory, 15 MB cap, `oc-out,oc-manual`, link-safe message, never throws; a refusal sets `isError`). The live registration is `mcp.servers.ntfy` with `codemode: false`; OpenCode renders the tool as `ntfy_send_file`. A live agent call returned the plugin's `Sent ...` text and one file push. The plugin fallback was not needed.
+`ntfy_send_file` moved to the Rust app: `ntfy-relay mcp` serves the `send_file` tool over stdio, plus `ask` and `result` only while the web route is active, with the same behavior (project-confined path from the process working directory, 15 MB cap, `oc-out,oc-manual`, link-safe message, never throws; a refusal sets `isError`). The registration is `mcp.servers.ntfy` with `codemode: false`; OpenCode renders the tool as `ntfy_send_file`. An agent call returns `Sent ...` text and one file push.
 
 ## 6. Inbound design
 
-Behavior is unchanged: one SSE subscription to ntfy, `oc-out` filter, replay window, duplicate-ID state, routing hints, queue and steer delivery, the JSON control table (`new`, `sessions`, `to`, `auto`, `help`, `status`) with its capability gate and confirm hold, `/answer` as a native verb, `/steer`, `/allow`, `/always`, `/deny`, attachment download to `.ntfy-inbox`, link-safe acks and error pushes. Since 0.11.0 the routing hint replaces the pin; spec 01 section 6.7 defines the order.
+Behavior is unchanged: one SSE subscription to ntfy, `oc-out` filter, replay window, duplicate-ID state, routing hints, queue and steer delivery, the JSON control table (`new`, `sessions`, `to`, `auto`, `help`, `status`) with its capability gate and confirm hold, `/answer` as a native verb, `/steer`, `/allow`, `/always`, `/deny`, attachment download to `.ntfy-inbox`, link-safe acks and error pushes. The routing hint replaces the pin; spec 01 section 6.7 defines the order.
 
 Two changes:
 
@@ -131,7 +131,7 @@ One file, one token, both directions. The implemented file keeps the Node config
 }
 ```
 
-`projectRoots` serves discovery and bounds outbound: a session whose project is outside the roots is skipped. Any number of entries are allowed since 0.3.0, including none; each folder name is a topic, a duplicate folder name keeps the more recently active project with a warning, and the topic-ownership map guarantees one owner per topic. The daemon discovers the shared service from `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` is an optional override, and the port is dynamic. `opencode.command` is accepted and ignored: the client talks HTTP with Basic auth. The `outbound` block carries the plugin defaults; the live config enables it after the plugin was removed. Server discovery is decided in `04` row 5.
+`projectRoots` serves discovery and bounds outbound: a session whose project is outside the roots is skipped. Any number of entries are allowed, including none; each folder name is a topic, a duplicate folder name keeps the more recently active project with a warning, and the topic-ownership map guarantees one owner per topic. The daemon discovers the shared service from `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` is an optional override, and the port is dynamic. `opencode.command` is accepted and ignored: the client talks HTTP with Basic auth. The `outbound` block enables outbound. Server discovery is recorded in `04` row 5.
 
 ## 8. Failure model
 
@@ -142,7 +142,7 @@ One file, one token, both directions. The implemented file keeps the Node config
 - Task supervision: each task returns a reason, the supervisor restarts with capped backoff and writes one log line per restart.
 - Everything in memory is bounded: turn buffers, processed IDs, queue depth, attachment count.
 
-Current implementation: the app supervisor restarts a failed SSE or outbound task with 1 s to 60 s backoff and one log line per restart; a panicking outbound worker aborts its reader. The outbound worker tracks connection generations in `FeedState`; a new generation triggers one backfill in a spawned task in the `outbound` lane module, so the worker keeps answering live frames while the backfill runs. `seen` holds event ids and assistant message ids in one 15-minute, 8192-id journal, and a message id is marked before its push and committed after it. Permission asks and question forms have no history endpoint and are not recovered. The forwarder and the loopback ingest were deleted in 0.7.4. See `07-reconnect-backfill.md`.
+Current implementation: the app supervisor restarts a failed SSE or outbound task with 1 s to 60 s backoff and one log line per restart; a panicking outbound worker aborts its reader. The outbound worker tracks connection generations in `FeedState`; a new generation triggers one backfill in a spawned task in the `outbound` lane module, so the worker keeps answering live frames while the backfill runs. `seen` holds event ids and assistant message ids in one 15-minute, 8192-id journal, and a message id is marked before its push and committed after it. Permission asks and question forms have no history endpoint and are not recovered. See `07-reconnect-backfill.md`.
 
 ## 9. Migration plan
 
@@ -150,19 +150,19 @@ Current implementation: the app supervisor restarts a failed SSE or outbound tas
 2. `core` and `ntfy`. Config, topic, `link_safe` (port the existing allowlist and tests), ntfy client with text, file, tags, priority, auth. Parity test: publish from Rust, compare exact request bytes with the current client.
 3. `inbound` and `opencode`. Port the relay with the inbound test suite; the OpenCode client talks HTTP directly. Run it beside the Node relay only in offline tests. Live gate: one scripted session on `ntfy-proj` during a quiet window, same commands and acks.
 4. `outbound`. Replay the recorded fixtures through the new assembler and compare pushes field by field with the plugin output. Live gate: one turn, one long turn, one file set, one permission ask, one question.
-5. Cutover. Remove the plugin from `opencode.jsonc`, stop the Node relay, start the Rust binary, verify turn text, files, permissions, and phone replies. Keep the Node relay in the last known good commit as rollback at the time; it was deleted in 0.8.0.
-6. Cleanup. Delete `ntfy-opencode-modified-plugin` and the patch script (done in 0.7.0). The Node relay was deleted in 0.8.0; keep the docs history.
+5. Cutover. Remove the plugin from `opencode.jsonc`, stop the Node relay, start the Rust binary, verify turn text, files, permissions, and phone replies, keeping the Node relay in the last known good commit as rollback.
+6. Cleanup. Delete `ntfy-opencode-modified-plugin` and the patch script.
 
-Steps 1 to 6 are executed: the plugin and verifier are deleted, and the Node relay was deleted in 0.8.0. The live gate ran on 2026-11-11: turn text, one long turn (11361-byte attachment), a three-file set, a permission ask with the 15 s grace, a question form, and child-session suppression. The MCP tool was called by an agent and returned the plugin text.
+Steps 1 to 6 are complete: the plugin, verifier and Node relay are removed. The gate covered turn text, one long turn (11361-byte attachment), a three-file set, a permission ask with the 15 s grace, a question form, and child-session suppression. The MCP tool was called by an agent and returned `Sent ...` text.
 
-Rollback at any phase: run a previous `ntfy-relay.exe` build, or check out the last known good commit and rebuild. The Node relay was deleted in 0.8.0, so there is no implementation switch.
+Rollback: run a previous `ntfy-relay.exe` build, or check out a last known good commit and rebuild. There is no second implementation to switch to.
 
 ## 10. Testing
 
 - Unit: topic derivation, filter, dedupe, routing, turn assembly, link safety, config parsing, path confinement.
 - Event format: parse recorded real events; fail when a required JSON field disappears after an OpenCode upgrade.
 - Golden pushes: serialized expected pushes per scenario, compared field by field.
-- Live scripted: one session per scenario on a scratch project, same as the phase 3 close-out harness.
+- Live scripted: one session per scenario on a scratch project.
 - Link safety: one live push containing `readme.md`, checked on the phone.
 
 ## 11. Open questions
