@@ -160,6 +160,7 @@ Acceptance:
 
 ## 12. Migration
 
+- Daemon behavior and phone reply routing change.
 - No config change. The registry file is optional; a previous binary ignores it.
 - Docs to update in the same change: this file, `../phone-app-user-manual.md` (reply line and code), `../operations.md` (permission routing, the pin is prompt-only), `../tree.md` (new spec file), `CHANGELOG.md`.
 

@@ -684,9 +684,9 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <tr><td>MCP</td><td><code>ntfy-relay mcp</code> on stdio, <code>send_file</code> always, plus <code>ask</code> and <code>result</code> only while the web route is active</td><td>OpenCode calls the relay</td></tr>
 </tbody></table>
 <p>REST plus SSE is the data and control plane. MCP, as served by the relay, is the file-send facade over the same publish path, plus <code>ask</code> and <code>result</code> over the gatehouse peer while the web route is active. The agent calls the relay MCP server; on the web route the relay itself calls gatehouse over MCP (spec 16), while the ntfy and OpenCode paths carry no relay-side MCP call. The framework never talks to ntfy directly; design rule 1 in <code>00-overview.md</code> is binding.</p>
-<h2 id="2-no-openai-compatible-api"><span class="num">3</span>2. No OpenAI-compatible API</h2>
+<h2 id="2-decision-no-openai-compatible-api"><span class="num">3</span>2. Decision: no OpenAI-compatible API</h2>
 <div class="rule"></div>
-<p>The relay will not expose <code>/v1/chat/completions</code>, <code>/v1/models</code>, <code>/v1/audio/*</code>, or any other OpenAI-shaped endpoint. The option was evaluated and rejected.</p>
+<p>The relay will not expose <code>/v1/chat/completions</code>, <code>/v1/models</code>, <code>/v1/audio/*</code>, or any other OpenAI-shaped endpoint.</p>
 <p>Reasons:</p>
 <ul>
 <li>The OpenAI API is a model API. It models prompts, tokens, streaming deltas, and tool calls. It has no concept of a job, a device, an ack, an idempotency key, a cursor, a permission, or replayable history.</li>

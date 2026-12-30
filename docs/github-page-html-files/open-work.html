@@ -673,7 +673,7 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <p>Engine: Docker only. The installer drives the <code>docker</code> CLI and needs a running Docker daemon; it detects and installs no other container engine. The CLI interface comes first; the manual Docker route is documented while this is deferred.</p>
 <h2 id="1011-post-publication-audit"><span class="num">2</span>10.11 Post-publication audit</h2>
 <div class="rule"></div>
-<p>Not part of the publication gate. When the project is complete and published, one full audit runs over the published tree, the stack, and the release assets, and records findings.</p>
+<p>Not part of the publication gate. When the project is complete and published, one full audit runs over the published tree, the stack, and the release assets, and records fresh findings in a new round rather than reopening the old reports.</p>
 <h2 id="1017-phone-server-profiles"><span class="num">3</span>10.17 Phone server profiles</h2>
 <div class="rule"></div>
 <p>The Android client stores the server URL in every subscription, and the default server only applies to new subscriptions. A VPN address change therefore forces each topic to be removed and re-added; with tens of topics the switch is impractical. Candidate: an upstream PR to <code>binwiederhier/ntfy-android</code> adding named server profiles plus a switch that re-binds all active subscriptions to the selected profile, keeping topic names, notification settings and read state; a fork only if upstream declines. The open account-sync PRs #157, #196 and #197 touch the same subscription storage, so coordinate before opening the PR. A stable DNS name updated by <code>mode</code> is the alternative without an app change. Deferred.</p>

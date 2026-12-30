@@ -10,7 +10,7 @@ Engine: Docker only. The installer drives the `docker` CLI and needs a running D
 
 ## 10.11 Post-publication audit
 
-Not part of the publication gate. When the project is complete and published, one full audit runs over the published tree, the stack, and the release assets, and records findings.
+Not part of the publication gate. When the project is complete and published, one full audit runs over the published tree, the stack, and the release assets, and records fresh findings in a new round rather than reopening the old reports.
 
 ## 10.17 Phone server profiles
 

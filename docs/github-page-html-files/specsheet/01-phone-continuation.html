@@ -1146,8 +1146,8 @@ On a container root the image bakes no <code>base-url</code> and no <code>behind
 <p>Rollback:</p>
 <ul>
 <li>Stop the relay. Outbound notifications stop with it; the phone receives nothing until it is started again.</li>
-<li>Restore a previous <code>ntfy-relay.exe</code> build, or check out a known good commit and rebuild.</li>
-<li>Auth changes are additive. A wiped token file is restored by <code>ntfy-auth apply</code>, and the phone token never changes, so the app stays as it is.</li>
+<li>Restore a previous <code>ntfy-relay.exe</code> build, or check out a known good commit and rebuild. The deleted plugin and patch script are not restored.</li>
+<li>Auth changes are additive. A wiped token file is restored by <code>ntfy-auth apply</code>, and the phone token never changes, so the app stays as it is. Re-adding <code>system</code> and <code>admin</code> is not a rollback: it restores the dual-token model.</li>
 </ul>
 <h2 id="12-out-of-scope"><span class="num">12</span>12. Out of scope</h2>
 <div class="rule"></div>
@@ -1163,7 +1163,6 @@ On a container root the image bakes no <code>base-url</code> and no <code>behind
 <ul>
 <li>The MCP registration, the event stream, and the session API can change with an OpenCode upgrade. Re-run the smoke suite and the live gates after one.</li>
 <li>A systemd host without a live user manager takes the no-autostart path; the relay then needs <code>ntfy-relay ensure</code> after each boot.</li>
-<li>After a reboot with no TUI, re-check that the first phone message reaches the session after an OpenCode upgrade.</li>
 <li>Duplicate folder names merge topics by design.</li>
 <li>A second relay on another machine would double-handle messages. Run one relay per ntfy account; document it.</li>
 <li>Attachment and cache expiry is 72 hours.</li>

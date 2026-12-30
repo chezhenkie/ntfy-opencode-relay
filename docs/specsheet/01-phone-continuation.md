@@ -527,8 +527,8 @@ Phase 4, lifecycle and docs:
 Rollback:
 
 - Stop the relay. Outbound notifications stop with it; the phone receives nothing until it is started again.
-- Restore a previous `ntfy-relay.exe` build, or check out a known good commit and rebuild.
-- Auth changes are additive. A wiped token file is restored by `ntfy-auth apply`, and the phone token never changes, so the app stays as it is.
+- Restore a previous `ntfy-relay.exe` build, or check out a known good commit and rebuild. The deleted plugin and patch script are not restored.
+- Auth changes are additive. A wiped token file is restored by `ntfy-auth apply`, and the phone token never changes, so the app stays as it is. Re-adding `system` and `admin` is not a rollback: it restores the dual-token model.
 
 ## 12. Out of scope
 
@@ -542,7 +542,6 @@ Rollback:
 
 - The MCP registration, the event stream, and the session API can change with an OpenCode upgrade. Re-run the smoke suite and the live gates after one.
 - A systemd host without a live user manager takes the no-autostart path; the relay then needs `ntfy-relay ensure` after each boot.
-- After a reboot with no TUI, re-check that the first phone message reaches the session after an OpenCode upgrade.
 - Duplicate folder names merge topics by design.
 - A second relay on another machine would double-handle messages. Run one relay per ntfy account; document it.
 - Attachment and cache expiry is 72 hours.

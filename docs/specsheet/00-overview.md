@@ -25,7 +25,7 @@ This file describes the system as a whole. The parts below are numbered in readi
 | [03-rust-relay-merge.md](03-rust-relay-merge.md) | the Rust merge plan, phase status, and cutover |
 | [04-rust-relay-decisions.md](04-rust-relay-decisions.md) | the decision log for that merge, one row per open question |
 | [05-js-to-rust-pitfalls.md](05-js-to-rust-pitfalls.md) | behavioral pitfalls the port must preserve, tied to the module that carries each one |
-| [06-rust-crate-split.md](06-rust-crate-split.md) | the agreed process and crate split: entry points, internal crates, boundaries, MCP call path |
+| [06-rust-crate-split.md](06-rust-crate-split.md) | the process and crate split: entry points, internal crates, boundaries, MCP call path |
 | [07-reconnect-backfill.md](07-reconnect-backfill.md) | Rust-only event gap recovery: message API backfill, dedupe, and gate |
 | [08-comms-and-mcp.md](08-comms-and-mcp.md) | interfaces, the OpenAI rejection, MCP topology, shared crates, command layer, naming |
 | [09-permission-reply-routing.md](09-permission-reply-routing.md) | permission replies bound to the pushed ask; registry, codes, restart, and tests |

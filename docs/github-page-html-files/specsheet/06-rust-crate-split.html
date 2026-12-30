@@ -745,7 +745,7 @@ On a native root it writes the active profile and <code>ntfy-deploy status</code
 </ul>
 <p>Cost: a second token read and a second publisher. Both use the same policy code, so there is no drift. Project confinement comes from the configured <code>projectRoots</code> entries, not from MCP scoping, so row 2 loses its scoping risk; rendering, tool naming and schema, and exit on stdin EOF are covered by the MCP integration tests.</p>
 <p><code>outbound::files::send_file</code> is the library function the MCP loop calls. It enforces canonical path, a 15 MiB (15,728,640-byte) cap, <code>oc-out,oc-manual</code>, and link-safe message. The protocol layer stays thin.</p>
-<p><code>mcp.servers.ntfy</code> runs the binary with <code>mcp</code>, <code>cwd: &quot;.&quot;</code>, and <code>codemode: false</code>; a permission allow matches <code>ntfy_send_file</code>. An agent call returns <code>Sent ...</code> text and one <code>oc-out,oc-manual</code> push. One process per directory means a directory outside <code>projectRoots</code> gets refusals, not publishes.</p>
+<p><code>mcp.servers.ntfy</code> runs the binary with <code>mcp</code>, <code>cwd: &quot;.&quot;</code>, and <code>codemode: false</code>; a permission allow matches <code>ntfy_send_file</code>. The tool returns <code>Sent ...</code> text and one <code>oc-out,oc-manual</code> push. One process per directory means a directory outside <code>projectRoots</code> gets refusals, not publishes.</p>
 <h2 id="modules"><span class="num">6</span>Modules</h2>
 <div class="rule"></div>
 <p>Control, state, link-safe, MCP protocol, prune, and the TLD generator stay modules. A <code>test-support</code> crate appears only when a second crate duplicates the fake clock or fake ntfy server, not before.</p>

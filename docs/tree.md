@@ -164,7 +164,7 @@ ntfy-opencode-relay\
       03-rust-relay-merge.md      Rust merge plan, phase status, cutover
       04-rust-relay-decisions.md  decision log for the merge
       05-js-to-rust-pitfalls.md   behavioral pitfalls for the port
-      06-rust-crate-split.md      agreed process and crate split
+      06-rust-crate-split.md      process and crate split
       07-reconnect-backfill.md    Rust-only event gap recovery
       08-comms-and-mcp.md         interfaces between programs, MCP topology, shared crates
       09-permission-reply-routing.md  phone permission replies bound to the ask

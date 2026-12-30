@@ -733,7 +733,8 @@ pre code{background:none;color:inherit;border:0;padding:0}
 <li><code>rust/crates/outbound/runner.rs</code>: add gap tracking, the backfill task, session scope, cap, and the seen handoff. Keep it inside the reader/worker ownership model; no new process.</li>
 <li><code>rust/crates/outbound/ingest.rs</code>: delete after the gate; first leave it compiled but unused, then remove the registration and config references in the same commit as the plugin deletion.</li>
 <li>Delete <code>.opencode\plugins\ntfy-forwarder</code>, its test, the loopback registration writer, and every ingest token doc. Remove <code>ntfy-relay-forward.json</code> from the state directory at upgrade.</li>
-<li>Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, and crate split.</li>
+<li>Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, handoff, and crate split.</li>
+<li>Changelog: Rust-only event recovery; forwarder and ingest removed.</li>
 </ol>
 <h2 id="tests"><span class="num">5</span>Tests</h2>
 <div class="rule"></div>

@@ -288,20 +288,20 @@
 <main>
 
   <h1>relay control line, manager and opencode</h1>
-  <p class="sub">The phone reaches ntfy through the relay front. The relay holds the ntfy token and the OpenCode client, and a loopback control endpoint lets a user-supplied manager read relay state, start and stop the relay in a managed root, and drive the OpenCode actions, the bridge lane and the Herdr executor.</p>
+  <p class="sub">The phone reaches ntfy through the relay front on a native root, or the Docker publish on a container root. The relay holds the ntfy token and the OpenCode client, and a loopback control endpoint lets an external manager read relay state and drive the OpenCode actions, the bridge lane and the Herdr executor; in a managed root the manager starts the relay with run and stops it with ntfy-admin stop.</p>
 
   <section>
     <div class="head">
       <h2>map: phone, relay, opencode and manager</h2>
     </div>
-    <p class="note">The relay holds the ntfy token and the OpenCode client. A user-supplied manager reads the relay root files, starts and stops the relay in a managed root, and calls the loopback control endpoint with the per-process token from the endpoint file. The front is part of the relay binary: it listens on loopback in every profile, the edge adds the active direct interface address, and a proxy profile leaves the public path to the VPN client's forwarder.</p>
+    <p class="note">The relay holds the ntfy token and the OpenCode client. An external manager reads the relay root files, starts and stops the relay in a managed root, and calls the loopback control endpoint with the per-process token from the endpoint file. On a native root the front is part of the relay binary: it listens on loopback in every profile, the edge adds the active direct interface address, and a proxy profile leaves the public path to the VPN client's forwarder. A container root is proxy-only: the Docker publish is the host listener, with no relay front or edge.</p>
     <svg viewBox="0 0 1040 600" role="img" aria-label="Map: the phone publishes to the relay front, ntfy runs as the relay child, the relay calls OpenCode and publishes turns, MCP publishes files, the manager reads relay root files and calls the loopback control endpoint">
       <defs>
-        <marker id="nowHead" viewBox="0 0 10 10" refX="9" refY="5"
+        <marker id="flowHead" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
         </marker>
-        <marker id="nowHeadS" viewBox="0 0 10 10" refX="0" refY="5"
+        <marker id="flowHeadS" viewBox="0 0 10 10" refX="0" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
         </marker>
@@ -339,7 +339,7 @@
       <text class="d" x="856" y="324">stdio json-rpc</text>
       <text class="d" x="856" y="339">send_file always</text>
       <text class="d" x="856" y="354">ask, result: web route</text>
-      <text class="d" x="856" y="369">publishes via 8810</text>
+      <text class="d" x="856" y="369">publishes via front</text>
 
       <rect class="card" x="180" y="370" width="480" height="200" rx="3"/>
       <text class="t" x="196" y="396">relay root</text>
@@ -357,7 +357,7 @@
 
       <rect class="card" x="840" y="400" width="180" height="160" rx="3"/>
       <text class="t" x="856" y="426">manager</text>
-      <text class="d" x="856" y="444">user-supplied software</text>
+      <text class="d" x="856" y="444">external software</text>
       <text class="d" x="856" y="459">same host</text>
       <text class="d" x="856" y="474">managed: run</text>
       <text class="d" x="856" y="489">stop: ntfy-admin stop</text>
@@ -365,37 +365,37 @@
       <text class="d" x="856" y="519">control: REST, bearer</text>
       <text class="d" x="856" y="534">carrier routes wrapped</text>
 
-      <line class="arrow" x1="220" y1="95" x2="272" y2="95" marker-end="url(#nowHead)"/>
+      <line class="arrow" x1="220" y1="95" x2="272" y2="95" marker-end="url(#flowHead)"/>
       <text class="cap" x="224" y="73">http(s)</text>
       <text class="cap" x="224" y="87">api: REST</text>
 
-      <line class="arrow" x1="380" y1="140" x2="380" y2="172" marker-end="url(#nowHead)"/>
+      <line class="arrow" x1="380" y1="140" x2="380" y2="172" marker-end="url(#flowHead)"/>
       <text class="cap" x="392" y="152">tcp</text>
       <text class="cap" x="392" y="166">api: raw</text>
 
-      <line class="arrow" x1="552" y1="200" x2="488" y2="200" marker-end="url(#nowHead)"/>
+      <line class="arrow" x1="552" y1="200" x2="488" y2="200" marker-end="url(#flowHead)"/>
       <text class="cap" x="492" y="176">http post</text>
       <text class="cap" x="492" y="190">api: REST</text>
-      <line class="arrow" x1="488" y1="216" x2="552" y2="216" marker-end="url(#nowHead)"/>
+      <line class="arrow" x1="488" y1="216" x2="552" y2="216" marker-end="url(#flowHead)"/>
       <text class="cap" x="492" y="234">http sse</text>
       <text class="cap" x="492" y="248">api: SSE</text>
 
-      <path class="arrow" d="M 680 110 V 60 H 900 V 106" marker-end="url(#nowHead)"/>
+      <path class="arrow" d="M 680 110 V 60 H 900 V 106" marker-end="url(#flowHead)"/>
       <text class="cap" x="730" y="42">http json</text>
       <text class="cap" x="730" y="56">api: REST</text>
-      <path class="arrow" d="M 884 110 V 76 H 696 V 106" marker-end="url(#nowHead)"/>
+      <path class="arrow" d="M 884 110 V 76 H 696 V 106" marker-end="url(#flowHead)"/>
       <text class="cap" x="730" y="90">http sse</text>
       <text class="cap" x="730" y="104">api: SSE</text>
 
-      <line class="dash" x1="930" y1="220" x2="930" y2="272" marker-end="url(#nowHead)"/>
+      <line class="dash" x1="930" y1="220" x2="930" y2="272" marker-end="url(#flowHead)"/>
       <text class="cap" x="942" y="238">stdio</text>
       <text class="cap" x="942" y="252">api: JSON-RPC</text>
 
-      <path class="dash" d="M 840 440 H 810 V 200 H 784" marker-start="url(#nowHeadS)" marker-end="url(#nowHead)"/>
+      <path class="dash" d="M 840 440 H 810 V 200 H 784" marker-start="url(#flowHeadS)" marker-end="url(#flowHead)"/>
       <text class="cap" x="750" y="300">http json</text>
       <text class="cap" x="750" y="314">api: REST</text>
 
-      <line class="dash" x1="668" y1="490" x2="832" y2="490" marker-end="url(#nowHead)"/>
+      <line class="dash" x1="668" y1="490" x2="832" y2="490" marker-end="url(#flowHead)"/>
       <text class="cap" x="672" y="466">files</text>
       <text class="cap" x="672" y="480">api: JSON</text>
     </svg>
@@ -412,10 +412,6 @@
                 markerWidth="7" markerHeight="7" orient="auto">
           <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
         </marker>
-        <marker id="zoomHeadS" viewBox="0 0 10 10" refX="0" refY="5"
-                markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/>
-        </marker>
       </defs>
 
       <rect class="focus" x="20" y="50" width="400" height="770" rx="6"/>
@@ -424,7 +420,7 @@
 
       <rect class="card" x="40" y="86" width="360" height="56" rx="3"/>
       <text class="t" x="58" y="112">front and edge</text>
-      <text class="d" x="58" y="130">8810 loopback; direct edge or forwarder</text>
+      <text class="d" x="58" y="130">native: 8810 loopback; edge or forwarder</text>
 
       <rect class="card" x="40" y="158" width="360" height="56" rx="3"/>
       <text class="t" x="58" y="184">SSE subscription</text>
@@ -456,7 +452,7 @@
       <text class="t" x="58" y="650">ntfy-relay mcp</text>
       <text class="d" x="58" y="668">separate process, same binary</text>
       <text class="d" x="58" y="683">stdio json-rpc, send_file always</text>
-      <text class="d" x="58" y="698">publishes via 8810</text>
+      <text class="d" x="58" y="698">publishes via front.listen or ntfy.server</text>
       <text class="d" x="58" y="713">ask and result while web route active</text>
 
       <line class="arrow" x1="220" y1="214" x2="220" y2="226" marker-end="url(#zoomHead)"/>
@@ -487,7 +483,7 @@
 
       <rect class="card" x="840" y="540" width="180" height="280" rx="3"/>
       <text class="t" x="856" y="566">manager</text>
-      <text class="d" x="856" y="590">user-supplied software</text>
+      <text class="d" x="856" y="590">external software</text>
       <text class="d" x="856" y="610">same host</text>
       <text class="d" x="856" y="630">managed: run</text>
       <text class="d" x="856" y="650">stop: ntfy-admin stop</text>
@@ -505,7 +501,7 @@
       <text class="cap" x="430" y="341">api: SSE</text>
 
       <path class="arrow" d="M 520 430 H 432 V 650 H 408" marker-end="url(#zoomHead)"/>
-      <text class="cap" x="444" y="520">stdio</text>
+      <text class="cap" x="440" y="422">stdio</text>
 
       <path class="arrow" d="M 840 620 H 460 V 452 H 404" marker-end="url(#zoomHead)"/>
       <text class="cap" x="470" y="540">http json</text>
@@ -528,7 +524,7 @@
       </thead>
       <tbody>
         <tr style="border-bottom:1px solid var(--page-line)">
-          <td style="padding:8px 10px 8px 0;white-space:nowrap">phone to front and edge</td>
+          <td style="padding:8px 10px 8px 0;white-space:nowrap">phone to front and edge (native) or Docker publish</td>
           <td style="padding:8px 10px 8px 0">HTTP(S)</td>
           <td style="padding:8px 0">REST, ntfy publish API, token 'phone'</td>
         </tr>
@@ -563,7 +559,7 @@
           <td style="padding:8px 0">JSON-RPC, 'send_file' always, 'ask'/'result' while web route active</td>
         </tr>
         <tr style="border-bottom:1px solid var(--page-line)">
-          <td style="padding:8px 10px 8px 0;white-space:nowrap">MCP to front and edge</td>
+          <td style="padding:8px 10px 8px 0;white-space:nowrap">MCP to front (native) or ntfy.server</td>
           <td style="padding:8px 10px 8px 0">HTTP POST</td>
           <td style="padding:8px 0">REST, ntfy publish API</td>
         </tr>

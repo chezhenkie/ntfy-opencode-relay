@@ -94,7 +94,7 @@ Cost: a second token read and a second publisher. Both use the same policy code,
 
 `outbound::files::send_file` is the library function the MCP loop calls. It enforces canonical path, a 15 MiB (15,728,640-byte) cap, `oc-out,oc-manual`, and link-safe message. The protocol layer stays thin.
 
-`mcp.servers.ntfy` runs the binary with `mcp`, `cwd: "."`, and `codemode: false`; a permission allow matches `ntfy_send_file`. An agent call returns `Sent ...` text and one `oc-out,oc-manual` push. One process per directory means a directory outside `projectRoots` gets refusals, not publishes.
+`mcp.servers.ntfy` runs the binary with `mcp`, `cwd: "."`, and `codemode: false`; a permission allow matches `ntfy_send_file`. The tool returns `Sent ...` text and one `oc-out,oc-manual` push. One process per directory means a directory outside `projectRoots` gets refusals, not publishes.
 
 ## Modules
 

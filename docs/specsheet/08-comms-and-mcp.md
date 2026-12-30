@@ -19,9 +19,9 @@
 
 REST plus SSE is the data and control plane. MCP, as served by the relay, is the file-send facade over the same publish path, plus `ask` and `result` over the gatehouse peer while the web route is active. The agent calls the relay MCP server; on the web route the relay itself calls gatehouse over MCP (spec 16), while the ntfy and OpenCode paths carry no relay-side MCP call. The framework never talks to ntfy directly; design rule 1 in `00-overview.md` is binding.
 
-## 2. No OpenAI-compatible API
+## 2. Decision: no OpenAI-compatible API
 
-The relay will not expose `/v1/chat/completions`, `/v1/models`, `/v1/audio/*`, or any other OpenAI-shaped endpoint. The option was evaluated and rejected.
+The relay will not expose `/v1/chat/completions`, `/v1/models`, `/v1/audio/*`, or any other OpenAI-shaped endpoint.
 
 Reasons:
 

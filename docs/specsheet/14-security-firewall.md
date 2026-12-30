@@ -2,7 +2,7 @@
 
 ## Header
 
-- Status: standard, decided. The application writes no host firewall state; a user or administrator may add one tight rule, specified here.
+- Status: standard. The application writes no host firewall state; a user or administrator may add one tight rule, specified here.
 - Scope: host firewall rules on Windows and Linux, the OS prompt, the optional tight rule, the LAN exposure, and the hardware and third-party firewall limits.
 - Related: `13-network-vpn-switching.md`, `11-auth-bootstrap.md`, `docs/firewall.md`, `docs/network.md`, `docs/https.md`, `docs/switching-networks-user-manual.md`.
 

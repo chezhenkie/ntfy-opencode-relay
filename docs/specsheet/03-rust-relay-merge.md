@@ -88,7 +88,7 @@ Turn text rules stay: 3400 UTF-8 bytes inline, longer text as a `.md` attachment
 
 Files stay: terminal scan of files whose birthtime falls inside the turn, allowlist and caps, `oc-out,oc-attach` tags, one PUT per file, never modified files, never source files. The terminal scan costs one project walk per turn, capped at 20000 entries. Eight auto-attach files publish as sequential PUTs inside a lane task and can take about 90 seconds there; the outbound worker stays free and keeps answering live events.
 
-`ntfy_send_file` moved to the Rust app: `ntfy-relay mcp` serves the `send_file` tool over stdio, plus `ask` and `result` only while the web route is active, with the same behavior (project-confined path from the process working directory, 15 MB cap, `oc-out,oc-manual`, link-safe message, never throws; a refusal sets `isError`). The registration is `mcp.servers.ntfy` with `codemode: false`; OpenCode renders the tool as `ntfy_send_file`. An agent call returns `Sent ...` text and one file push.
+`ntfy_send_file` moved to the Rust app: `ntfy-relay mcp` serves the `send_file` tool over stdio, plus `ask` and `result` only while the web route is active, with the same behavior (project-confined path from the process working directory, 15 MB cap, `oc-out,oc-manual`, link-safe message, never throws; a refusal sets `isError`). The registration is `mcp.servers.ntfy` with `codemode: false`; OpenCode renders the tool as `ntfy_send_file`. The tool returns `Sent ...` text and one file push.
 
 ## 6. Inbound design
 
@@ -131,7 +131,7 @@ One file, one token, both directions. The implemented file keeps the Node config
 }
 ```
 
-`projectRoots` serves discovery and bounds outbound: a session whose project is outside the roots is skipped. Any number of entries are allowed, including none; each folder name is a topic, a duplicate folder name keeps the more recently active project with a warning, and the topic-ownership map guarantees one owner per topic. The daemon discovers the shared service from `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` is an optional override, and the port is dynamic. `opencode.command` is accepted and ignored: the client talks HTTP with Basic auth. The `outbound` block enables outbound. Server discovery is recorded in `04` row 5.
+`projectRoots` serves discovery and bounds outbound: a session whose project is outside the roots is skipped. Any number of entries are allowed, including none; each folder name is a topic, a duplicate folder name keeps the more recently active project with a warning, and the topic-ownership map guarantees one owner per topic. The daemon discovers the shared service from `~/.local/state/opencode/service.json` and re-reads it after a transport error or HTTP 401; `opencode.baseUrl` is an optional override, and the port is dynamic. `opencode.command` is accepted and ignored: the client talks HTTP with Basic auth. The `outbound` block carries the plugin defaults; setting `outbound.enabled` turns outbound on. Server discovery is recorded in `04` row 5.
 
 ## 8. Failure model
 
@@ -153,7 +153,7 @@ Current implementation: the app supervisor restarts a failed SSE or outbound tas
 5. Cutover. Remove the plugin from `opencode.jsonc`, stop the Node relay, start the Rust binary, verify turn text, files, permissions, and phone replies, keeping the Node relay in the last known good commit as rollback.
 6. Cleanup. Delete `ntfy-opencode-modified-plugin` and the patch script.
 
-Steps 1 to 6 are complete: the plugin, verifier and Node relay are removed.
+The plugin, verifier and Node relay are removed.
 
 Rollback: run a previous `ntfy-relay.exe` build, or check out a last known good commit and rebuild. There is no second implementation to switch to.
 

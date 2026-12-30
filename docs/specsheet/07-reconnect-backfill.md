@@ -73,7 +73,8 @@ Residual: `permission.asked` and `form.created` are transient and have no histor
 4. `rust/crates/outbound/runner.rs`: add gap tracking, the backfill task, session scope, cap, and the seen handoff. Keep it inside the reader/worker ownership model; no new process.
 5. `rust/crates/outbound/ingest.rs`: delete after the gate; first leave it compiled but unused, then remove the registration and config references in the same commit as the plugin deletion.
 6. Delete `.opencode\plugins\ntfy-forwarder`, its test, the loopback registration writer, and every ingest token doc. Remove `ntfy-relay-forward.json` from the state directory at upgrade.
-7. Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, and crate split.
+7. Docs: update operations 7.2 and spec 03 section 8; delete the forwarder from the tree, README, handoff, and crate split.
+8. Changelog: Rust-only event recovery; forwarder and ingest removed.
 
 ## Tests
 
