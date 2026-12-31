@@ -204,7 +204,7 @@ Rolling back is the same command with the other profile. The relay process, the 
 | `forwarder: <name>:<port> unreachable` | the VPN client's forwarder or TLS terminator is not running | start the forwarder; `ntfy-deploy` does not configure it |
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
 | Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | leave it unanswered, or delete either set; closing it writes a Block rule that cuts the phone path (section 7, [Firewall and the relay](firewall.md)) |
-| `health: 503 (asleep)` (native root) | the relay stopped the ntfy child after its idle window; the relay and front stay up | send one phone message or publish; an authenticated write wakes the child |
+| `health: 503 (asleep)` (native root) | the relay stopped the ntfy child after its idle window; the relay and front stay up | send an authenticated phone request (read, subscribe or write) or a publish; either wakes the child |
 | the phone cannot connect, status is ok | phone URL or its network | set the URL the switch printed; check the phone is on the same private network |
 | messages arrive, attachments do not open | the phone base URL does not match the current profile | switch to the profile the phone uses; links follow the base URL |
 

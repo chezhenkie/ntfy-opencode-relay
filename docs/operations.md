@@ -42,7 +42,7 @@ Ubuntu native:
 tail -f ~/.local/share/ntfy-relay/native/data/ntfy.log
 ```
 
-The relay starts the ntfy child when the relay starts, and stops it after 35 idle minutes with no forwarded request and no publish; there is no separate server unit to restart. A later authenticated write wakes the child: the front starts it and holds the write until health. A wake is not a relay start; the relay, front, lock and token stay up, and a read never wakes the child. A host resume is a separate event: the relay is down in host sleep, so only the logon task or `ensure` starts it again.
+The relay starts the ntfy child when the relay starts, and stops it after 35 idle minutes with no forwarded request and no publish; there is no separate server unit to restart. A later authenticated read or write wakes the child: the front starts it and holds the request until health, up to `front.wakeTimeoutMs`. While the child is asleep, `/v1/health` answers 503 with `{"healthy":false}` locally for every caller and method and never wakes it, OPTIONS and unknown methods outside `/v1/health` answer 503 with `Retry-After: 30` without waking, and a request without the owner token gets 401 and wakes nothing. A wake is not a relay start; the relay, front, lock and token stay up. An open SSE tunnel holds the child awake, and sleep resumes after the tunnel closes and the idle window passes. A host resume is a separate event: the relay is down in host sleep, so only the logon task or `ensure` starts it again.
 
 Ubuntu Docker:
 

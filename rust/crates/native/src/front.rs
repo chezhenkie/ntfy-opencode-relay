@@ -3,9 +3,12 @@
 //! While ntfy is up the front is a byte tunnel: it reads the request head,
 //! decides, and then copies bytes in both directions, so SSE, the WebSocket
 //! upgrade, large bodies and keep-alive behave exactly as if the client spoke
-//! to ntfy. While ntfy is down, the front answers health and every read with a
-//! 503 and never wakes; a write wakes ntfy through the owner, holds the
-//! connection until health answers, and forwards the request unchanged.
+//! to ntfy. While ntfy is down, `/v1/health` is answered locally with 503 and
+//! never wakes. An authorized read or write (GET, HEAD, POST, PUT, PATCH,
+//! DELETE) wakes ntfy through the owner, holds the connection until health
+//! answers, and forwards the request unchanged; a request without the owner
+//! token gets 401 and changes no state. OPTIONS and other methods are refused
+//! with 503 and never wake.
 //!
 //! The decision is per connection, taken on the first request head. A pooled
 //! keep-alive connection lives or dies with the tunnel that carried it.
@@ -30,7 +33,7 @@ pub const MAX_CONNECTIONS: usize = 256;
 /// The idle clock shared by the front and the owner. A forwarded request
 /// touches it; the owner stops ntfy when it has been quiet for its TTL. An open
 /// tunnel holds it at zero, so a live SSE or WebSocket connection never sleeps
-/// the backend under itself.
+/// the backend under itself, and sleep resumes after the last tunnel closes.
 #[derive(Debug)]
 pub struct Activity {
     epoch: Instant,
@@ -92,11 +95,11 @@ pub struct WakeRequest {
 pub enum Decision {
     /// Pass through; ntfy is up.
     Forward,
-    /// ntfy is down; this request may start it.
+    /// ntfy is down; an authorized request may start it.
     Wake,
     /// `/v1/health` while down: the front answers.
     FrontHealth,
-    /// A read while down: 503 with `Retry-After`, no wake.
+    /// A non-waking method while down: 503 with `Retry-After`, no wake.
     Refuse,
 }
 
@@ -146,11 +149,11 @@ impl Front {
             return Decision::Forward;
         }
         let path = target.split('?').next().unwrap_or(target);
-        if path.eq_ignore_ascii_case("/v1/health") {
+        if path == "/v1/health" {
             return Decision::FrontHealth;
         }
         match method {
-            "POST" | "PUT" | "PATCH" | "DELETE" => Decision::Wake,
+            "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" => Decision::Wake,
             _ => Decision::Refuse,
         }
     }
@@ -204,16 +207,16 @@ impl Front {
                     return;
                 }
                 let (reply, answer) = tokio::sync::oneshot::channel();
-                if self.wake.send(WakeRequest { reply }).await.is_err() {
-                    let _ = refuse_asleep(&mut client).await;
-                    return;
-                }
-                match tokio::time::timeout(self.wake_timeout, answer).await {
-                    Ok(Ok(Ok(()))) => {
+                let wake = async {
+                    self.wake.send(WakeRequest { reply }).await.ok()?;
+                    answer.await.ok()
+                };
+                match tokio::time::timeout(self.wake_timeout, wake).await {
+                    Ok(Some(Ok(()))) => {
                         self.activity.touch();
                         self.tunnel(client, head).await;
                     }
-                    Ok(Ok(Err(_))) | Ok(Err(_)) | Err(_) => {
+                    _ => {
                         let _ = refuse_asleep(&mut client).await;
                     }
                 }
@@ -537,13 +540,25 @@ mod tests {
     fn the_decision_follows_the_method_and_the_health_path() {
         let (front, _rx) = front(Some("tk_secret_1"), false);
         assert_eq!(front.decide("GET", "/v1/health"), Decision::FrontHealth);
-        assert_eq!(front.decide("GET", "/proj/sse?since=1"), Decision::Refuse);
+        assert_eq!(front.decide("HEAD", "/v1/health"), Decision::FrontHealth);
+        assert_eq!(front.decide("POST", "/v1/health"), Decision::FrontHealth);
+        assert_eq!(front.decide("OPTIONS", "/v1/health"), Decision::FrontHealth);
+        assert_eq!(front.decide("GET", "/V1/HEALTH"), Decision::Wake);
+        assert_eq!(front.decide("GET", "/v1/health/"), Decision::Wake);
+        assert_eq!(front.decide("GET", "/proj/sse?since=1"), Decision::Wake);
+        assert_eq!(front.decide("GET", "/proj/json?since=all"), Decision::Wake);
+        assert_eq!(front.decide("HEAD", "/proj"), Decision::Wake);
         assert_eq!(front.decide("POST", "/proj"), Decision::Wake);
         assert_eq!(front.decide("PUT", "/proj"), Decision::Wake);
-        assert_eq!(front.decide("GET", "/"), Decision::Refuse);
+        assert_eq!(front.decide("PATCH", "/proj"), Decision::Wake);
+        assert_eq!(front.decide("DELETE", "/proj"), Decision::Wake);
+        assert_eq!(front.decide("OPTIONS", "/proj"), Decision::Refuse);
+        assert_eq!(front.decide("TRACE", "/proj"), Decision::Refuse);
+        assert_eq!(front.decide("BREW", "/proj"), Decision::Refuse);
         front.awake.store(true, Ordering::SeqCst);
         assert_eq!(front.decide("GET", "/proj/sse"), Decision::Forward);
         assert_eq!(front.decide("POST", "/proj"), Decision::Forward);
+        assert_eq!(front.decide("OPTIONS", "/proj"), Decision::Forward);
     }
 
     #[test]
@@ -762,25 +777,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn while_asleep_health_is_local_and_reads_are_refused_without_waking() {
+    async fn while_asleep_health_is_local_and_other_methods_are_refused_without_waking() {
         let (front, mut rx) = front(Some("tk_secret_1"), false);
         let (addr, _shutdown) = start(front).await;
         let health = call(addr, &head("GET", "/v1/health", "")).await;
         assert!(health.contains("503"), "{health}");
         assert!(health.contains("\"healthy\":false"), "{health}");
-        let sse = call(addr, &head("GET", "/proj/sse?since=1", "")).await;
-        assert!(sse.contains("503"), "{sse}");
-        assert!(sse.contains("Retry-After: 30"), "{sse}");
-        assert!(rx.try_recv().is_err(), "a read must not wake");
+        let health_with_token = call(
+            addr,
+            &head("GET", "/v1/health", "Authorization: Bearer tk_secret_1\r\n"),
+        )
+        .await;
+        assert!(health_with_token.contains("503"), "{health_with_token}");
+        assert!(
+            health_with_token.contains("\"healthy\":false"),
+            "{health_with_token}"
+        );
+        let health_any_method = call(addr, &head("OPTIONS", "/v1/health", "")).await;
+        assert!(health_any_method.contains("503"), "{health_any_method}");
+        assert!(
+            health_any_method.contains("\"healthy\":false"),
+            "{health_any_method}"
+        );
+        let options = call(addr, &head("OPTIONS", "/proj", "")).await;
+        assert!(options.contains("503"), "{options}");
+        assert!(options.contains("Retry-After: 30"), "{options}");
+        assert!(rx.try_recv().is_err(), "health and OPTIONS must not wake");
     }
 
     #[tokio::test]
-    async fn a_write_without_the_token_is_refused_and_wakes_nothing() {
+    async fn an_unauthenticated_request_is_refused_and_wakes_nothing() {
         let (front, mut rx) = front(Some("tk_secret_1"), false);
         let (addr, _shutdown) = start(front).await;
-        let response = call(addr, &head("POST", "/proj", "")).await;
-        assert!(response.contains("401"), "{response}");
-        assert!(rx.try_recv().is_err());
+        let write = call(addr, &head("POST", "/proj", "")).await;
+        assert!(write.contains("401"), "{write}");
+        let read = call(addr, &head("GET", "/proj/sse?since=1", "")).await;
+        assert!(read.contains("401"), "{read}");
+        let wrong_read = call(
+            addr,
+            &head(
+                "GET",
+                "/proj/sse?since=1",
+                "Authorization: Bearer tk_secret_2\r\n",
+            ),
+        )
+        .await;
+        assert!(wrong_read.contains("401"), "{wrong_read}");
+        let head_read = call(addr, &head("HEAD", "/proj", "")).await;
+        assert!(head_read.contains("401"), "{head_read}");
+        assert!(
+            rx.try_recv().is_err(),
+            "an unauthorized request must not wake"
+        );
     }
 
     #[tokio::test]
@@ -808,6 +856,58 @@ mod tests {
         .await;
         waker.await.unwrap();
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn an_authorized_read_wakes_and_is_forwarded() {
+        let target = upstream("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+        let (wake_tx, mut rx) = mpsc::channel(4);
+        let front = Arc::new(Front::new(
+            "127.0.0.1:0".parse().unwrap(),
+            target,
+            Some(Token::from_text("tk_secret_1").unwrap()),
+            wake_tx,
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_millis(500),
+            Activity::new(),
+        ));
+        let (addr, _shutdown) = start(front).await;
+        let waker = tokio::spawn(async move {
+            let request = rx.recv().await.unwrap();
+            request.reply.send(Ok(())).unwrap();
+        });
+        let response = call(
+            addr,
+            b"GET /proj/sse?since=1 HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer tk_secret_1\r\n\r\n",
+        )
+        .await;
+        waker.await.unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        assert!(response.contains("\r\n\r\nok"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn a_full_wake_channel_times_out_and_answers_503() {
+        let (wake_tx, _rx) = mpsc::channel(1);
+        let (reply, _answer) = tokio::sync::oneshot::channel();
+        wake_tx.try_send(WakeRequest { reply }).unwrap();
+        let front = Arc::new(Front::new(
+            "127.0.0.1:0".parse().unwrap(),
+            "127.0.0.1:9".parse().unwrap(),
+            Some(Token::from_text("tk_secret_1").unwrap()),
+            wake_tx,
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_millis(100),
+            Activity::new(),
+        ));
+        let (addr, _shutdown) = start(front).await;
+        let response = call(
+            addr,
+            b"GET /proj/sse?since=1 HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer tk_secret_1\r\n\r\n",
+        )
+        .await;
+        assert!(response.contains("503"), "{response}");
+        assert!(response.contains("Retry-After: 30"), "{response}");
     }
 
     #[tokio::test]

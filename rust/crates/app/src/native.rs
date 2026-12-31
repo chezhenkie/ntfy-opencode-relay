@@ -2,10 +2,10 @@
 //!
 //! `start` writes the ntfy server config, verifies and starts the pinned
 //! binary, and spawns the supervisor thread that owns the child. The front
-//! shares the awake flag and the idle clock, so a phone write can wake ntfy and
-//! the last real request keeps it awake. The relay's own publisher wakes ntfy
-//! through [`WakingTransport`]; the SSE reader does not, because a subscription
-//! reconnect must never start the backend.
+//! shares the awake flag and the idle clock, so an authorized phone request can
+//! wake ntfy and the last real request or open tunnel keeps it awake. The
+//! relay's own publisher wakes ntfy through [`WakingTransport`]; the SSE reader
+//! does not, because a subscription reconnect must never start the backend.
 
 use std::fs;
 use std::net::SocketAddr;

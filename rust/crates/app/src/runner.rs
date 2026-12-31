@@ -385,8 +385,8 @@ pub async fn run(config_path: PathBuf) -> Result<RunExit, String> {
         logger.error(&message);
         message
     })?);
-    // Only the publish path wakes ntfy; the SSE reader gets a refused
-    // connection while it is down and retries, which must not start it.
+    // The publish path wakes ntfy; the SSE reader gets a refused connection
+    // while it is down and retries, which must not start it.
     let transport: Arc<dyn Transport> = match &native {
         Some(native) => Arc::new(crate::native::WakingTransport::new(
             transport_impl.clone(),
