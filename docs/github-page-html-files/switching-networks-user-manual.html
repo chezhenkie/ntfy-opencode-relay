@@ -767,12 +767,13 @@ set this URL in the app if it changed; the token stays the same.</code></pre>
 <p>The active profile cannot be removed; switch first. The last profile cannot be removed. Adding a profile writes the record only and appends it to the end of the list, so a newly added profile is tried after existing ones at startup; switch to it now with <code>mode &lt;id&gt;</code>.</p>
 <h2 id="7-set-the-phone"><span class="num">7</span>7. Set the phone</h2>
 <div class="rule"></div>
-<p>After the switch, open ntfy on the phone, open the subscription, and set the server URL the command printed. The token in the custom <code>Authorization</code> header stays the same, and so does the topic.</p>
+<p>Set the phone up once for both server URLs the host switches between, then change only the app&#39;s default server on a switch. The token in the custom <code>Authorization</code> header stays the same, and so does the topic.</p>
 <ul>
 <li>Proxy: the HTTPS name, no port.</li>
 <li>Direct VPN: <code>http://&lt;vpn-address&gt;:8810</code>.</li>
 <li>Direct LAN: <code>http://&lt;lan-address&gt;:8810</code>.</li>
 </ul>
+<p>In ntfy, add one <code>Authorization</code> custom header for each URL (Settings -&gt; Advanced -&gt; Custom headers), subscribe the same topic twice with the same topic name, once per URL (the second with &quot;Use another server&quot;), and give the copies distinct Display names. Each subscription stores its own server URL and uses the header for that URL. After a switch, the copy on the active profile&#39;s URL connects and receives, the other shows a connection error until its profile is active, and Settings -&gt; General -&gt; Default server is set to the active URL for new subscriptions and sharing; existing subscriptions are not re-pointed by that setting. The <a href="phone-app-user-manual.html#two-server-urls-and-switching-vpn">phone manual</a> has the steps.</p>
 <p>On a proxy path the app reconnects over <code>wss://</code>; on a direct path it uses <code>ws://</code> inside the private network. Send one message from the phone and answer it from the desktop to prove both directions.</p>
 <h3 id="the-windows-firewall-prompt">The Windows firewall prompt</h3>
 <p>This is not an inbound rule from the internet. The edge listens only on the private network&#39;s interface address and on loopback; the host has no public address and no port forward, so no internet host can reach the port.</p>
@@ -807,7 +808,7 @@ netsh interface portproxy show all</code></pre>
 <tr><td><code>status</code> exits 3, health answers</td><td>the listener is up but the app is not healthy</td><td>read the relay log and the ntfy child log</td></tr>
 <tr><td>Windows asks to allow <code>ntfy-relay.exe</code></td><td>the OS asks for a per-program rule on the first direct bind, not an internet rule</td><td>leave it unanswered, or delete either set; closing it writes a Block rule that cuts the phone path (section 7, <a href="firewall.html">Firewall and the relay</a>)</td></tr>
 <tr><td><code>health: 503 (asleep)</code> (native root)</td><td>the relay stopped the ntfy child after its idle window; the relay and front stay up</td><td>send an authenticated phone request (read, subscribe or write) or a publish; either wakes the child</td></tr>
-<tr><td>the phone cannot connect, status is ok</td><td>phone URL or its network</td><td>set the URL the switch printed; check the phone is on the same private network</td></tr>
+<tr><td>the phone cannot connect, status is ok</td><td>phone URL or its network</td><td>check the subscription copy and its <code>Authorization</code> header use the active profile&#39;s URL, that Default server names that URL for new topics, and that the phone is on the same private network (section 7)</td></tr>
 <tr><td>messages arrive, attachments do not open</td><td>the phone base URL does not match the current profile</td><td>switch to the profile the phone uses; links follow the base URL</td></tr>
 </tbody></table>
 <h2 id="11-exit-codes"><span class="num">11</span>11. Exit codes</h2>

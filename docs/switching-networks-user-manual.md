@@ -139,11 +139,13 @@ The active profile cannot be removed; switch first. The last profile cannot be r
 
 ## 7. Set the phone
 
-After the switch, open ntfy on the phone, open the subscription, and set the server URL the command printed. The token in the custom `Authorization` header stays the same, and so does the topic.
+Set the phone up once for both server URLs the host switches between, then change only the app's default server on a switch. The token in the custom `Authorization` header stays the same, and so does the topic.
 
 - Proxy: the HTTPS name, no port.
 - Direct VPN: `http://<vpn-address>:8810`.
 - Direct LAN: `http://<lan-address>:8810`.
+
+In ntfy, add one `Authorization` custom header for each URL (Settings -> Advanced -> Custom headers), subscribe the same topic twice with the same topic name, once per URL (the second with "Use another server"), and give the copies distinct Display names. Each subscription stores its own server URL and uses the header for that URL. After a switch, the copy on the active profile's URL connects and receives, the other shows a connection error until its profile is active, and Settings -> General -> Default server is set to the active URL for new subscriptions and sharing; existing subscriptions are not re-pointed by that setting. The [phone manual](phone-app-user-manual.md#two-server-urls-and-switching-vpn) has the steps.
 
 On a proxy path the app reconnects over `wss://`; on a direct path it uses `ws://` inside the private network. Send one message from the phone and answer it from the desktop to prove both directions.
 
@@ -205,7 +207,7 @@ Rolling back is the same command with the other profile. The relay process, the 
 | `status` exits 3, health answers | the listener is up but the app is not healthy | read the relay log and the ntfy child log |
 | Windows asks to allow `ntfy-relay.exe` | the OS asks for a per-program rule on the first direct bind, not an internet rule | leave it unanswered, or delete either set; closing it writes a Block rule that cuts the phone path (section 7, [Firewall and the relay](firewall.md)) |
 | `health: 503 (asleep)` (native root) | the relay stopped the ntfy child after its idle window; the relay and front stay up | send an authenticated phone request (read, subscribe or write) or a publish; either wakes the child |
-| the phone cannot connect, status is ok | phone URL or its network | set the URL the switch printed; check the phone is on the same private network |
+| the phone cannot connect, status is ok | phone URL or its network | check the subscription copy and its `Authorization` header use the active profile's URL, that Default server names that URL for new topics, and that the phone is on the same private network (section 7) |
 | messages arrive, attachments do not open | the phone base URL does not match the current profile | switch to the profile the phone uses; links follow the base URL |
 
 ## 11. Exit codes

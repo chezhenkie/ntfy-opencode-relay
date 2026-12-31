@@ -27,6 +27,16 @@ The app sends that header on every request to the server, including the WebSocke
 
 The app looks the header up by the exact server URL typed in the add dialog: a trailing slash or a different port is a different entry. If the add dialog shows `This topic requires you to login`, no credential matched that URL. Check the header's server URL, and that its value is `Bearer ` followed by the current token; do not type a username or password.
 
+### Two server URLs and switching VPN
+
+A custom header belongs to one exact server URL, so the phone can hold the same topic twice, once per host URL, and each copy uses the header for its own URL. This keeps the topic reachable when the host switches between profiles without re-adding anything.
+
+1. In Settings -> Advanced -> Custom headers, add one `Authorization` header for each server URL the host uses, for example the proxy `https://<name>` and the direct `http://<vpn-address>:8810`. Each entry carries its own `Bearer <token>` value.
+2. Subscribe to the topic twice with the same topic name: first with the URL that is active now, then again with "Use another server" and the other server URL. Each subscription stores its own server URL. Give the copies different Display names, for example the topic name plus the profile id, so the drawer tells them apart.
+3. Only the copy whose server URL matches the active host profile connects and receives; the other shows a connection error until its profile becomes active.
+
+When the host switches to another profile, for example another VPN is connected on the system, the two subscriptions already cover its URL and the other URL. Open Settings -> General -> Default server and set it to the URL of the active profile. The default server applies to new subscriptions and sharing; it does not re-point existing subscriptions, which keep the URL stored when they were added.
+
 ### Topics and the relay root
 
 The relay serves only the project folders under its configured root. Every folder under that root that OpenCode knows as a project is a potential topic, and the topic name is the folder name. A folder outside the root is never served. The phone shows only the topics you subscribe to, so one root can hold many folders and the drawer lists only the ones you follow; subscribing to another folder under the root needs no host change.
@@ -132,7 +142,7 @@ When a command holds for confirmation, reply `/yes` or `/no` within 60 seconds.
 - `not authorized`, or a login page while subscribing: the app's read check got `401` or `403`. If Settings -> General -> Manage users lists an entry for the server, delete it and keep only the custom header. With no entry, the header is missing for the exact base URL or holds an old token; the value is `Bearer <token>`. If an `Authorization` entry exists, edit it instead of adding another.
 - Nothing arrives: check the VPN client, then the subscription, then battery Unrestricted and the foreground service. Publish a message from the app; if the topic shows it, the server and token are fine.
 - A `queued` send, a connection issue, or a cannot-connect status shown in the app is the phone app's own local state, not an answer from the relay or the ntfy server. The relay and server answer with topic messages or HTTP errors, such as the asleep front's `503` on `/v1/health`. An authenticated phone request wakes a sleeping ntfy and the front holds it until health; a queued phone message may still be waiting in the app or cached by the server until the relay resubscribes.
-- The app shows `reconnecting...` under a topic while messages still arrive: the line is the app's own stale connection state, not the relay. Force-stop ntfy and reopen it; a steady `subscribers=` count in `native/data/ntfy.log` confirms the server connection, and delivery is unaffected.
+- The app shows `reconnecting...` under a topic while messages still arrive: the line is the app's own stale connection state, not the relay. A steady `subscribers=` count in `native/data/ntfy.log` confirms the server connection, and delivery is unaffected.
 - The server is unreachable on the private network: the relay needs no inbound firewall rule of its own, and the listener is never on the internet. A Windows prompt on the relay's first bind writes rules if answered: Allow writes a wide program rule and Cancel writes a block rule that stops the phone. [Firewall and the relay](firewall.md) covers the no-rule path and the tight five-tuple rule.
 - A command does nothing: it may carry `oc-out`, or a `/to` target is pending. `/auto` clears it.
 - The relay receives but the session does not show it: check `/status` on the phone and the relay log on the host.
