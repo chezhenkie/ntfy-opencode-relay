@@ -422,7 +422,7 @@ fn migrate_relay_config(
         .ok_or_else(|| DeployError::Io {
             detail: format!("config: {} has no ntfy object", path.display()),
         })?;
-    if ntfy.contains_key("native") {
+    if has_native_block(ntfy) {
         report.push(format!("config: kept {RELAY_CONFIG}"));
         return Ok(());
     }
@@ -465,7 +465,7 @@ fn migrate_auth_config(
         return write_default_config(&path, &text, AUTH_CONFIG, dry_run, report);
     }
     let mut root = read_config_object(&path, AUTH_CONFIG)?;
-    if root.contains_key("native") {
+    if has_native_block(&root) {
         report.push(format!("config: kept {AUTH_CONFIG}"));
         return Ok(());
     }
@@ -484,6 +484,12 @@ fn migrate_auth_config(
     write_json_file(&path, &Value::Object(root))?;
     report.push(format!("config: migrated {AUTH_CONFIG}"));
     Ok(())
+}
+
+/// The relay and auth config loaders treat `"native": null` as no native
+/// backend; a key holding null is absent for migration too.
+fn has_native_block(map: &Map<String, Value>) -> bool {
+    map.get("native").is_some_and(|value| !value.is_null())
 }
 
 fn read_config_object(path: &Path, name: &str) -> Result<Map<String, Value>, DeployError> {
@@ -1238,20 +1244,37 @@ fn remove_linux(
     };
     let systemd = systemd_state(runner);
     remove_legacy_watchdog_units(runner, unit_dir, &paths.root, systemd, dry_run, report)?;
+    let name = "ntfy-relay-startup.service";
+    let path = unit_dir.join(name);
+    let existing = match fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(DeployError::Io {
+                detail: format!("unit: cannot read {name}: {error}"),
+            })
+        }
+    };
+    if let Some(text) = &existing {
+        if !unit_names_root(text, &paths.root) {
+            // The unit name is shared by every root; a test root or a second
+            // install must not disable or delete the live root's login entry.
+            report.push(format!("unit: kept {name} (another root)"));
+            return Ok(());
+        }
+    }
     if systemd == SystemdState::Ready {
         run_platform(
             runner,
             "systemctl",
-            &["--user", "disable", "ntfy-relay-startup.service"],
+            &["--user", "disable", name],
             dry_run,
             report,
         )?;
     } else {
         report.push(unit_skip_line(systemd).to_string());
     }
-    let name = "ntfy-relay-startup.service";
-    let path = unit_dir.join(name);
-    if path.exists() {
+    if existing.is_some() {
         if dry_run {
             report.push(format!("unit: would delete {name}"));
         } else {
@@ -1287,7 +1310,7 @@ fn remove_legacy_watchdog_units(
     let service = unit_dir.join(LEGACY_WATCHDOG_SERVICE);
     let timer = unit_dir.join(LEGACY_WATCHDOG_TIMER);
     let owned = match fs::read_to_string(&service) {
-        Ok(text) => text.contains(&*root.to_string_lossy()),
+        Ok(text) => unit_names_root(&text, root),
         Err(_) => false,
     };
     if !owned {
@@ -1569,16 +1592,114 @@ fn remove_legacy_watchdog_task(
 fn task_names_root(xml: &str, root: &Path) -> bool {
     let expected = root.join("ntfy-relay.exe");
     if let Some(command) = xml_element(xml, "Command") {
-        if command.eq_ignore_ascii_case(&expected.to_string_lossy()) {
+        if same_path_text(&command, &expected, true) {
             return true;
         }
     }
-    let root = root.to_string_lossy().to_lowercase();
-    ["Arguments", "WorkingDirectory"].iter().any(|name| {
-        xml_element(xml, name)
-            .map(|value| value.to_lowercase().contains(&root))
-            .unwrap_or(false)
+    if let Some(directory) = xml_element(xml, "WorkingDirectory") {
+        if same_path_text(&directory, root, true) {
+            return true;
+        }
+    }
+    xml_element(xml, "Arguments")
+        .map(|value| text_names_path(&value, root, true))
+        .unwrap_or(false)
+}
+
+/// True when a systemd unit's working directory or executable names this root.
+/// The unit name is shared by every root, so a sibling path with the same prefix
+/// does not match.
+fn unit_names_root(text: &str, root: &Path) -> bool {
+    let binary = root.join("ntfy-relay");
+    text.lines().any(|line| {
+        let Some((key, value)) = line.trim().split_once('=') else {
+            return false;
+        };
+        match key.trim() {
+            "WorkingDirectory" => same_path_text(trim_quotes(value), root, false),
+            "ExecStart" => {
+                let value = value.trim().trim_start_matches(['-', '@', ':', '+', '!']);
+                text_names_path(value, &binary, false)
+            }
+            _ => false,
+        }
     })
+}
+
+fn trim_quotes(value: &str) -> &str {
+    let value = value.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = value
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return inner;
+        }
+    }
+    value
+}
+
+/// Path comparisons normalize both separators and optional trailing slashes:
+/// systemd units use forward slashes even when the root has Windows separators.
+fn normalize_path_text(text: &str, case_insensitive: bool) -> String {
+    let text = text.replace('\\', "/");
+    if case_insensitive {
+        text.to_lowercase()
+    } else {
+        text
+    }
+}
+
+fn trim_trailing_slashes(text: &str) -> &str {
+    let trimmed = text.trim_end_matches('/');
+    if trimmed.is_empty() && text.starts_with('/') {
+        "/"
+    } else {
+        trimmed
+    }
+}
+
+fn normalized_path(path: &Path, case_insensitive: bool) -> String {
+    let text = normalize_path_text(&path.to_string_lossy(), case_insensitive);
+    trim_trailing_slashes(&text).to_string()
+}
+
+fn same_path_text(value: &str, path: &Path, case_insensitive: bool) -> bool {
+    let value = normalize_path_text(trim_quotes(value), case_insensitive);
+    trim_trailing_slashes(&value) == normalized_path(path, case_insensitive)
+}
+
+fn boundary_before(ch: char) -> bool {
+    ch.is_whitespace() || matches!(ch, '=' | '"' | '\'' | '(' | '[' | '{' | ',' | ';')
+}
+
+fn boundary_after(ch: char) -> bool {
+    ch == '/' || boundary_before(ch) || matches!(ch, ')' | ']' | '}')
+}
+
+/// True when `text` names `path` as a whole path at a component boundary, so
+/// `/srv/relay` matches `/srv/relay/ntfy-relay` but not `/srv/relay-test`.
+fn text_names_path(text: &str, path: &Path, case_insensitive: bool) -> bool {
+    let text = normalize_path_text(text, case_insensitive);
+    let needle = normalized_path(path, case_insensitive);
+    if needle.is_empty() {
+        return false;
+    }
+    if needle == "/" {
+        return text.contains('/');
+    }
+    let mut start = 0;
+    while let Some(found) = text[start..].find(&needle) {
+        let begin = start + found;
+        let end = begin + needle.len();
+        let before = text[..begin].chars().next_back();
+        let after = text[end..].chars().next();
+        if before.is_none_or(boundary_before) && after.is_none_or(boundary_after) {
+            return true;
+        }
+        start = begin + text[begin..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
 }
 
 fn env_is_set(runner: &dyn CommandRunner, root: &Path) -> Result<bool, DeployError> {
@@ -2364,6 +2485,76 @@ mod tests {
     }
 
     #[test]
+    fn a_null_native_block_gains_the_native_block_on_migration() {
+        let scratch = Scratch::new("migrate-null-native");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        write_container_configs(&root);
+        let mut relay: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(RELAY_CONFIG)).unwrap()).unwrap();
+        relay["ntfy"]["native"] = serde_json::Value::Null;
+        fs::write(root.join(RELAY_CONFIG), relay.to_string()).unwrap();
+        let mut auth: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(AUTH_CONFIG)).unwrap()).unwrap();
+        auth["native"] = serde_json::Value::Null;
+        fs::write(root.join(AUTH_CONFIG), auth.to_string()).unwrap();
+
+        let report = install_migrating(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(report
+            .lines
+            .contains(&"config: migrated ntfy-relay.json".to_string()));
+        assert!(report
+            .lines
+            .contains(&"config: migrated ntfy-auth.json".to_string()));
+        let relay: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(RELAY_CONFIG)).unwrap()).unwrap();
+        assert_eq!(relay["ntfy"]["server"], "http://127.0.0.1:8811");
+        assert_eq!(relay["ntfy"]["native"]["binary"], "native/ntfy.exe");
+        assert_eq!(relay["ntfy"]["native"]["dataDir"], "native/data");
+        assert_eq!(relay["ntfy"]["native"]["idleMinutes"], 35);
+        let auth: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(AUTH_CONFIG)).unwrap()).unwrap();
+        assert!(auth.get("container").is_none());
+        assert_eq!(auth["native"]["binary"], "native/ntfy.exe");
+        assert_eq!(auth["native"]["config"], "native/data/server.yml");
+    }
+
+    #[test]
+    fn a_real_native_block_is_kept_verbatim_on_migration() {
+        let scratch = Scratch::new("migrate-native-kept");
+        let (source, root) = release(&scratch, b"one");
+        fs::create_dir_all(&root).unwrap();
+        let relay = "{\n  \"ntfy\": {\n    \"server\": \"http://127.0.0.1:8811\",\n    \"native\": {\"binary\": \"custom/ntfy\", \"dataDir\": \"custom/data\", \"idleMinutes\": 5}\n  },\n  \"projectRoots\": []\n}\n";
+        let auth = r#"{"version":1,"native":{"binary":"custom/ntfy","config":"custom/server.yml"},"user":"phone","topic":"*","permission":"rw","tokenLabel":"owner","tokenFile":"ntfy-token.txt"}"#;
+        fs::write(root.join(RELAY_CONFIG), relay).unwrap();
+        fs::write(root.join(AUTH_CONFIG), auth).unwrap();
+
+        let report = install_migrating(
+            &windows_runner(),
+            Platform::Windows,
+            &paths(source, root.clone(), &scratch),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(report
+            .lines
+            .contains(&"config: kept ntfy-relay.json".to_string()));
+        assert!(report
+            .lines
+            .contains(&"config: kept ntfy-auth.json".to_string()));
+        assert_eq!(fs::read_to_string(root.join(RELAY_CONFIG)).unwrap(), relay);
+        assert_eq!(fs::read_to_string(root.join(AUTH_CONFIG)).unwrap(), auth);
+    }
+
+    #[test]
     fn a_malformed_config_stops_the_migration() {
         let scratch = Scratch::new("migrate-bad");
         let (source, root) = release(&scratch, b"one");
@@ -2956,6 +3147,96 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_watchdog_task_with_a_sibling_prefix_root_is_kept() {
+        let root = Path::new(r"C:\x\ntfy");
+        let arguments = r#"<Task><Actions><Exec><Command>wscript.exe</Command><Arguments>//nologo "C:\x\ntfy-test\relay-windows\relay-watchdog.vbs"</Arguments></Exec></Actions></Task>"#;
+        assert!(!task_names_root(arguments, root));
+        let directory = r#"<Task><Actions><Exec><Command>C:\x\ntfy-test\ntfy-relay.exe</Command><WorkingDirectory>C:\x\ntfy-test</WorkingDirectory></Exec></Actions></Task>"#;
+        assert!(!task_names_root(directory, root));
+        let owned = r#"<Task><Actions><Exec><Command>wscript.exe</Command><Arguments>//nologo "C:\x\ntfy\relay-windows\relay-watchdog.vbs"</Arguments></Exec></Actions></Task>"#;
+        assert!(task_names_root(owned, root));
+    }
+
+    #[test]
+    fn a_task_with_a_quoted_root_path_containing_spaces_is_owned() {
+        let root = Path::new(r"C:\A B\ntfy");
+        let xml = r#"<Task><Actions><Exec><Command>wscript.exe</Command><Arguments>//nologo "C:\A B\ntfy\relay-windows\relay-watchdog.vbs"</Arguments></Exec></Actions></Task>"#;
+        assert!(task_names_root(xml, root));
+        let directory = r#"<Task><Actions><Exec><Command>C:\A B\ntfy\ntfy-relay.exe</Command><WorkingDirectory>C:\A B\ntfy</WorkingDirectory></Exec></Actions></Task>"#;
+        assert!(task_names_root(directory, root));
+    }
+
+    #[test]
+    fn a_legacy_watchdog_unit_with_a_sibling_prefix_root_is_kept() {
+        let scratch = Scratch::new("legacy-units-prefix");
+        let unit_dir = scratch.path().join("units");
+        let root = PathBuf::from("/srv/relay");
+        let other = PathBuf::from("/srv/relay-test");
+        fs::create_dir_all(&unit_dir).unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_SERVICE),
+            format!(
+                "[Service]\nExecStart={}/ntfy-relay ensure\n",
+                other.display()
+            ),
+        )
+        .unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_TIMER),
+            "[Timer]\nOnUnitActiveSec=5min\n",
+        )
+        .unwrap();
+        let runner = FakeRunner::new();
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_units(
+            &runner,
+            &unit_dir,
+            &root,
+            SystemdState::Ready,
+            false,
+            &mut report,
+        )
+        .unwrap();
+        assert!(unit_dir.join(LEGACY_WATCHDOG_SERVICE).exists());
+        assert!(unit_dir.join(LEGACY_WATCHDOG_TIMER).exists());
+        assert!(report
+            .lines
+            .contains(&"unit: kept ntfy-relay-watchdog (another root)".to_string()));
+        assert!(runner.calls().is_empty());
+    }
+
+    #[test]
+    fn a_legacy_watchdog_unit_path_with_spaces_is_owned() {
+        let scratch = Scratch::new("legacy-units-spaces");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("relay root");
+        fs::create_dir_all(&unit_dir).unwrap();
+        fs::write(
+            unit_dir.join(LEGACY_WATCHDOG_SERVICE),
+            format!(
+                "[Service]\nExecStart=\"{}/ntfy-relay\" ensure\n",
+                unit_path(&root)
+            ),
+        )
+        .unwrap();
+        let runner = FakeRunner::new();
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_legacy_watchdog_units(
+            &runner,
+            &unit_dir,
+            &root,
+            SystemdState::Ready,
+            false,
+            &mut report,
+        )
+        .unwrap();
+        assert!(!unit_dir.join(LEGACY_WATCHDOG_SERVICE).exists());
+        assert!(report
+            .lines
+            .contains(&"unit: deleted ntfy-relay-watchdog.service (legacy)".to_string()));
+    }
+
+    #[test]
     fn legacy_watchdog_units_dry_run_keep_the_files() {
         let scratch = Scratch::new("legacy-units-dry");
         let unit_dir = scratch.path().join("units");
@@ -3064,7 +3345,11 @@ mod tests {
         for stem in BINARIES {
             fs::write(source.join(stem), b"one").unwrap();
         }
-        fs::write(unit_dir.join("ntfy-relay-startup.service"), b"unit").unwrap();
+        fs::write(
+            unit_dir.join("ntfy-relay-startup.service"),
+            unit_startup_service(&root),
+        )
+        .unwrap();
         let runner = FakeRunner::new();
         let paths = InstallPaths {
             root: root.clone(),
@@ -3418,6 +3703,228 @@ mod tests {
     }
 
     #[test]
+    fn a_linux_remove_deletes_a_startup_unit_for_this_root() {
+        let scratch = Scratch::new("startup-unit-owned");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("root");
+        fs::create_dir_all(&unit_dir).unwrap();
+        let unit = unit_startup_service(&root);
+        fs::write(unit_dir.join("ntfy-relay-startup.service"), &unit).unwrap();
+        let runner = FakeRunner::new();
+        let paths = InstallPaths {
+            root,
+            source: scratch.path().join("release"),
+            unit_dir: Some(unit_dir.clone()),
+            user_base: None,
+        };
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_linux(&runner, &paths, false, &mut report).unwrap();
+        assert!(!unit_dir.join("ntfy-relay-startup.service").exists());
+        assert!(report
+            .lines
+            .contains(&"unit: deleted ntfy-relay-startup.service".to_string()));
+        let calls = runner.calls();
+        assert!(calls.iter().any(|(program, args)| {
+            program == "systemctl" && args.contains(&"disable".to_string())
+        }));
+        assert!(calls.iter().any(|(program, args)| {
+            program == "systemctl" && args.contains(&"daemon-reload".to_string())
+        }));
+    }
+
+    #[test]
+    fn a_linux_remove_keeps_a_startup_unit_for_another_root() {
+        let scratch = Scratch::new("startup-unit-other");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("root");
+        let other = scratch.path().join("other");
+        fs::create_dir_all(&unit_dir).unwrap();
+        let unit = unit_startup_service(&other);
+        fs::write(unit_dir.join("ntfy-relay-startup.service"), &unit).unwrap();
+        let runner = FakeRunner::new();
+        let paths = InstallPaths {
+            root,
+            source: scratch.path().join("release"),
+            unit_dir: Some(unit_dir.clone()),
+            user_base: None,
+        };
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_linux(&runner, &paths, false, &mut report).unwrap();
+        assert_eq!(
+            fs::read_to_string(unit_dir.join("ntfy-relay-startup.service")).unwrap(),
+            unit
+        );
+        assert!(
+            report
+                .lines
+                .contains(&"unit: kept ntfy-relay-startup.service (another root)".to_string()),
+            "{:?}",
+            report.lines
+        );
+        assert!(!runner.calls().iter().any(|(program, args)| {
+            program == "systemctl"
+                && (args.contains(&"disable".to_string())
+                    || args.contains(&"daemon-reload".to_string()))
+        }));
+    }
+
+    #[test]
+    fn a_linux_remove_dry_run_reports_another_roots_startup_unit_as_kept() {
+        let scratch = Scratch::new("startup-unit-other-dry");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("root");
+        let other = scratch.path().join("other");
+        fs::create_dir_all(&unit_dir).unwrap();
+        let unit = unit_startup_service(&other);
+        fs::write(unit_dir.join("ntfy-relay-startup.service"), &unit).unwrap();
+        let paths = InstallPaths {
+            root,
+            source: scratch.path().join("release"),
+            unit_dir: Some(unit_dir.clone()),
+            user_base: None,
+        };
+        let report = remove(&FakeRunner::new(), Platform::Linux, &paths, true).unwrap();
+        assert!(
+            report
+                .lines
+                .contains(&"unit: kept ntfy-relay-startup.service (another root)".to_string()),
+            "{:?}",
+            report.lines
+        );
+        assert!(!report.lines.iter().any(|line| {
+            line.contains("disable ntfy-relay-startup.service")
+                || line.contains("delete ntfy-relay-startup.service")
+        }));
+        assert_eq!(
+            fs::read_to_string(unit_dir.join("ntfy-relay-startup.service")).unwrap(),
+            unit
+        );
+    }
+
+    #[test]
+    fn a_linux_remove_with_a_missing_startup_unit_keeps_the_previous_report() {
+        let scratch = Scratch::new("startup-unit-missing");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("root");
+        fs::create_dir_all(&unit_dir).unwrap();
+        let runner = FakeRunner::new();
+        let paths = InstallPaths {
+            root,
+            source: scratch.path().join("release"),
+            unit_dir: Some(unit_dir.clone()),
+            user_base: None,
+        };
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_linux(&runner, &paths, false, &mut report).unwrap();
+        assert!(!report
+            .lines
+            .iter()
+            .any(|line| line.contains("ntfy-relay-startup.service")));
+        assert!(!unit_dir.join("ntfy-relay-startup.service").exists());
+        let calls = runner.calls();
+        assert!(calls.iter().any(|(program, args)| {
+            program == "systemctl" && args.contains(&"disable".to_string())
+        }));
+        assert!(calls.iter().any(|(program, args)| {
+            program == "systemctl" && args.contains(&"daemon-reload".to_string())
+        }));
+    }
+
+    #[test]
+    fn a_startup_unit_for_a_sibling_prefix_root_is_kept() {
+        let scratch = Scratch::new("startup-unit-prefix");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("relay");
+        let other = scratch.path().join("relay-test");
+        fs::create_dir_all(&unit_dir).unwrap();
+        let unit = unit_startup_service(&other);
+        fs::write(unit_dir.join("ntfy-relay-startup.service"), &unit).unwrap();
+        let runner = FakeRunner::new();
+        let paths = InstallPaths {
+            root,
+            source: scratch.path().join("release"),
+            unit_dir: Some(unit_dir.clone()),
+            user_base: None,
+        };
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_linux(&runner, &paths, false, &mut report).unwrap();
+        assert_eq!(
+            fs::read_to_string(unit_dir.join("ntfy-relay-startup.service")).unwrap(),
+            unit
+        );
+        assert!(report
+            .lines
+            .contains(&"unit: kept ntfy-relay-startup.service (another root)".to_string()));
+        assert!(!runner.calls().iter().any(|(program, args)| {
+            program == "systemctl" && args.contains(&"disable".to_string())
+        }));
+    }
+
+    #[test]
+    fn a_startup_unit_path_with_spaces_is_owned() {
+        let scratch = Scratch::new("startup-unit-spaces");
+        let unit_dir = scratch.path().join("units");
+        let root = scratch.path().join("relay root");
+        fs::create_dir_all(&unit_dir).unwrap();
+        let unit = unit_startup_service(&root);
+        fs::write(unit_dir.join("ntfy-relay-startup.service"), &unit).unwrap();
+        let runner = FakeRunner::new();
+        let paths = InstallPaths {
+            root,
+            source: scratch.path().join("release"),
+            unit_dir: Some(unit_dir.clone()),
+            user_base: None,
+        };
+        let mut report = InstallReport { lines: Vec::new() };
+        remove_linux(&runner, &paths, false, &mut report).unwrap();
+        assert!(!unit_dir.join("ntfy-relay-startup.service").exists());
+        assert!(report
+            .lines
+            .contains(&"unit: deleted ntfy-relay-startup.service".to_string()));
+    }
+
+    #[test]
+    fn another_roots_startup_unit_is_kept_without_a_user_session_or_systemd() {
+        for (tag, no_session, no_systemd) in
+            [("no-session", true, false), ("no-systemd", false, true)]
+        {
+            let scratch = Scratch::new(tag);
+            let unit_dir = scratch.path().join("units");
+            let root = scratch.path().join("root");
+            let other = scratch.path().join("other");
+            fs::create_dir_all(&unit_dir).unwrap();
+            let unit = unit_startup_service(&other);
+            fs::write(unit_dir.join("ntfy-relay-startup.service"), &unit).unwrap();
+            let runner = FakeRunner::new();
+            if no_session {
+                runner.fail_on_call("systemctl", &["--user", "show-environment"], 1);
+            }
+            if no_systemd {
+                runner.without_program("systemctl");
+            }
+            let paths = InstallPaths {
+                root,
+                source: scratch.path().join("release"),
+                unit_dir: Some(unit_dir.clone()),
+                user_base: None,
+            };
+            let mut report = InstallReport { lines: Vec::new() };
+            remove_linux(&runner, &paths, false, &mut report).unwrap();
+            assert_eq!(
+                fs::read_to_string(unit_dir.join("ntfy-relay-startup.service")).unwrap(),
+                unit
+            );
+            assert!(report
+                .lines
+                .contains(&"unit: kept ntfy-relay-startup.service (another root)".to_string()));
+            assert!(!report
+                .lines
+                .iter()
+                .any(|line| { line.contains("unit: skipped") || line.contains("unit: deleted") }));
+        }
+    }
+
+    #[test]
     fn a_linux_remove_without_a_user_session_deletes_the_unit_without_disable_calls() {
         let scratch = Scratch::new("linux-remove-no-user-session");
         let source = scratch.path().join("release");
@@ -3428,7 +3935,11 @@ mod tests {
         for stem in BINARIES {
             fs::write(source.join(stem), b"one").unwrap();
         }
-        fs::write(unit_dir.join("ntfy-relay-startup.service"), b"unit").unwrap();
+        fs::write(
+            unit_dir.join("ntfy-relay-startup.service"),
+            unit_startup_service(&root),
+        )
+        .unwrap();
         let runner = FakeRunner::new();
         runner.fail_on_call("systemctl", &["--user", "show-environment"], 1);
         let paths = InstallPaths {
@@ -3462,7 +3973,11 @@ mod tests {
         for stem in BINARIES {
             fs::write(source.join(stem), b"one").unwrap();
         }
-        fs::write(unit_dir.join("ntfy-relay-startup.service"), b"unit").unwrap();
+        fs::write(
+            unit_dir.join("ntfy-relay-startup.service"),
+            unit_startup_service(&root),
+        )
+        .unwrap();
         let runner = FakeRunner::new();
         runner.without_program("systemctl");
         let paths = InstallPaths {
